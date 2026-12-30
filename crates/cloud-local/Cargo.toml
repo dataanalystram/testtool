@@ -1,0 +1,27 @@
+[package]
+name = "axiom-cloud-local"
+description = "Local adapters: in-memory and filesystem object storage, secrets, AES-256-GCM key provider, queue, audit sink"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-cloud = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+tokio = { workspace = true }
+aes-gcm = { workspace = true }
+rand = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+axiom-evidence = { workspace = true }
+
+[lints]
+workspace = true
