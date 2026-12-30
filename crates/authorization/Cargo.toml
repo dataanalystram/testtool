@@ -1,0 +1,20 @@
+[package]
+name = "axiom-authorization"
+description = "Central default-deny policy engine: RBAC, ABAC, record/field/action, agent and delegated permissions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+axiom-evidence = { workspace = true }
+
+[lints]
+workspace = true

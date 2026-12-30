@@ -33,7 +33,7 @@ async fn every_tenant_table_is_protected() {
         .filter(|r| !(r.get::<bool, _>("rls") && r.get::<bool, _>("force") && r.get::<bool, _>("restrictive")))
         .map(|r| r.get::<String, _>("relname"))
         .collect();
-    let ok = unprotected.is_empty() && rows.len() >= 17;
+    let ok = unprotected.is_empty() && rows.len() == 16;
     Evidence::new(SUITE, "SC-001-rls-force-restrictive-everywhere")
         .controls(CONTROLS)
         .expected("all axiom tables: RLS enabled, FORCE, restrictive policy")

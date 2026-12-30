@@ -5,6 +5,12 @@ members = [
     "crates/evidence",
     "crates/tenancy",
     "crates/testkit",
+    "crates/audit",
+    "crates/events",
+    "crates/authorization",
+    "crates/identity",
+    "crates/cloud",
+    "crates/cloud-local",
 ]
 
 [workspace.package]
