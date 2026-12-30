@@ -1,0 +1,112 @@
+# Emulator and test-tool version lock for Wigmore Axiom multi-cloud testing.
+# Reviewed: 2026-12-30. Never use :latest. Reference images as name:tag@sha256:digest.
+#
+# How the image digests were obtained:
+#   Anonymous Docker Registry v2 token, then `HEAD /v2/<repo>/manifests/<tag>` with
+#   Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json,
+#   application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json.
+#   The Docker-Content-Digest header was checked against sha256(manifest body) for each image.
+#   Where a tag publishes a multi-arch index, the digest is the index digest (pins all platforms).
+# How the binary checksums were obtained:
+#   From each project's published release checksum file (sha256sums / checksums.txt) on GitHub,
+#   or PyPI for the Checkov wheel. gitleaks linux_arm64 and linux_x64 tarballs were downloaded and
+#   sha256sum matched the published values on 2026-12-30. No other binaries were downloaded.
+# Nothing here was run against a live Docker daemon (none was available in the sandbox).
+
+reviewed: 2026-12-30
+
+images:
+  floci-aws:
+    ref: docker.io/floci/floci:2.7.0
+    digest: sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+    licence: MIT
+    source_commit_reviewed: floci-io/floci@41d5d71dc9ee00786999551fde82e008759f551e  # main, not the tag
+  floci-gcp:
+    ref: docker.io/floci/floci-gcp:0.16.0
+    digest: sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921
+    licence: MIT
+    source_commit_reviewed: floci-io/floci-gcp@46e2a037cde8cd578ff4c9ddffafd2690f274041
+  floci-az:
+    ref: docker.io/floci/floci-az:0.20.0
+    digest: sha256:8e1a114d6c322691e48880dfb8f52b42b62808d86366b962621f948b0aa637f3
+    licence: MIT
+    source_commit_reviewed: floci-io/floci-az@6034a75d203bfdb81932219c01037810f5b9aa21
+  floci-oci:  # optional, not in the core matrix
+    ref: docker.io/floci/floci-oci:0.9.1
+    digest: sha256:b5b27a712c5fdf153d19fb09bad98919939f834371afb45d0e90d751881ebf6f
+    licence: MIT
+    source_commit_reviewed: floci-io/floci-oci@d6cd073bb5ec8b8d32f319d67edd93155bf3e537
+  floci-ui:  # pinned for completeness; keep DISABLED (FLOCI_SERVICES_UI_ENABLED=false)
+    ref: docker.io/floci/floci-ui:0.12.0
+    digest: sha256:43afa6d3b51a87834afc515d96aebaa7f8ac145698d0c0224351d7a68b7cb43d
+  postgres-16:
+    ref: docker.io/library/postgres:16.16
+    digest: sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+  postgres-17:
+    ref: docker.io/library/postgres:17.12
+    digest: sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+  pgvector-pg16:  # use via FLOCI_SERVICES_RDS_DEFAULT_POSTGRES_IMAGE
+    ref: docker.io/pgvector/pgvector:0.8.7-pg16
+    digest: sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+  pgvector-pg17:
+    ref: docker.io/pgvector/pgvector:0.8.7-pg17
+    digest: sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+  keycloak:
+    ref: quay.io/keycloak/keycloak:26.8.4
+    digest: sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+  toxiproxy:
+    ref: ghcr.io/shopify/toxiproxy:2.13.0
+    digest: sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+  azurite:  # Blob versioning tests only (floci-az lacks it, floci-az#991)
+    ref: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    digest: sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+  k3s:  # for k3d clusters; same distribution Floci uses for EKS/GKE/AKS
+    ref: docker.io/rancher/k3s:v1.37.4-k3s1
+    digest: sha256:df13d70f3ae9f8b4fc60516ef6c78d6f7da7367e41016611ed9a7f2e9b804f9a
+
+binaries:
+  opentofu:
+    version: 1.13.14
+    linux_amd64_sha256: 6edc1135bf241ebed97821e0e818fdc0ce4e374e1650af6591002811b3a8b09c
+    source: github.com/opentofu/opentofu release checksum file
+  trivy:
+    version: 0.77.0
+    linux_amd64_sha256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    source: github.com/aquasecurity/trivy release checksum file
+  checkov:
+    version: 3.4.20
+    wheel_sha256: 1d0894ecea3f63bdd1d8e157b75db57a96cd221551b382996a7cdd72f5142af1
+    source: PyPI (install with pip --require-hashes)
+  k6:
+    version: 2.4.0
+    linux_amd64_sha256: 5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87
+    source: github.com/grafana/k6 release checksum file
+  k3d:
+    version: 5.9.0
+    linux_amd64_sha256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0
+    source: github.com/k3d-io/k3d release checksum file
+  kind:  # evaluated, not adopted (k3d preferred); pinned for reference
+    version: 0.33.0
+    linux_amd64_sha256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+    source: github.com/kubernetes-sigs/kind release
+  floci-cli:
+    version: 1.1.5
+    linux_amd64_sha256: 4b1fc5e019a1c45a0fcb69482a5c7684bbc4e594bb4dac4d0fdb206f78358407
+    linux_arm64_sha256: ef7c6813d2513268a0016b316a4fea024b2bb975c1dde84877f2ae40c4274b2f
+    source: github.com/floci-io/floci-cli/releases/download/1.1.5/sha256sums.txt (re-fetched 2026-12-30)
+    usage_rule: always pass --endpoint http://127.0.0.1:4566 and --image=<ref@digest>; default endpoint localhost.floci.io relies on public DNS and default image is floci/floci:latest
+  toxiproxy:
+    version: 2.13.0
+    linux_amd64_tar_sha256: 08fd7b3d677bd11358d16a5ce8fd9e1a08f69aa24984bc16781c84200d6b3b4d
+    linux_arm64_tar_sha256: 57f19b56ce146aa4e65e5363e42d8fd61bd01f586f710b9b4f75dbf27eeb99f0
+    source: github.com/Shopify/toxiproxy/releases/download/v2.13.0/checksums.txt (re-fetched 2026-12-30)
+  gitleaks:
+    version: 8.30.1
+    linux_x64_tar_sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    linux_arm64_tar_sha256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    source: github.com/gitleaks/gitleaks release gitleaks_8.30.1_checksums.txt; both tarballs downloaded and verified 2026-12-30
+
+libraries:
+  testcontainers-rs: { crate: testcontainers, version: 0.29.2 }
+  testcontainers-modules: { crate: testcontainers-modules, version: 0.16.0, note: "no Floci module; use GenericImage with ref@digest" }
+  playwright: { npm: "@playwright/test", version: 1.66.1 }
