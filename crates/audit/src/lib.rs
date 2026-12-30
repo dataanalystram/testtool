@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use axiom_tenancy::{TenancyError, TenantContext, TenantTx};
+use axiom_tenancy::{TenancyError, TenantContext, TenantDb, TenantTx};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -140,8 +140,8 @@ pub async fn append(tx: &mut TenantTx, ev: &AuditEvent) -> Result<i64, AuditErro
 
 /// Append in its own transaction. Used for denials and failures, which must be recorded even
 /// though the business transaction is rolled back.
-pub async fn append_standalone(pool: &PgPool, ctx: &TenantContext, ev: &AuditEvent) -> Result<i64, AuditError> {
-    let mut tx = TenantTx::begin(pool, ctx).await?;
+pub async fn append_standalone(db: &TenantDb, ctx: &TenantContext, ev: &AuditEvent) -> Result<i64, AuditError> {
+    let mut tx = db.begin(ctx).await?;
     let seq = append(&mut tx, ev).await?;
     tx.commit().await?;
     Ok(seq)

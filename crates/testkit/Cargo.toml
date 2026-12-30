@@ -15,6 +15,7 @@ hex = { workspace = true }
 tokio = { workspace = true }
 axiom-tenancy = { workspace = true }
 rand = { workspace = true }
+hmac = "0.12"
 
 [lints]
 workspace = true

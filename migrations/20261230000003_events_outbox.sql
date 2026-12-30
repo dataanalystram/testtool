@@ -25,7 +25,7 @@ CREATE INDEX outbox_pending_idx ON axiom.outbox_events (available_at, seq)
     WHERE published_at IS NULL AND dead_lettered_at IS NULL;
 
 SELECT axiom.apply_tenant_rls('axiom.outbox_events');
-GRANT SELECT, INSERT ON axiom.outbox_events TO axiom_app;
+GRANT SELECT, INSERT ON axiom.outbox_events TO axiom_runtime;
 
 -- The relay is the single cross-tenant reader. It is confined by GRANTS (outbox only, a fixed
 -- set of updatable delivery columns) rather than by tenant context.
@@ -46,7 +46,7 @@ CREATE TABLE axiom.idempotency_keys (
     PRIMARY KEY (tenant_id, scope, key)
 );
 SELECT axiom.apply_tenant_rls('axiom.idempotency_keys');
-GRANT SELECT, INSERT, UPDATE ON axiom.idempotency_keys TO axiom_app;
+GRANT SELECT, INSERT, UPDATE ON axiom.idempotency_keys TO axiom_runtime;
 
 CREATE TABLE axiom.processed_events (
     tenant_id    uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
@@ -56,4 +56,4 @@ CREATE TABLE axiom.processed_events (
     PRIMARY KEY (tenant_id, consumer, event_id)
 );
 SELECT axiom.apply_tenant_rls('axiom.processed_events');
-GRANT SELECT, INSERT ON axiom.processed_events TO axiom_app;
+GRANT SELECT, INSERT ON axiom.processed_events TO axiom_runtime;

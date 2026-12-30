@@ -134,4 +134,4 @@ SELECT axiom.apply_tenant_rls(t) FROM unnest(ARRAY[
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     axiom.object_types, axiom.relationship_types, axiom.entities, axiom.relationships,
     axiom.documents, axiom.embeddings, axiom.jobs, axiom.agent_memory
-TO axiom_app;
+TO axiom_runtime;

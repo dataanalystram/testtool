@@ -28,7 +28,7 @@ fn record(id: &str, expected: &str, ok: bool, actual: String) {
 }
 
 async fn business_write(db: &TestDb, t: Uuid, key: &str) -> TenantTx {
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let ty: Uuid = sqlx::query_scalar("INSERT INTO axiom.object_types (api_name, display_name) VALUES ($1, 'X') RETURNING id")
         .bind(format!("t_{}", &Uuid::now_v7().simple().to_string()[20..]))
         .fetch_one(tx.conn())
@@ -63,7 +63,7 @@ impl EventPublisher for Recorder {
 }
 
 async fn outbox_count(db: &TestDb, t: Uuid) -> i64 {
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let n = sqlx::query_scalar("SELECT count(*) FROM axiom.outbox_events").fetch_one(tx.conn()).await.unwrap();
     tx.rollback().await.unwrap();
     n
@@ -96,7 +96,7 @@ async fn outbox_recovery_suite() {
     let delivered = rec.delivered.lock().await.clone();
     let mut effects = 0;
     for e in &delivered {
-        let mut tx = TenantTx::begin(&db.app, &TenantContext::new(TenantId::from_uuid(e.tenant_id), "consumer", ActorType::Service, "c")).await.unwrap();
+        let mut tx = db.begin(&TenantContext::new(TenantId::from_uuid(e.tenant_id), "consumer", ActorType::Service, "c")).await.unwrap();
         if mark_processed(&mut tx, "projection-v1", e.event_id).await.unwrap() {
             effects += 1;
         }
@@ -133,7 +133,7 @@ async fn outbox_recovery_suite() {
         dead += relay.run_once(&rec).await.unwrap().dead_lettered;
         tokio::time::sleep(Duration::from_millis(350)).await;
     }
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let (attempts, err): (i32, Option<String>) =
         sqlx::query_as("SELECT attempts, last_error FROM axiom.outbox_events WHERE idempotency_key = 'k-poison' AND dead_lettered_at IS NOT NULL")
             .fetch_one(tx.conn())
@@ -205,12 +205,12 @@ async fn idempotency_keys() {
     let t = db.provision_tenant("idem").await;
     let h = idempotency::request_hash("POST", "/v1/entities", b"{\"a\":1}");
 
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let first = idempotency::begin(&mut tx, "create-entity", "key-00000001", &h).await.unwrap();
     idempotency::complete(&mut tx, "create-entity", "key-00000001", 201, &serde_json::json!({"id": "x"})).await.unwrap();
     tx.commit().await.unwrap();
 
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let replay = idempotency::begin(&mut tx, "create-entity", "key-00000001", &h).await.unwrap();
     let other = idempotency::request_hash("POST", "/v1/entities", b"{\"a\":2}");
     let mismatch = idempotency::begin(&mut tx, "create-entity", "key-00000001", &other).await.unwrap();
@@ -218,15 +218,15 @@ async fn idempotency_keys() {
 
     // Same key in another tenant is independent.
     let t2 = db.provision_tenant("idem2").await;
-    let mut tx = TenantTx::begin(&db.app, &ctx(t2)).await.unwrap();
+    let mut tx = db.begin(&ctx(t2)).await.unwrap();
     let other_tenant = idempotency::begin(&mut tx, "create-entity", "key-00000001", &h).await.unwrap();
     tx.rollback().await.unwrap();
 
     // Crash mid-request: the key row rolls back with the transaction, so a retry starts fresh.
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let _ = idempotency::begin(&mut tx, "create-entity", "key-00000002", &h).await.unwrap();
     drop(tx);
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let retry = idempotency::begin(&mut tx, "create-entity", "key-00000002", &h).await.unwrap();
     tx.rollback().await.unwrap();
 

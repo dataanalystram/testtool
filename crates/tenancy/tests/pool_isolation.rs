@@ -3,7 +3,7 @@
 //! PgBouncer in transaction-pooling mode when `AXIOM_TEST_PGBOUNCER_PORT` is set.
 
 use axiom_evidence::Evidence;
-use axiom_tenancy::{ActorType, TenantContext, TenantId, TenantTx};
+use axiom_tenancy::{ActorType, TenantBinder, TenantContext, TenantId, TenantTx};
 use axiom_testkit::TestDb;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -17,7 +17,7 @@ fn ctx(t: Uuid) -> TenantContext {
 }
 
 async fn seed(db: &TestDb, t: Uuid) {
-    let mut tx = TenantTx::begin(&db.app, &ctx(t)).await.unwrap();
+    let mut tx = db.begin(&ctx(t)).await.unwrap();
     let ty: Uuid = sqlx::query_scalar("INSERT INTO axiom.object_types (api_name, display_name) VALUES ('thing', 'Thing') RETURNING id")
         .fetch_one(tx.conn())
         .await
@@ -26,26 +26,27 @@ async fn seed(db: &TestDb, t: Uuid) {
     tx.commit().await.unwrap();
 }
 
-async fn context_after_commit(pool: &PgPool, t: Uuid) -> (String, i64) {
-    let mut tx = TenantTx::begin(pool, &ctx(t)).await.unwrap();
+async fn context_after_commit(pool: &PgPool, binder: &TenantBinder, t: Uuid) -> (String, i64) {
+    let mut tx = TenantTx::begin(pool, binder, &ctx(t)).await.unwrap();
     let _: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
-    let setting: Option<String> = sqlx::query_scalar("SELECT current_setting('axiom.tenant_id', true)").fetch_one(pool).await.unwrap();
+    let setting: Option<Uuid> = sqlx::query_scalar("SELECT axiom.current_tenant()").fetch_one(pool).await.unwrap();
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(pool).await.unwrap();
-    (setting.unwrap_or_default(), rows)
+    (setting.map(|u| u.to_string()).unwrap_or_default(), rows)
 }
 
-async fn concurrent_check(pool: &PgPool, tenants: &[Uuid], iterations: usize) -> Vec<String> {
+async fn concurrent_check(pool: &PgPool, binder: &TenantBinder, tenants: &[Uuid], iterations: usize) -> Vec<String> {
     let mut handles = Vec::new();
     for i in 0..iterations {
         let pool = pool.clone();
+        let binder = binder.clone();
         let t = tenants[i % tenants.len()];
         handles.push(tokio::spawn(async move {
             // Before binding: a fresh transaction must carry no tenant.
             let mut raw = pool.begin().await.unwrap();
-            let pre: Option<String> = sqlx::query_scalar("SELECT current_setting('axiom.tenant_id', true)").fetch_one(&mut *raw).await.unwrap();
+            let pre: Option<Uuid> = sqlx::query_scalar("SELECT axiom.current_tenant()").fetch_one(&mut *raw).await.unwrap();
             raw.rollback().await.unwrap();
-            let mut tx = TenantTx::begin(&pool, &ctx(t)).await.unwrap();
+            let mut tx = TenantTx::begin(&pool, &binder, &ctx(t)).await.unwrap();
             let seen: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT tenant_id FROM axiom.entities").fetch_all(tx.conn()).await.unwrap();
             if i % 7 == 0 {
                 tx.rollback().await.unwrap();
@@ -53,7 +54,7 @@ async fn concurrent_check(pool: &PgPool, tenants: &[Uuid], iterations: usize) ->
                 tx.commit().await.unwrap();
             }
             let mut problems = Vec::new();
-            if pre.as_deref().unwrap_or("") != "" {
+            if pre.is_some() {
                 problems.push(format!("iteration {i}: leaked pre-context {pre:?}"));
             }
             if seen != vec![t] {
@@ -79,7 +80,7 @@ async fn no_context_leak_across_pooled_connections() {
 
     // PI-001 single-connection pool: after commit the connection carries no tenant.
     let single = db.pool_for("axiom_app", 1, None).await;
-    let (setting, rows) = context_after_commit(&single, a).await;
+    let (setting, rows) = context_after_commit(&single, &db.binder, a).await;
     let ok = setting.is_empty() && rows == 0;
     Evidence::new(SUITE, "PI-001-context-cleared-after-commit")
         .controls(CONTROLS)
@@ -88,27 +89,27 @@ async fn no_context_leak_across_pooled_connections() {
     assert!(ok);
 
     // PI-002 rollback path also clears context.
-    let mut tx = TenantTx::begin(&single, &ctx(b)).await.unwrap();
+    let mut tx = TenantTx::begin(&single, &db.binder, &ctx(b)).await.unwrap();
     let _ = sqlx::query("SELECT 1/0").execute(tx.conn()).await; // aborts the transaction
     tx.rollback().await.unwrap();
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(&single).await.unwrap();
     Evidence::new(SUITE, "PI-002-context-cleared-after-rollback").controls(CONTROLS).expected("0 rows").outcome(rows == 0, format!("rows={rows}"));
     assert_eq!(rows, 0);
 
-    // PI-003 hazard demonstration: a SESSION-level set_config leaks to the next borrower.
-    // This is exactly why the platform never does it; TenantTx uses is_local => true.
+    // PI-003 the old hazard (a SESSION-level set_config leaking to the next borrower) is gone:
+    // the variable is never consulted, so even a deliberate session SET exposes nothing.
     sqlx::query("SELECT set_config('axiom.tenant_id', $1, false)").bind(a.to_string()).execute(&single).await.unwrap();
     let leaked: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(&single).await.unwrap();
-    Evidence::new(SUITE, "PI-003-session-set-hazard-demonstration")
+    Evidence::new(SUITE, "PI-003-session-set-does-not-leak")
         .controls(CONTROLS)
-        .expected("session-level SET leaks (documents the anti-pattern; TenantTx never uses it)")
-        .outcome(leaked == 3, format!("rows visible to next borrower without binding={leaked}"));
-    assert_eq!(leaked, 3, "hazard demonstration expects the leak to be observable");
+        .expected("0 rows: session-level SET of the tenant variable grants nothing")
+        .outcome(leaked == 0, format!("rows visible to next borrower without binding={leaked}"));
+    assert_eq!(leaked, 0, "session variable must not grant tenant access");
     single.close().await;
 
     // PI-004 concurrency: 400 interleaved tenant transactions over a 4-connection pool.
     let pool4 = db.pool_for("axiom_app", 4, None).await;
-    let problems = concurrent_check(&pool4, &[a, b], 400).await;
+    let problems = concurrent_check(&pool4, &db.binder, &[a, b], 400).await;
     Evidence::new(SUITE, "PI-004-concurrent-interleaving")
         .controls(CONTROLS)
         .expected("400/400 transactions saw only their own tenant and no pre-existing context")
@@ -123,8 +124,8 @@ async fn no_context_leak_across_pooled_connections() {
         Some(port) => {
             let opts = db.connect_options("axiom_app").host("127.0.0.1").port(port);
             let bouncer = PgPoolOptions::new().max_connections(8).connect_with(opts).await.expect("connect via pgbouncer");
-            let problems = concurrent_check(&bouncer, &[a, b], 400).await;
-            let (setting, rows) = context_after_commit(&bouncer, a).await;
+            let problems = concurrent_check(&bouncer, &db.binder, &[a, b], 400).await;
+            let (setting, rows) = context_after_commit(&bouncer, &db.binder, a).await;
             let ok = problems.is_empty() && setting.is_empty() && rows == 0;
             Evidence::new(SUITE, "PI-005-pgbouncer-transaction-mode")
                 .controls(CONTROLS)

@@ -19,6 +19,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use axiom_tenancy::{TenancyError, TenantBinder, TenantContext, TenantDb, TenantTx};
+use hmac::{Hmac, Mac};
 use rand::RngCore;
 
 pub const BOOTSTRAP_SQL: &str = include_str!("../../../deployment/postgres/bootstrap.sql");
@@ -38,6 +39,8 @@ pub struct TestDb {
     pub provisioner: PgPool,
     /// Binder whose key is installed in this database.
     pub binder: TenantBinder,
+    /// The raw binding key (tests only: lets attack tests craft tampered tokens).
+    pub binding_key: Vec<u8>,
     /// Pooled-mode handle over `app`.
     pub tdb: TenantDb,
     base: PgConnectOptions,
@@ -86,6 +89,7 @@ impl TestDb {
         let binder = TenantBinder::new("test-key", key.clone()).expect("binder");
         let lazy = PgPool::connect_lazy_with(base.clone());
         let db = TestDb {
+            binding_key: key.clone(),
             binder: binder.clone(),
             tdb: TenantDb::pooled(lazy, binder.clone()),
             name: name.clone(),
@@ -134,20 +138,29 @@ impl TestDb {
         self.tdb.begin(ctx).await
     }
 
-    /// Turn this database into a silo: only a dedicated login (member of axiom_app) may connect.
-    /// Returns a pool for that login.
-    pub async fn make_silo(&self, login: &str) -> PgPool {
+    /// Turn this database into a tenant silo: a dedicated login that inherits `axiom_runtime`
+    /// grants (no SET ROLE) and holds CONNECT on this database only. The shared pooled login
+    /// loses CONNECT here. Returns the login name and a pool for it.
+    pub async fn make_silo(&self) -> (String, PgPool) {
+        let login = format!("axiom_silo_{}", &Uuid::new_v4().simple().to_string()[..12]);
         let stmts = [
             format!("REVOKE CONNECT ON DATABASE {} FROM axiom_app", self.name),
-            format!("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{login}') THEN CREATE ROLE {login} LOGIN INHERIT NOSUPERUSER NOBYPASSRLS; END IF; END $$"),
-            format!("GRANT axiom_app TO {login}"),
-            format!("ALTER ROLE {login} PASSWORD '{}'", self.role_password),
+            format!("CREATE ROLE {login} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{}'", self.role_password),
+            format!("GRANT axiom_runtime TO {login} WITH INHERIT TRUE, SET FALSE, ADMIN FALSE"),
+            format!("ALTER ROLE {login} SET statement_timeout = '15s'"),
             format!("GRANT CONNECT ON DATABASE {} TO {login}", self.name),
         ];
         for s in stmts {
             sqlx::raw_sql(sqlx::AssertSqlSafe(s)).execute(&self.admin).await.expect("silo setup");
         }
-        self.pool_for(login, 4, None).await
+        let pool = self.pool_for(&login, 4, None).await;
+        (login, pool)
+    }
+
+    /// Try to open a single connection as `role` to database `database` (for negative tests).
+    pub async fn try_connect(&self, role: &str, database: &str) -> Result<sqlx::PgConnection, sqlx::Error> {
+        use sqlx::ConnectOptions;
+        self.base.clone().database(database).username(role).password(&self.role_password).connect().await
     }
 
     /// Provision a synthetic tenant through the control-plane function.
@@ -162,4 +175,25 @@ impl TestDb {
             .expect("provision tenant");
         id
     }
+}
+
+/// Craft a binding token from explicit parts, signed with `key` (attack tests only).
+/// Mirrors the `v1.<tenant>.<exp>.<nonce>.<key id>.<hmac>` format verified by `axiom.bind_tenant`.
+pub fn craft_token(key: &[u8], tenant: &str, exp_unix: i64, nonce: &str, key_id: &str) -> String {
+    let signed = format!("v1|{tenant}|{exp_unix}|{nonce}|{key_id}");
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("hmac key");
+    m.update(signed.as_bytes());
+    format!("v1.{tenant}.{exp_unix}.{nonce}.{key_id}.{}", hex::encode(m.finalize().into_bytes()))
+}
+
+/// Current unix time in seconds.
+pub fn now_unix() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
+}
+
+/// A fresh random 32-hex-char nonce.
+pub fn nonce() -> String {
+    let mut n = [0u8; 16];
+    rand::rngs::OsRng.fill_bytes(&mut n);
+    hex::encode(n)
 }

@@ -62,13 +62,13 @@ $$;
 -- Client-settable GUCs are deliberately NOT consulted.
 CREATE FUNCTION axiom.current_tenant() RETURNS uuid
     LANGUAGE sql STABLE SECURITY DEFINER PARALLEL RESTRICTED
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT b.tenant_id FROM axiom.tenant_bindings b
     WHERE b.xact = pg_current_xact_id_if_assigned()::text::bigint
 $$;
 REVOKE ALL ON FUNCTION axiom.current_tenant() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION axiom.current_tenant() TO axiom_app, axiom_provisioner;
+GRANT EXECUTE ON FUNCTION axiom.current_tenant() TO axiom_runtime, axiom_provisioner;
 
 CREATE TABLE axiom.tenants (
     id               uuid PRIMARY KEY,
@@ -82,16 +82,16 @@ COMMENT ON TABLE axiom.tenants IS 'Tenant registry. Visible to the runtime role 
 
 ALTER TABLE axiom.tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE axiom.tenants FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON axiom.tenants AS PERMISSIVE FOR ALL TO axiom_app, axiom_migrator
+CREATE POLICY tenant_isolation ON axiom.tenants AS PERMISSIVE FOR ALL TO axiom_runtime, axiom_migrator
     USING (id = (SELECT axiom.current_tenant())) WITH CHECK (id = (SELECT axiom.current_tenant()));
 CREATE POLICY tenant_guard ON axiom.tenants AS RESTRICTIVE FOR ALL TO PUBLIC
     USING (id = (SELECT axiom.current_tenant())) WITH CHECK (id = (SELECT axiom.current_tenant()));
-GRANT SELECT ON axiom.tenants TO axiom_app;
+GRANT SELECT ON axiom.tenants TO axiom_runtime;
 
 -- Install / rotate a binding key (operator path; the runtime role cannot call it).
 CREATE FUNCTION axiom.install_binding_key(p_key_id text, p_secret bytea) RETURNS void
     LANGUAGE sql VOLATILE
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
     INSERT INTO axiom.binding_keys (key_id, secret) VALUES (p_key_id, p_secret)
     ON CONFLICT (key_id) DO UPDATE SET secret = EXCLUDED.secret, retired_at = NULL
@@ -103,7 +103,7 @@ REVOKE ALL ON FUNCTION axiom.install_binding_key(text, bytea) FROM PUBLIC;
 -- signed over 'v1|<tenant>|<expiry>|<nonce>|<key id>'.
 CREATE FUNCTION axiom.bind_tenant(p_token text) RETURNS uuid
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_parts  text[] := string_to_array(p_token, '.');
@@ -115,8 +115,10 @@ DECLARE
     v_status text;
     v_bound  uuid;
 BEGIN
-    IF p_token IS NULL OR length(p_token) > 512 OR array_length(v_parts, 1) <> 6 OR v_parts[1] <> 'v1'
-       OR v_parts[4] !~ '^[0-9a-f]{32,64}$' OR v_parts[6] !~ '^[0-9a-f]{64}$' THEN
+    -- coalesce(): a NULL comparison must never let a malformed token fall through.
+    IF p_token IS NULL OR length(p_token) > 512 OR coalesce(array_length(v_parts, 1), 0) <> 6
+       OR coalesce(v_parts[1], '') <> 'v1' OR coalesce(v_parts[4], '') !~ '^[0-9a-f]{32,64}$'
+       OR coalesce(v_parts[5], '') !~ '^[A-Za-z0-9_-]{1,64}$' OR coalesce(v_parts[6], '') !~ '^[0-9a-f]{64}$' THEN
         RAISE EXCEPTION 'tenant binding rejected: malformed token' USING ERRCODE = '42501';
     END IF;
     BEGIN
@@ -125,7 +127,7 @@ BEGIN
     EXCEPTION WHEN others THEN
         RAISE EXCEPTION 'tenant binding rejected: malformed token' USING ERRCODE = '42501';
     END;
-    IF v_exp <= clock_timestamp() OR v_exp > clock_timestamp() + interval '5 minutes' THEN
+    IF v_tenant IS NULL OR v_exp IS NULL OR v_exp <= clock_timestamp() OR v_exp > clock_timestamp() + interval '5 minutes' THEN
         RAISE EXCEPTION 'tenant binding rejected: expired or over-long token' USING ERRCODE = '42501';
     END IF;
     SELECT secret INTO v_secret FROM axiom.binding_keys WHERE key_id = v_parts[5] AND retired_at IS NULL;
@@ -133,7 +135,8 @@ BEGIN
         RAISE EXCEPTION 'tenant binding rejected: unknown key' USING ERRCODE = '42501';
     END IF;
     v_mac := encode(extensions.hmac(convert_to(array_to_string(v_parts[1:5], '|'), 'UTF8'), v_secret, 'sha256'), 'hex');
-    IF v_mac <> v_parts[6] THEN
+    -- Compare digests of the MACs, not the MACs, so comparison time leaks nothing useful.
+    IF extensions.digest(v_mac, 'sha256') <> extensions.digest(v_parts[6], 'sha256') THEN
         RAISE EXCEPTION 'tenant binding rejected: bad signature' USING ERRCODE = '42501';
     END IF;
 
@@ -156,13 +159,13 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION axiom.bind_tenant(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION axiom.bind_tenant(text) TO axiom_app;
+GRANT EXECUTE ON FUNCTION axiom.bind_tenant(text) TO axiom_runtime;
 
 -- Housekeeping: drop bindings whose token window has passed (nonces stay until then, which is
 -- what makes replay detection effective for the token lifetime).
 CREATE FUNCTION axiom.prune_tenant_bindings() RETURNS bigint
     LANGUAGE sql VOLATILE SECURITY DEFINER
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
     WITH d AS (DELETE FROM axiom.tenant_bindings WHERE expires_at < now() - interval '1 minute' RETURNING 1)
     SELECT count(*) FROM d
@@ -174,7 +177,7 @@ GRANT EXECUTE ON FUNCTION axiom.prune_tenant_bindings() TO axiom_relay;
 CREATE FUNCTION axiom.provision_tenant(p_id uuid, p_slug text, p_display_name text, p_deployment_model text DEFAULT 'pooled')
     RETURNS uuid
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
     INSERT INTO axiom.tenant_bindings (xact, tenant_id, nonce, expires_at)
@@ -189,14 +192,14 @@ GRANT EXECUTE ON FUNCTION axiom.provision_tenant(uuid, text, text, text) TO axio
 -- Uniform RLS for tenant tables. Migration-only helper (no EXECUTE for runtime roles).
 CREATE FUNCTION axiom.apply_tenant_rls(p_table regclass) RETURNS void
     LANGUAGE plpgsql
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
     EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', p_table);
     EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', p_table);
-    EXECUTE format('CREATE POLICY tenant_isolation ON %s AS PERMISSIVE FOR ALL TO axiom_app, axiom_migrator '
+    EXECUTE format('CREATE POLICY tenant_isolation ON %s AS PERMISSIVE FOR ALL TO axiom_runtime, axiom_migrator '
                    'USING (tenant_id = (SELECT axiom.current_tenant())) WITH CHECK (tenant_id = (SELECT axiom.current_tenant()))', p_table);
-    EXECUTE format('CREATE POLICY tenant_guard ON %s AS RESTRICTIVE FOR ALL TO axiom_app, axiom_migrator, axiom_provisioner '
+    EXECUTE format('CREATE POLICY tenant_guard ON %s AS RESTRICTIVE FOR ALL TO axiom_runtime, axiom_migrator, axiom_provisioner '
                    'USING (tenant_id = (SELECT axiom.current_tenant())) WITH CHECK (tenant_id = (SELECT axiom.current_tenant()))', p_table);
 END
 $$;
@@ -205,7 +208,7 @@ REVOKE ALL ON FUNCTION axiom.apply_tenant_rls(regclass) FROM PUBLIC;
 -- Generic append-only guard.
 CREATE FUNCTION axiom.reject_mutation() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
     RAISE EXCEPTION 'table %.% is append-only: % rejected', TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP USING ERRCODE = '42501';

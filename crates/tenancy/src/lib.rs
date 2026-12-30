@@ -196,52 +196,57 @@ impl TenantTx {
     }
 }
 
+/// One tenant's dedicated database in silo mode: its own pool (own login) and its own binding key.
+#[derive(Debug, Clone)]
+pub struct SiloTarget {
+    pub pool: PgPool,
+    pub binder: TenantBinder,
+}
+
 /// Isolation mode (ADR-005).
 #[derive(Debug, Clone)]
 pub enum IsolationMode {
     /// One database for many tenants, isolated by RLS + transaction-bound tenant context.
-    Pooled(PgPool),
-    /// A separate database (and login, ideally instance) per tenant.
-    Silo(HashMap<TenantId, PgPool>),
+    Pooled { pool: PgPool, binder: TenantBinder },
+    /// A separate database, login and binding key per tenant (ideally a separate instance).
+    /// RLS and the binding protocol stay on inside each silo as defence in depth.
+    Silo(HashMap<TenantId, SiloTarget>),
 }
 
 /// The application's handle to tenant data, independent of the isolation mode.
 #[derive(Debug, Clone)]
 pub struct TenantDb {
     mode: IsolationMode,
-    binder: TenantBinder,
 }
 
 impl TenantDb {
     pub fn pooled(pool: PgPool, binder: TenantBinder) -> Self {
-        Self { mode: IsolationMode::Pooled(pool), binder }
+        Self { mode: IsolationMode::Pooled { pool, binder } }
     }
 
-    pub fn silo(pools: HashMap<TenantId, PgPool>, binder: TenantBinder) -> Self {
-        Self { mode: IsolationMode::Silo(pools), binder }
+    pub fn silo(targets: HashMap<TenantId, SiloTarget>) -> Self {
+        Self { mode: IsolationMode::Silo(targets) }
     }
 
     pub fn mode_name(&self) -> &'static str {
         match self.mode {
-            IsolationMode::Pooled(_) => "pooled",
+            IsolationMode::Pooled { .. } => "pooled",
             IsolationMode::Silo(_) => "silo",
         }
     }
 
-    /// The pool serving `tenant`. In silo mode an unknown tenant is refused before any query.
-    pub fn pool_for(&self, tenant: TenantId) -> Result<&PgPool, TenancyError> {
+    /// The pool and binder serving `tenant`. In silo mode an unknown tenant is refused before any
+    /// connection is opened.
+    pub fn route(&self, tenant: TenantId) -> Result<(&PgPool, &TenantBinder), TenancyError> {
         match &self.mode {
-            IsolationMode::Pooled(p) => Ok(p),
-            IsolationMode::Silo(m) => m.get(&tenant).ok_or(TenancyError::UnknownTenant),
+            IsolationMode::Pooled { pool, binder } => Ok((pool, binder)),
+            IsolationMode::Silo(m) => m.get(&tenant).map(|t| (&t.pool, &t.binder)).ok_or(TenancyError::UnknownTenant),
         }
     }
 
     pub async fn begin(&self, ctx: &TenantContext) -> Result<TenantTx, TenancyError> {
-        TenantTx::begin(self.pool_for(ctx.tenant_id())?, &self.binder, ctx).await
-    }
-
-    pub fn binder(&self) -> &TenantBinder {
-        &self.binder
+        let (pool, binder) = self.route(ctx.tenant_id())?;
+        TenantTx::begin(pool, binder, ctx).await
     }
 }
 

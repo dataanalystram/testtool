@@ -33,7 +33,7 @@ async fn every_tenant_table_is_protected() {
         .filter(|r| !(r.get::<bool, _>("rls") && r.get::<bool, _>("force") && r.get::<bool, _>("restrictive")))
         .map(|r| r.get::<String, _>("relname"))
         .collect();
-    let ok = unprotected.is_empty() && rows.len() == 16;
+    let ok = unprotected.is_empty() && rows.len() == 18;
     Evidence::new(SUITE, "SC-001-rls-force-restrictive-everywhere")
         .controls(CONTROLS)
         .expected("all axiom tables: RLS enabled, FORCE, restrictive policy")
@@ -72,7 +72,7 @@ async fn every_tenant_table_is_protected() {
     .await
     .unwrap();
     let bad: Vec<String> =
-        defs.iter().filter(|r| !r.get::<String, _>("cfg").contains("search_path=")).map(|r| r.get::<String, _>("proname")).collect();
+        defs.iter().filter(|r| !r.get::<String, _>("cfg").contains("search_path=pg_catalog, pg_temp")).map(|r| r.get::<String, _>("proname")).collect();
     let ok = bad.is_empty() && defs.len() >= 2;
     Evidence::new(SUITE, "SC-003-security-definer-search-path")
         .controls(CONTROLS)
@@ -82,13 +82,13 @@ async fn every_tenant_table_is_protected() {
 
     // SC-004 the runtime role owns nothing and has no CREATE on any schema.
     let owns: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname IN ('axiom_app','axiom_relay','axiom_provisioner')",
+        "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname IN ('axiom_app','axiom_runtime','axiom_relay','axiom_provisioner')",
     )
     .fetch_one(&db.admin)
     .await
     .unwrap();
     let create: bool = sqlx::query_scalar(
-        "SELECT has_schema_privilege('axiom_app', 'axiom', 'CREATE') OR has_schema_privilege('axiom_app', 'public', 'CREATE')",
+        "SELECT has_schema_privilege('axiom_app', 'axiom', 'CREATE') OR has_schema_privilege('axiom_app', 'public', 'CREATE') OR has_database_privilege('axiom_app', current_database(), 'TEMPORARY') OR has_database_privilege('axiom_runtime', current_database(), 'CONNECT')",
     )
     .fetch_one(&db.admin)
     .await
@@ -96,7 +96,7 @@ async fn every_tenant_table_is_protected() {
     let ok = owns == 0 && !create;
     Evidence::new(SUITE, "SC-004-runtime-role-owns-nothing")
         .controls(CONTROLS)
-        .expected("runtime roles own 0 relations and cannot CREATE in axiom/public")
+        .expected("runtime roles own 0 relations, cannot CREATE in axiom/public or TEMP, and the runtime group has no CONNECT")
         .outcome(ok, format!("owned={owns} create={create}"));
     assert!(ok);
 }

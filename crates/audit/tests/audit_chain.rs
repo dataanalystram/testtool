@@ -34,8 +34,8 @@ async fn audit_chain_integrity() {
     // AU-001 concurrent appends produce one contiguous, valid chain.
     let mut handles = Vec::new();
     for i in 0..50 {
-        let pool = db.app.clone();
-        handles.push(tokio::spawn(async move { append_standalone(&pool, &ctx(a, &format!("user-{}", i % 5)), &ev(i)).await.unwrap() }));
+        let tdb = db.tdb.clone();
+        handles.push(tokio::spawn(async move { append_standalone(&tdb, &ctx(a, &format!("user-{}", i % 5)), &ev(i)).await.unwrap() }));
     }
     let mut seqs: Vec<i64> = Vec::new();
     for h in handles {
@@ -43,7 +43,7 @@ async fn audit_chain_integrity() {
     }
     seqs.sort_unstable();
     let contiguous = seqs == (1..=50).collect::<Vec<i64>>();
-    let mut tx = TenantTx::begin(&db.app, &ctx(a, "verifier")).await.unwrap();
+    let mut tx = db.begin(&ctx(a, "verifier")).await.unwrap();
     let in_db = verify_in_db(&mut tx).await.unwrap();
     let independent = verify_chain(&mut tx).await.unwrap();
     tx.rollback().await.unwrap();
@@ -57,7 +57,7 @@ async fn audit_chain_integrity() {
     // AU-002 the runtime role cannot UPDATE/DELETE/TRUNCATE audit rows.
     let mut blocked = Vec::new();
     for stmt in ["UPDATE axiom.audit_events SET action = 'x'", "DELETE FROM axiom.audit_events", "TRUNCATE axiom.audit_events"] {
-        let mut tx = TenantTx::begin(&db.app, &ctx(a, "attacker")).await.unwrap();
+        let mut tx = db.begin(&ctx(a, "attacker")).await.unwrap();
         let r = sqlx::raw_sql(sqlx::AssertSqlSafe(stmt.to_string())).execute(tx.conn()).await;
         blocked.push(r.is_err());
         let _ = tx.rollback().await;
@@ -80,7 +80,7 @@ async fn audit_chain_integrity() {
     .execute(&db.admin)
     .await
     .unwrap();
-    let mut tx = TenantTx::begin(&db.app, &ctx(a, "verifier")).await.unwrap();
+    let mut tx = db.begin(&ctx(a, "verifier")).await.unwrap();
     let in_db = verify_in_db(&mut tx).await.unwrap();
     let independent = verify_chain(&mut tx).await.unwrap();
     tx.rollback().await.unwrap();
@@ -101,7 +101,7 @@ async fn audit_chain_integrity() {
     .execute(&db.admin)
     .await
     .unwrap();
-    let mut tx = TenantTx::begin(&db.app, &ctx(a, "verifier")).await.unwrap();
+    let mut tx = db.begin(&ctx(a, "verifier")).await.unwrap();
     let independent = verify_chain(&mut tx).await.unwrap();
     let in_db = verify_in_db(&mut tx).await.unwrap();
     tx.rollback().await.unwrap();
@@ -113,7 +113,7 @@ async fn audit_chain_integrity() {
     );
 
     // AU-006 tenant B can neither read A's audit records nor write into A's chain.
-    let mut tx = TenantTx::begin(&db.app, &ctx(b, "user-b")).await.unwrap();
+    let mut tx = db.begin(&ctx(b, "user-b")).await.unwrap();
     let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events").fetch_one(tx.conn()).await.unwrap();
     let seq = append(&mut tx, &ev(999)).await.unwrap();
     let tenant_of_new: Uuid = sqlx::query_scalar("SELECT tenant_id FROM axiom.audit_events WHERE seq = $1").bind(seq).fetch_one(tx.conn()).await.unwrap();
