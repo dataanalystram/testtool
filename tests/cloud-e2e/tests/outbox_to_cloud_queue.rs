@@ -150,6 +150,8 @@ async fn scenario<Q: MessageQueueProvider + 'static>(provider: &str, proxy: Faul
     // E2E-02
     business_write(&db, t, "k-outage").await;
     proxy.cut();
+    // Let the proxy tear down pooled keep-alive connections before publishing.
+    tokio::time::sleep(Duration::from_millis(200)).await;
     let s1 = relay.run_once(&publisher).await.unwrap();
     proxy.restore();
     tokio::time::sleep(Duration::from_millis(600)).await;

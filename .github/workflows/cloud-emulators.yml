@@ -293,6 +293,46 @@ jobs:
             target/nextest/ci/junit.xml
           if-no-files-found: warn
 
+  tofu-apply-emulators:
+    # OpenTofu apply AGAINST EMULATORS ONLY: the real per-tenant modules for two BYOC-style tenants
+    # per cloud are applied, verified through the emulator API, destroyed and verified gone.
+    # No cloud credentials exist in this workflow; every endpoint is loopback.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+      - name: Start Floci AWS, floci-gcp, floci-az (TLS on, for azurerm) on loopback
+        run: |
+          common="--security-opt no-new-privileges:true --memory 1500m --pids-limit 512"
+          docker run -d --name floci-aws -p 127.0.0.1:4566:4566 $common \
+            -e FLOCI_SERVICES_UI_ENABLED=false -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test "$FLOCI_AWS_IMAGE"
+          docker run -d --name floci-gcp -p 127.0.0.1:4588:4588 $common "$FLOCI_GCP_IMAGE"
+          docker run -d --name floci-az -p 127.0.0.1:4577:4577 $common -e FLOCI_AZ_TLS_ENABLED=true "$FLOCI_AZ_IMAGE"
+          .github/scripts/wait_emulators.sh floci-aws floci-gcp floci-az
+      - name: Trust floci-az's per-run self-signed CA (name-constrained to emulator hosts)
+        run: |
+          curl -fsS http://127.0.0.1:4577/_floci/tls-cert -o floci-az.crt
+          sudo cp floci-az.crt /usr/local/share/ca-certificates/floci-az.crt && sudo update-ca-certificates
+      - name: GCP - apply gcp-tenant-data x2 tenants to floci-gcp, verify, destroy
+        run: .github/scripts/tofu_emulators.sh gcp
+      - name: AWS - apply aws-tenant-storage x2 tenants to Floci AWS, verify, destroy
+        if: always()
+        run: .github/scripts/tofu_emulators.sh aws
+      - name: Azure - apply tenant fixture x2 to floci-az, verify, destroy
+        if: always()
+        run: |
+          export ARM_CLIENT_SECRET="$(openssl rand -hex 24)"
+          .github/scripts/tofu_emulators.sh azure
+      - name: Emulator logs on failure
+        if: failure()
+        run: for c in floci-aws floci-gcp floci-az; do echo "== $c"; docker logs "$c" 2>&1 | tail -60; done
+
   compose-make-smoke:
     # Proves the developer entry points work on a real Docker host: `make dev-aws` brings up the
     # hardened compose stack (PG18 + Keycloak + Floci AWS) and `make clean-test-environment`

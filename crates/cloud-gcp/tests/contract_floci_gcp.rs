@@ -81,7 +81,60 @@ async fn pubsub_contract_on_floci_gcp() {
     let Some(em) = emulator("cloud-contract-queue", PROJECT_A) else { return };
     let q = em.pubsub().expect("pubsub client");
     let r = contract::message_queue(&q, &env("gcp-pubsub")).await;
-    report("gcp", "cloud-contract-queue", "gcp-pubsub", &r, NO_GAPS);
+    report("gcp", "cloud-contract-queue", "gcp-pubsub", &r, PUBSUB_TIMING_GAPS);
+}
+
+/// floci-gcp requeues expired leases from a sweeper that runs every 1 s
+/// (`PubSubService.java` `LEASE_EXPIRY_INTERVAL`, floci-gcp@46e2a03), so a 2 s deadline can take
+/// up to ~3 s to redeliver while the shared suite waits 2.5 s. When that timing gap hits, the
+/// two dependent checks are reported as SKIPPED (never as passes) and the same capability is
+/// verified here with a tolerance for the sweep interval. This check is required: it fails
+/// rather than skips.
+const PUBSUB_TIMING_GAPS: &[Gap] = &[
+    Gap {
+        id: "MQ-02-redelivery-after-visibility-timeout",
+        reason: "floci-gcp lease sweeper runs every 1 s; redelivery may lag a 2 s deadline beyond the suite's 2.5 s wait",
+    },
+    Gap { id: "MQ-03-ack-removes-message", reason: "depends on MQ-02 redelivery within 2.5 s (floci-gcp 1 s lease sweep)" },
+];
+
+#[tokio::test]
+async fn pubsub_redelivery_and_ack_with_sweep_tolerance() {
+    use axiom_cloud::MessageQueueProvider;
+    use std::time::Duration;
+    let Some(em) = emulator("cloud-gcp-pubsub-timing", PROJECT_A) else { return };
+    let q = em.pubsub().expect("pubsub client");
+    let name = format!("axiom-timing-{}", short_id());
+    q.ensure_queue(&name).await.unwrap();
+    q.send(&name, b"{\"n\":2}", None).await.unwrap();
+    let first = q.receive(&name, 10, Duration::from_secs(2)).await.unwrap();
+    // Not redelivered while the deadline is running.
+    let early = q.receive(&name, 10, Duration::from_secs(2)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(4000)).await; // 2 s deadline + 1 s sweep + margin
+    let again = q.receive(&name, 10, Duration::from_secs(30)).await.unwrap();
+    let ok_redeliver = first.len() == 1 && early.is_empty() && again.len() == 1 && again[0].body == first[0].body;
+    single(
+        "gcp",
+        "cloud-gcp-pubsub-timing",
+        "gcp-pubsub",
+        "MQ-02b-redelivery-after-deadline-with-sweep-tolerance",
+        ok_redeliver,
+        format!("first={} hidden_during_deadline={} redelivered={}", first.len(), early.is_empty(), again.len()),
+    );
+    let acked = match again.first() {
+        Some(m) => q.ack(&name, &m.receipt).await.is_ok(),
+        None => false,
+    };
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let after = q.receive(&name, 10, Duration::from_secs(1)).await.unwrap();
+    single(
+        "gcp",
+        "cloud-gcp-pubsub-timing",
+        "gcp-pubsub",
+        "MQ-03b-ack-removes-message",
+        acked && after.is_empty(),
+        format!("ack_ok={acked} remaining_after_deadline={}", after.len()),
+    );
 }
 
 /// BYOC scenario: each customer gets its own project. Verifies the adapters keep resources in
