@@ -482,8 +482,7 @@ async fn keycloak_identity_lifecycle() {
     let axiom_side = v_rev.validate(&at).await;
     // Introspection-before is recorded, not gated: in this CI realm it reported active=false even
     // before logout (open item OI-M01-2). Refresh failure + Axiom revocation are the gate.
-    let ok = true
-        && logout == StatusCode::NO_CONTENT
+    let ok = logout == StatusCode::NO_CONTENT
         && refresh_after == StatusCode::BAD_REQUEST
         && !active_after
         && axiom_side == Err(AuthError::Revoked);
