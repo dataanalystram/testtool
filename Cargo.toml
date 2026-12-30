@@ -16,6 +16,7 @@ members = [
     "crates/ontology",
     "crates/cloud-gcp",
     "crates/cloud-azure",
+    "crates/contracts",
     "tests/recovery",
     "tests/cloud-e2e",
 ]
@@ -45,6 +46,7 @@ axiom-api = { path = "crates/api" }
 axiom-ontology = { path = "crates/ontology" }
 axiom-cloud-gcp = { path = "crates/cloud-gcp" }
 axiom-cloud-azure = { path = "crates/cloud-azure" }
+axiom-contracts = { path = "crates/contracts" }
 
 # external (versions resolved and locked in Cargo.lock; see docs/TECH_STACK.md)
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "net", "signal"] }
@@ -80,6 +82,7 @@ google-cloud-gax = "1.16"
 google-cloud-storage = "1.23"
 google-cloud-secretmanager-v1 = "2.1"
 google-cloud-kms-v1 = "1.18"
+schemars = { version = "1", features = ["chrono04", "uuid1"] }
 aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
 
 [workspace.lints.rust]
