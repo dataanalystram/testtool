@@ -26,8 +26,12 @@ terraform {
     }
   }
   # State: a CMEK-encrypted, versioned GCS bucket in the sandbox project, created by the owner
-  # before the first authorised apply (docs/GCP_SANDBOX_PLAN.md §State). Intentionally not
-  # configured here so nothing can initialise a real backend by accident.
+  # before the first authorised apply (docs/GCP_SANDBOX_PLAN.md). Partial config: the bucket is
+  # supplied only by the approval-gated workflow (`-backend-config=bucket=...`); CI validation
+  # runs `tofu init -backend=false`.
+  backend "gcs" {
+    prefix = "axiom-sandbox"
+  }
 }
 
 variable "project_id" {
@@ -75,6 +79,12 @@ variable "github_environment" {
   description = "GitHub environment whose jobs may impersonate the deployer (has a required reviewer)."
   type        = string
   default     = "gcp-sandbox"
+}
+
+variable "github_plan_environment" {
+  description = "GitHub environment whose jobs may impersonate the read-only planner."
+  type        = string
+  default     = "gcp-sandbox-plan"
 }
 
 variable "budget_amount" {
@@ -138,7 +148,8 @@ locals {
     "pubsub.googleapis.com", "compute.googleapis.com", "billingbudgets.googleapis.com",
     "orgpolicy.googleapis.com", "logging.googleapis.com", "monitoring.googleapis.com",
   ])
-  github_principal = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repo_env/${var.github_repository_id}:${var.github_environment}"
+  github_principal      = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repo_env/${var.github_repository_id}:${var.github_environment}"
+  github_plan_principal = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repo_env/${var.github_repository_id}:${var.github_plan_environment}"
 }
 
 resource "google_project_service" "apis" {
@@ -173,7 +184,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
   # Only this repository (by immutable id), only jobs running in the protected environment,
   # only from the default branch.
-  attribute_condition = "assertion.repository_id == '${var.github_repository_id}' && assertion.environment == '${var.github_environment}' && assertion.ref == 'refs/heads/main'"
+  attribute_condition = "assertion.repository_id == '${var.github_repository_id}' && assertion.environment in ['${var.github_environment}', '${var.github_plan_environment}'] && assertion.ref == 'refs/heads/main'"
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
@@ -187,6 +198,12 @@ resource "google_service_account" "deployer" {
   display_name = "Axiom sandbox deployer (OpenTofu via GitHub OIDC)"
 }
 
+resource "google_service_account" "planner" {
+  project      = var.project_id
+  account_id   = "axiom-sandbox-planner"
+  display_name = "Axiom sandbox planner (read-only, tofu plan via GitHub OIDC)"
+}
+
 resource "google_service_account" "runtime" {
   project      = var.project_id
   account_id   = "axiom-sandbox-runtime"
@@ -198,6 +215,20 @@ resource "google_service_account_iam_member" "deployer_wif" {
   service_account_id = google_service_account.deployer.name
   role               = "roles/iam.workloadIdentityUser"
   member             = local.github_principal
+}
+
+resource "google_service_account_iam_member" "planner_wif" {
+  service_account_id = google_service_account.planner.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = local.github_plan_principal
+}
+
+# Planner: read-only. State-bucket read access is granted by the owner bootstrap.
+resource "google_project_iam_member" "planner" {
+  for_each = toset(["roles/viewer", "roles/iam.securityReviewer"])
+  project  = var.project_id
+  role     = each.value
+  member   = "serviceAccount:${google_service_account.planner.email}"
 }
 
 # Deployer: the narrowest predefined roles that can manage this stack. No Owner/Editor, no
@@ -440,6 +471,10 @@ output "workload_identity_provider" {
 
 output "deployer_service_account" {
   value = google_service_account.deployer.email
+}
+
+output "planner_service_account" {
+  value = google_service_account.planner.email
 }
 
 output "runtime_service_account" {
