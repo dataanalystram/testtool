@@ -48,10 +48,10 @@ pub fn report(cloud: &str, suite: &str, provider: &str, results: &[CheckResult],
         "skipped_ids": skipped, "stale_gaps": stale,
     });
     println!("CONTRACT-SUMMARY {line}");
-    if let Ok(path) = std::env::var("AXIOM_CONTRACT_SUMMARY") {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = f.write_all(format!("{line}\n").as_bytes());
-        }
+    if let Ok(path) = std::env::var("AXIOM_CONTRACT_SUMMARY")
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+    {
+        let _ = f.write_all(format!("{line}\n").as_bytes());
     }
     assert!(failed.is_empty(), "{provider} contract failures: {failed:#?}");
 }

@@ -593,6 +593,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-cloud-e2e-tests"
+version = "0.1.0"
+dependencies = [
+ "axiom-cloud",
+ "axiom-cloud-aws",
+ "axiom-cloud-azure",
+ "axiom-cloud-gcp",
+ "axiom-events",
+ "axiom-evidence",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "base64 0.22.1",
+ "reqwest",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-cloud-gcp"
 version = "0.1.0"
 dependencies = [

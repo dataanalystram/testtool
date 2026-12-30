@@ -1,0 +1,29 @@
+[package]
+name = "axiom-cloud-e2e-tests"
+description = "End-to-end cloud scenarios on emulators: PostgreSQL outbox -> cloud queue (AWS SQS / GCP Pub/Sub / Azure Storage Queues), fault injection, idempotent replay, Keycloak alongside"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio = { workspace = true }
+
+[dev-dependencies]
+axiom-cloud = { workspace = true }
+axiom-cloud-aws = { workspace = true }
+axiom-cloud-azure = { workspace = true }
+axiom-cloud-gcp = { workspace = true }
+axiom-events = { workspace = true }
+axiom-evidence = { workspace = true }
+axiom-tenancy = { workspace = true }
+axiom-testkit = { workspace = true }
+base64 = { workspace = true }
+reqwest = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
