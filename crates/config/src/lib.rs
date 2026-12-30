@@ -115,10 +115,8 @@ fn summarize(v: &[Violation]) -> String {
 }
 
 /// Hostname fragments that identify local emulators or developer machines.
-const EMULATOR_HOST_MARKERS: &[&str] = &[
-    "floci", "azurite", "localstack", "fake-gcs", "gcs-emulator", "pubsub-emulator", "minio", "moto", "emulator",
-    "host.docker.internal",
-];
+const EMULATOR_HOST_MARKERS: &[&str] =
+    &["floci", "azurite", "localstack", "fake-gcs", "gcs-emulator", "pubsub-emulator", "minio", "moto", "emulator", "host.docker.internal"];
 
 /// Environment variables whose mere presence means an emulator is wired in.
 const EMULATOR_ENV_VARS: &[&str] = &[
@@ -134,8 +132,28 @@ const EMULATOR_ENV_VARS: &[&str] = &[
 
 /// Plain-text dummy values (compared case-insensitively).
 const DUMMY_WORDS: &[&str] = &[
-    "test", "testing", "dummy", "fake", "example", "changeme", "change-me", "password", "passw0rd", "secret", "admin",
-    "postgres", "root", "minioadmin", "localstack", "floci", "devstoreaccount1", "local", "localdev", "xxx", "none", "axiom",
+    "test",
+    "testing",
+    "dummy",
+    "fake",
+    "example",
+    "changeme",
+    "change-me",
+    "password",
+    "passw0rd",
+    "secret",
+    "admin",
+    "postgres",
+    "root",
+    "minioadmin",
+    "localstack",
+    "floci",
+    "devstoreaccount1",
+    "local",
+    "localdev",
+    "xxx",
+    "none",
+    "axiom",
 ];
 
 /// SHA-256 fingerprints of publicly documented example/emulator credentials
@@ -280,15 +298,11 @@ impl AppConfig {
                 TelemetryMode::Off
             }
         };
-        let control_plane_url =
-            env.get("AXIOM_CONTROL_PLANE_URL").and_then(|_| required_url(env, &mut c, "AXIOM_CONTROL_PLANE_URL"));
+        let control_plane_url = env.get("AXIOM_CONTROL_PLANE_URL").and_then(|_| required_url(env, &mut c, "AXIOM_CONTROL_PLANE_URL"));
         let control_plane_data_export = parse_bool(env, &mut c, "AXIOM_CONTROL_PLANE_DATA_EXPORT");
         let allow_insecure = parse_bool(env, &mut c, "AXIOM_ALLOW_INSECURE");
-        let cloud = CloudSettings {
-            provider: profile.cloud_provider(),
-            endpoint,
-            region: env.get("AXIOM_CLOUD_REGION").map(str::to_string),
-        };
+        let cloud =
+            CloudSettings { provider: profile.cloud_provider(), endpoint, region: env.get("AXIOM_CLOUD_REGION").map(str::to_string) };
 
         if let (Some(db), Some(iss), Some(jwks)) = (&database_url, &issuer, &jwks_url) {
             let ctx = RuleInput {
@@ -309,8 +323,7 @@ impl AppConfig {
         if !c.0.is_empty() {
             return Err(ConfigError(c.0));
         }
-        let (Some(database_url), Some(issuer), Some(audience), Some(jwks_url)) = (database_url, issuer, audience, jwks_url)
-        else {
+        let (Some(database_url), Some(issuer), Some(audience), Some(jwks_url)) = (database_url, issuer, audience, jwks_url) else {
             return Err(ConfigError(vec![Violation {
                 code: "missing_required",
                 key: "*".into(),
@@ -403,7 +416,9 @@ fn check_profile_rules(r: &RuleInput<'_>, c: &mut Collector) {
                 c.push("insecure_transport", key, "https is required outside local profiles");
             }
         }
-        for key in ["AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_SQS", "AWS_ENDPOINT_URL_KMS", "AWS_ENDPOINT_URL_SECRETS_MANAGER"] {
+        for key in
+            ["AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_SQS", "AWS_ENDPOINT_URL_KMS", "AWS_ENDPOINT_URL_SECRETS_MANAGER"]
+        {
             if let Some(v) = env.get(key) {
                 let host = Url::parse(v).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| v.to_string());
                 if is_emulator_host(&host) {
@@ -448,7 +463,15 @@ fn check_profile_rules(r: &RuleInput<'_>, c: &mut Collector) {
             }
         }
         // 3. Dummy and static long-lived cloud credentials.
-        for key in ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AZURE_STORAGE_ACCOUNT", "AZURE_STORAGE_KEY", "AZURE_CLIENT_SECRET", "GOOGLE_API_KEY"] {
+        for key in [
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
+            "AZURE_STORAGE_ACCOUNT",
+            "AZURE_STORAGE_KEY",
+            "AZURE_CLIENT_SECRET",
+            "GOOGLE_API_KEY",
+        ] {
             if env.get(key).is_some_and(is_dummy_credential) {
                 c.push("dummy_credential", key, "well-known dummy/emulator credential");
             }
@@ -500,7 +523,11 @@ fn check_profile_rules(r: &RuleInput<'_>, c: &mut Collector) {
             c.push("byoc_telemetry", "AXIOM_TELEMETRY_MODE", "BYOC deployments allow only restricted or off telemetry");
         }
         if r.data_export {
-            c.push("byoc_data_export", "AXIOM_CONTROL_PLANE_DATA_EXPORT", "customer data must not be exported to the Wigmore control plane");
+            c.push(
+                "byoc_data_export",
+                "AXIOM_CONTROL_PLANE_DATA_EXPORT",
+                "customer data must not be exported to the Wigmore control plane",
+            );
         }
     }
 }

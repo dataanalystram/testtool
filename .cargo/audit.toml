@@ -1,0 +1,3 @@
+[advisories]
+# See deny.toml: chrono unmaintained, migration tracked as OI-3 (review by 2027-02-28).
+ignore = ["RUSTSEC-2026-0543"]

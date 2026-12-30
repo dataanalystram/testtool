@@ -25,7 +25,11 @@ fn kind() -> impl Strategy<Value = SubjectKind> {
     prop::sample::select(vec![SubjectKind::Human, SubjectKind::Service, SubjectKind::Agent, SubjectKind::Workload])
 }
 fn roles() -> impl Strategy<Value = BTreeSet<String>> {
-    prop::collection::btree_set(prop::sample::select(vec!["axiom_admin", "ontology_admin", "analyst", "viewer", "editor", "auditor", "agent_runtime", "random"]).prop_map(str::to_string), 0..4)
+    prop::collection::btree_set(
+        prop::sample::select(vec!["axiom_admin", "ontology_admin", "analyst", "viewer", "editor", "auditor", "agent_runtime", "random"])
+            .prop_map(str::to_string),
+        0..4,
+    )
 }
 fn rtype() -> impl Strategy<Value = String> {
     prop::sample::select(vec!["entity", "object_type", "audit", "document", "tool:search_entities"]).prop_map(str::to_string)
@@ -56,7 +60,10 @@ fn policy() -> PolicySet {
         AgentProfile {
             agent_id: "agent.any".into(),
             allowed_tools: ["search_entities".to_string()].into_iter().collect(),
-            allowed_actions: Verb::ALL.iter().flat_map(|v| ["entity", "object_type", "tool:search_entities"].map(|t| (t.to_string(), *v))).collect(),
+            allowed_actions: Verb::ALL
+                .iter()
+                .flat_map(|v| ["entity", "object_type", "tool:search_entities"].map(|t| (t.to_string(), *v)))
+                .collect(),
             max_classification: Classification::Internal,
             mode: ExecutionMode::ApprovalRequired,
             suspended: false,

@@ -29,7 +29,11 @@ pub struct ContractEnv {
 }
 
 fn emit(env: &ContractEnv, suite: &str, controls: &[&str], r: &CheckResult, expected: &str) {
-    let mut e = Evidence::new(suite, &format!("{}-{}", r.id, env.provider)).controls(controls).provider(&env.provider, env.target).version(&env.version).expected(expected);
+    let mut e = Evidence::new(suite, &format!("{}-{}", r.id, env.provider))
+        .controls(controls)
+        .provider(&env.provider, env.target)
+        .version(&env.version)
+        .expected(expected);
     if let Some(l) = &env.limitations {
         e = e.limitations(l.clone());
     }
@@ -54,7 +58,14 @@ pub async fn object_storage(p: &dyn ObjectStorageProvider, bucket: &str, env: &C
     let payload: Vec<u8> = (0..=255u8).cycle().take(70_000).collect();
     let mut out = Vec::new();
 
-    let put = p.put_object(bucket, &a, Bytes::from(payload.clone()), PutOptions { content_type: Some("application/octet-stream".into()), ..Default::default() }).await;
+    let put = p
+        .put_object(
+            bucket,
+            &a,
+            Bytes::from(payload.clone()),
+            PutOptions { content_type: Some("application/octet-stream".into()), ..Default::default() },
+        )
+        .await;
     let got = p.get_object(bucket, &a).await;
     out.push(check(
         "OS-01-binary-roundtrip",
@@ -77,7 +88,11 @@ pub async fn object_storage(p: &dyn ObjectStorageProvider, bucket: &str, env: &C
     out.push(check("OS-05-create-only-write", matches!(cond, Err(CloudError::AlreadyExists(_))), format!("{:?}", cond.err())));
 
     let traversal = p.put_object(bucket, "../escape", Bytes::from_static(b"x"), PutOptions::default()).await;
-    out.push(check("OS-06-rejects-traversal-key", matches!(traversal, Err(CloudError::InvalidArgument(_))), format!("{:?}", traversal.err())));
+    out.push(check(
+        "OS-06-rejects-traversal-key",
+        matches!(traversal, Err(CloudError::InvalidArgument(_))),
+        format!("{:?}", traversal.err()),
+    ));
 
     let d1 = p.delete_object(bucket, &a).await;
     let d2 = p.delete_object(bucket, &a).await;
@@ -114,7 +129,11 @@ pub async fn secrets(p: &dyn SecretProvider, env: &ContractEnv) -> Vec<CheckResu
         v2.is_ok() && g2.as_ref().map(|s| s.expose() == b"synthetic-value-2").unwrap_or(false) && v1.ok() != v2.as_ref().ok().cloned(),
         format!("v2={:?}", v2.as_ref().map(|_| "ok").map_err(|e| e.to_string())),
     ));
-    out.push(check("SE-03-debug-redacted", g2.as_ref().map(|s| !format!("{s:?}").contains("synthetic")).unwrap_or(false), "Debug output checked"));
+    out.push(check(
+        "SE-03-debug-redacted",
+        g2.as_ref().map(|s| !format!("{s:?}").contains("synthetic")).unwrap_or(false),
+        "Debug output checked",
+    ));
     let missing = p.get_secret(&format!("{name}-missing")).await;
     out.push(check("SE-04-missing-is-not-found", matches!(missing, Err(CloudError::NotFound(_))), format!("{:?}", missing.err())));
     let del = p.delete_secret(&name).await;
@@ -138,8 +157,13 @@ pub async fn encryption(p: &dyn EncryptionKeyProvider, key_id: &str, env: &Contr
     };
     out.push(check(
         "KM-01-roundtrip",
-        pt.as_ref().map(|p| p == b"synthetic plaintext").unwrap_or(false) && ct.as_ref().map(|c| c.as_slice() != b"synthetic plaintext").unwrap_or(false),
-        format!("encrypt={:?} decrypt={:?}", ct.as_ref().map(|c| c.len()).map_err(|e| e.to_string()), pt.as_ref().map(|p| p.len()).map_err(|e| e.to_string())),
+        pt.as_ref().map(|p| p == b"synthetic plaintext").unwrap_or(false)
+            && ct.as_ref().map(|c| c.as_slice() != b"synthetic plaintext").unwrap_or(false),
+        format!(
+            "encrypt={:?} decrypt={:?}",
+            ct.as_ref().map(|c| c.len()).map_err(|e| e.to_string()),
+            pt.as_ref().map(|p| p.len()).map_err(|e| e.to_string())
+        ),
     ));
     if let Ok(c) = &ct {
         let wrong_aad = p.decrypt(key_id, c, b"tenant:other").await;

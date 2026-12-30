@@ -61,7 +61,8 @@ pub enum Verb {
 }
 
 impl Verb {
-    pub const ALL: [Verb; 9] = [Verb::Read, Verb::List, Verb::Create, Verb::Update, Verb::Delete, Verb::Export, Verb::Execute, Verb::Approve, Verb::Administer];
+    pub const ALL: [Verb; 9] =
+        [Verb::Read, Verb::List, Verb::Create, Verb::Update, Verb::Delete, Verb::Export, Verb::Execute, Verb::Approve, Verb::Administer];
     pub fn is_mutating(self) -> bool {
         !matches!(self, Verb::Read | Verb::List)
     }
@@ -357,10 +358,10 @@ fn authorize_depth(p: &PolicySet, s: &Subject, a: &Action, r: &Resource, ctx: &R
         if profile.suspended {
             return Decision::deny(Reason::AgentSuspended);
         }
-        if let Some(tool) = a.resource_type.strip_prefix("tool:") {
-            if !profile.allowed_tools.contains(tool) {
-                return Decision::deny(Reason::AgentToolNotAllowed);
-            }
+        if let Some(tool) = a.resource_type.strip_prefix("tool:")
+            && !profile.allowed_tools.contains(tool)
+        {
+            return Decision::deny(Reason::AgentToolNotAllowed);
         }
         if !profile.allowed_actions.contains(&(a.resource_type.clone(), a.verb)) {
             return Decision::deny(Reason::AgentActionNotAllowed);
@@ -457,7 +458,13 @@ fn condition_holds(c: &Condition, s: &Subject, r: &Resource) -> bool {
 
 /// Graph/search helper: evaluate each candidate independently and keep only permitted ones.
 /// Access to one entity never implies access to its neighbours.
-pub fn filter_authorized<'a>(p: &PolicySet, s: &Subject, a: &Action, candidates: &'a [Resource], ctx: &RequestContext) -> Vec<&'a Resource> {
+pub fn filter_authorized<'a>(
+    p: &PolicySet,
+    s: &Subject,
+    a: &Action,
+    candidates: &'a [Resource],
+    ctx: &RequestContext,
+) -> Vec<&'a Resource> {
     candidates.iter().filter(|r| authorize(p, s, a, r, ctx).allowed).collect()
 }
 
@@ -477,13 +484,53 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
         tenant_id,
         roles: vec![
             g("admin-all", "axiom_admin", "*", &Verb::ALL, Classification::Restricted, vec![Condition::RequireMfa], FieldRule::All),
-            g("ontology-admin-types", "ontology_admin", "object_type", &[Verb::Read, Verb::List, Verb::Create, Verb::Update], Classification::Internal, vec![], FieldRule::All),
-            g("ontology-admin-entities", "ontology_admin", "entity", &[Verb::Read, Verb::List, Verb::Create, Verb::Update], Classification::Confidential, vec![], FieldRule::All),
-            g("analyst-read", "analyst", "entity", &[Verb::Read, Verb::List], Classification::Confidential, vec![], FieldRule::Except(["ssn", "bank_account"].iter().map(|s| s.to_string()).collect())),
+            g(
+                "ontology-admin-types",
+                "ontology_admin",
+                "object_type",
+                &[Verb::Read, Verb::List, Verb::Create, Verb::Update],
+                Classification::Internal,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "ontology-admin-entities",
+                "ontology_admin",
+                "entity",
+                &[Verb::Read, Verb::List, Verb::Create, Verb::Update],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read",
+                "analyst",
+                "entity",
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::Except(["ssn", "bank_account"].iter().map(|s| s.to_string()).collect()),
+            ),
             g("analyst-types", "analyst", "object_type", &[Verb::Read, Verb::List], Classification::Internal, vec![], FieldRule::All),
             g("viewer-read", "viewer", "entity", &[Verb::Read, Verb::List], Classification::Public, vec![], FieldRule::All),
-            g("owner-edit", "editor", "entity", &[Verb::Read, Verb::Update, Verb::Create], Classification::Confidential, vec![Condition::OwnerOnly], FieldRule::All),
-            g("auditor-read", "auditor", "audit", &[Verb::Read, Verb::List], Classification::Restricted, vec![Condition::RequireMfa], FieldRule::All),
+            g(
+                "owner-edit",
+                "editor",
+                "entity",
+                &[Verb::Read, Verb::Update, Verb::Create],
+                Classification::Confidential,
+                vec![Condition::OwnerOnly],
+                FieldRule::All,
+            ),
+            g(
+                "auditor-read",
+                "auditor",
+                "audit",
+                &[Verb::Read, Verb::List],
+                Classification::Restricted,
+                vec![Condition::RequireMfa],
+                FieldRule::All,
+            ),
         ],
         denies: vec![DenyRule {
             id: "no-agent-export".into(),

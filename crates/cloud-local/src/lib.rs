@@ -20,9 +20,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 
 use axiom_cloud::{
-    AuditSink, AuditSinkRecord, CloudError, CloudResult, ComputeProvider, DataKey, DeploymentDescriptor, DeploymentProvider, EncryptionKeyProvider,
-    EventProvider, JobSpec, JobStatus, MessageQueueProvider, ObjectMeta, ObjectStorageProvider, PutOptions, ReceivedMessage, SecretProvider, SecretValue,
-    WorkloadIdentity, WorkloadIdentityProvider, validate_name,
+    AuditSink, AuditSinkRecord, CloudError, CloudResult, ComputeProvider, DataKey, DeploymentDescriptor, DeploymentProvider,
+    EncryptionKeyProvider, EventProvider, JobSpec, JobStatus, MessageQueueProvider, ObjectMeta, ObjectStorageProvider, PutOptions,
+    ReceivedMessage, SecretProvider, SecretValue, WorkloadIdentity, WorkloadIdentityProvider, validate_name,
 };
 
 fn etag(b: &[u8]) -> String {
@@ -161,11 +161,12 @@ impl ObjectStorageProvider for FsObjectStore {
                 let ft = entry.file_type().await.map_err(|e| io_err(e, prefix))?;
                 if ft.is_dir() {
                     stack.push(p);
-                } else if let Some(key) = rel_key(&base, &p) {
-                    if key.starts_with(prefix) && !key.contains(".tmp-") {
-                        let len = entry.metadata().await.map_err(|e| io_err(e, prefix))?.len();
-                        out.push(ObjectMeta { key, size: len, etag: None });
-                    }
+                } else if let Some(key) = rel_key(&base, &p)
+                    && key.starts_with(prefix)
+                    && !key.contains(".tmp-")
+                {
+                    let len = entry.metadata().await.map_err(|e| io_err(e, prefix))?.len();
+                    out.push(ObjectMeta { key, size: len, etag: None });
                 }
             }
         }
@@ -251,7 +252,9 @@ impl EncryptionKeyProvider for LocalKeyProvider {
         let cipher = self.key(key_id).await?;
         let mut nonce = [0u8; 12];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
-        let ct = cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: plaintext, aad }).map_err(|_| CloudError::Provider("encrypt".into()))?;
+        let ct = cipher
+            .encrypt(Nonce::from_slice(&nonce), Payload { msg: plaintext, aad })
+            .map_err(|_| CloudError::Provider("encrypt".into()))?;
         let mut out = Vec::with_capacity(1 + 12 + ct.len());
         out.push(CT_VERSION);
         out.extend_from_slice(&nonce);
@@ -329,9 +332,12 @@ impl MessageQueueProvider for MemoryQueue {
     }
 }
 
+/// (topic, payload) of an event published to the in-memory bus.
+pub type PublishedEvent = (String, Vec<u8>);
+
 #[derive(Debug, Default, Clone)]
 pub struct MemoryEventBus {
-    pub published: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    pub published: Arc<Mutex<Vec<PublishedEvent>>>,
 }
 
 #[async_trait]
@@ -397,7 +403,12 @@ impl AuditSink for FileAuditSink {
         let prev = self.lines().await?.last().and_then(|v| v["hash"].as_str().map(str::to_string)).unwrap_or_else(|| "genesis".into());
         let rec = serde_json::to_string(record).map_err(|e| CloudError::Provider(e.to_string()))?;
         let line = serde_json::json!({ "prev": prev, "hash": chain(&prev, &rec), "record": rec });
-        let mut f = tokio::fs::OpenOptions::new().create(true).append(true).open(&self.path).await.map_err(|e| CloudError::Provider(e.to_string()))?;
+        let mut f = tokio::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .await
+            .map_err(|e| CloudError::Provider(e.to_string()))?;
         f.write_all(format!("{line}\n").as_bytes()).await.map_err(|e| CloudError::Provider(e.to_string()))?;
         f.sync_all().await.map_err(|e| CloudError::Provider(e.to_string()))?;
         Ok(())
@@ -406,7 +417,9 @@ impl AuditSink for FileAuditSink {
         let mut prev = "genesis".to_string();
         let lines = self.lines().await?;
         for l in &lines {
-            let (Some(p), Some(h), Some(r)) = (l["prev"].as_str(), l["hash"].as_str(), l["record"].as_str()) else { return Err(CloudError::Integrity) };
+            let (Some(p), Some(h), Some(r)) = (l["prev"].as_str(), l["hash"].as_str(), l["record"].as_str()) else {
+                return Err(CloudError::Integrity);
+            };
             if p != prev || h != chain(p, r) {
                 return Err(CloudError::Integrity);
             }
@@ -443,7 +456,8 @@ impl ComputeProvider for LocalCompute {
         "local-tokio"
     }
     async fn submit(&self, spec: JobSpec) -> CloudResult<String> {
-        let h = self.handlers.lock().await.get(&spec.handler).cloned().ok_or_else(|| CloudError::InvalidArgument("unknown handler".into()))?;
+        let h =
+            self.handlers.lock().await.get(&spec.handler).cloned().ok_or_else(|| CloudError::InvalidArgument("unknown handler".into()))?;
         let id = uuid::Uuid::now_v7().to_string();
         self.jobs.lock().await.insert(id.clone(), JobStatus::Running);
         let jobs = self.jobs.clone();

@@ -1,7 +1,7 @@
 -- Append-only, hash-chained audit log (directive §6.7) and policy approval records (§7).
 --
 -- Protection layers:
---   1. axiom_app has SELECT only; writes go through axiom.append_audit() (SECURITY DEFINER),
+--   1. axiom_runtime has SELECT only; writes go through axiom.append_audit() (SECURITY DEFINER),
 --      which takes the tenant from the bound context, never from a parameter.
 --   2. BEFORE UPDATE/DELETE/TRUNCATE triggers reject mutation even by the owner.
 --   3. Per-tenant SHA-256 hash chain: hash_n = sha256(hash_{n-1} || canonical(row_n)).
@@ -41,7 +41,7 @@ CREATE TABLE axiom.audit_chain_heads (
 );
 
 SELECT axiom.apply_tenant_rls(t) FROM unnest(ARRAY['axiom.audit_events', 'axiom.audit_chain_heads']::regclass[]) AS t;
-GRANT SELECT ON axiom.audit_events TO axiom_app;
+GRANT SELECT ON axiom.audit_events TO axiom_runtime;
 
 CREATE TRIGGER audit_events_append_only BEFORE UPDATE OR DELETE ON axiom.audit_events
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
@@ -51,19 +51,19 @@ CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON axiom.audit_events
 -- Genesis hash of a tenant's chain.
 CREATE FUNCTION axiom.audit_genesis(p_tenant uuid) RETURNS bytea
     LANGUAGE sql IMMUTABLE
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$ SELECT sha256(convert_to('axiom-audit-genesis:' || p_tenant::text, 'UTF8')) $$;
 
 -- Canonical, unambiguous serialisation: each field is "<byte-length>:<value>" or "-" for NULL,
 -- joined by "|". Reproduced independently by crates/audit (Rust) for verification.
 CREATE FUNCTION axiom.audit_field(v text) RETURNS text
     LANGUAGE sql IMMUTABLE
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$ SELECT CASE WHEN v IS NULL THEN '-' ELSE octet_length(v)::text || ':' || v END $$;
 
 CREATE FUNCTION axiom.audit_canonical(e axiom.audit_events) RETURNS text
     LANGUAGE sql STABLE
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT concat_ws('|',
         axiom.audit_field(e.tenant_id::text),
@@ -91,7 +91,7 @@ CREATE FUNCTION axiom.append_audit(
     p_prev_state_hash text, p_result_state_hash text, p_approval_ref text, p_outcome text, p_evidence_ref text)
     RETURNS bigint
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_tenant uuid := axiom.current_tenant();
@@ -119,12 +119,12 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION axiom.append_audit(uuid, text, text, text, text, text, text, text, text, text, text, text, text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION axiom.append_audit(uuid, text, text, text, text, text, text, text, text, text, text, text, text, text) TO axiom_app;
+GRANT EXECUTE ON FUNCTION axiom.append_audit(uuid, text, text, text, text, text, text, text, text, text, text, text, text, text) TO axiom_runtime;
 
 -- Verify the bound tenant's chain (SECURITY INVOKER: sees only what RLS allows).
 CREATE FUNCTION axiom.verify_audit_chain() RETURNS TABLE (ok boolean, checked bigint, first_bad_seq bigint)
     LANGUAGE plpgsql STABLE
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_tenant   uuid := axiom.current_tenant();
@@ -150,12 +150,12 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION axiom.verify_audit_chain() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION axiom.verify_audit_chain() TO axiom_app;
+GRANT EXECUTE ON FUNCTION axiom.verify_audit_chain() TO axiom_runtime;
 
 -- Policy documents, approvals and acknowledgements with effective dates (§7).
 CREATE TABLE axiom.policy_documents (
     tenant_id      uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id             uuid NOT NULL DEFAULT uuidv7(),
+    id             uuid NOT NULL DEFAULT axiom.new_id(),
     policy_key     text NOT NULL CHECK (policy_key ~ '^[a-z0-9][a-z0-9-]{1,80}$'),
     version        text NOT NULL,
     title          text NOT NULL,
@@ -174,7 +174,7 @@ CREATE TABLE axiom.policy_documents (
 
 CREATE TABLE axiom.policy_acknowledgements (
     tenant_id          uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id                 uuid NOT NULL DEFAULT uuidv7(),
+    id                 uuid NOT NULL DEFAULT axiom.new_id(),
     policy_document_id uuid NOT NULL,
     principal_id       text NOT NULL,
     acknowledged_at    timestamptz NOT NULL DEFAULT now(),
@@ -184,7 +184,7 @@ CREATE TABLE axiom.policy_acknowledgements (
 );
 
 SELECT axiom.apply_tenant_rls(t) FROM unnest(ARRAY['axiom.policy_documents', 'axiom.policy_acknowledgements']::regclass[]) AS t;
-GRANT SELECT, INSERT ON axiom.policy_documents, axiom.policy_acknowledgements TO axiom_app;
+GRANT SELECT, INSERT ON axiom.policy_documents, axiom.policy_acknowledgements TO axiom_runtime;
 CREATE TRIGGER policy_documents_append_only BEFORE UPDATE OR DELETE ON axiom.policy_documents
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
 CREATE TRIGGER policy_acks_append_only BEFORE UPDATE OR DELETE ON axiom.policy_acknowledgements

@@ -14,11 +14,18 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
+use axiom_tenancy::{TenancyError, TenantBinder, TenantContext, TenantDb, TenantTx};
+use hmac::{Hmac, Mac};
+use rand::RngCore;
+
 pub const BOOTSTRAP_SQL: &str = include_str!("../../../deployment/postgres/bootstrap.sql");
+
+/// Advisory-lock key serialising cluster-wide role setup across concurrent test processes.
+const ROLE_SETUP_LOCK: i64 = 0x6178_696f_6d5f_726f; // "axiom_ro"
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
@@ -33,14 +40,19 @@ pub struct TestDb {
     pub relay: PgPool,
     /// `axiom_provisioner`: tenant provisioning role.
     pub provisioner: PgPool,
+    /// Binder whose key is installed in this database.
+    pub binder: TenantBinder,
+    /// The raw binding key (tests only: lets attack tests craft tampered tokens).
+    pub binding_key: Vec<u8>,
+    /// Pooled-mode handle over `app`.
+    pub tdb: TenantDb,
     base: PgConnectOptions,
     role_password: String,
 }
 
 pub fn admin_url() -> String {
-    std::env::var("AXIOM_TEST_ADMIN_URL").unwrap_or_else(|_| {
-        panic!("AXIOM_TEST_ADMIN_URL must be set to a PostgreSQL admin URL for database tests (see Makefile `test`)")
-    })
+    std::env::var("AXIOM_TEST_ADMIN_URL")
+        .unwrap_or_else(|_| panic!("AXIOM_TEST_ADMIN_URL must be set to a PostgreSQL admin URL for database tests (see Makefile `test`)"))
 }
 
 impl TestDb {
@@ -56,25 +68,50 @@ impl TestDb {
         server.close().await;
 
         let admin = PgPoolOptions::new().max_connections(2).connect_with(base.clone().database(&name)).await.expect("connect test db");
-        // Roles are cluster-wide: concurrent test binaries may race on CREATE ROLE, so retry.
-        let mut attempt = 0;
-        loop {
-            attempt += 1;
-            match sqlx::raw_sql(BOOTSTRAP_SQL).execute(&admin).await {
-                Ok(_) => break,
-                Err(e) if attempt < 5 => {
-                    eprintln!("bootstrap attempt {attempt} failed ({e}); retrying");
-                    tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
+        // Roles are cluster-wide and nextest runs each test in its own process, so concurrent
+        // test binaries race on CREATE ROLE / ALTER ROLE (PostgreSQL reports XX000 "tuple
+        // concurrently updated" for simultaneous catalog updates of the same role). Serialise the
+        // cluster-wide part with a session-level advisory lock held on ONE connection. Advisory
+        // locks are scoped per database, so take it on the admin URL's database (the shared
+        // maintenance database every test binary connects to), not on the per-test database.
+        let mut gate = {
+            use sqlx::ConnectOptions;
+            base.clone().connect().await.expect("connect admin (role gate)")
+        };
+        sqlx::query("SELECT pg_advisory_lock($1)").bind(ROLE_SETUP_LOCK).execute(&mut gate).await.expect("take role-setup lock");
+        let setup = async {
+            let mut attempt = 0;
+            loop {
+                attempt += 1;
+                match sqlx::raw_sql(BOOTSTRAP_SQL).execute(&admin).await {
+                    Ok(_) => break,
+                    Err(e) if attempt < 5 => {
+                        eprintln!("bootstrap attempt {attempt} failed ({e}); retrying");
+                        tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
+                    }
+                    Err(e) => panic!("bootstrap.sql failed: {e}"),
                 }
-                Err(e) => panic!("bootstrap.sql failed: {e}"),
             }
-        }
-        for role in ["axiom_migrator", "axiom_app", "axiom_relay", "axiom_provisioner"] {
-            let stmt = format!("ALTER ROLE {role} PASSWORD '{role_password}'");
-            sqlx::raw_sql(sqlx::AssertSqlSafe(stmt)).execute(&admin).await.expect("set role password");
+            for role in ["axiom_migrator", "axiom_app", "axiom_relay", "axiom_provisioner"] {
+                let stmt = format!("ALTER ROLE {role} PASSWORD '{role_password}'");
+                sqlx::raw_sql(sqlx::AssertSqlSafe(stmt)).execute(&admin).await.expect("set role password");
+            }
+        };
+        setup.await;
+        sqlx::query("SELECT pg_advisory_unlock($1)").bind(ROLE_SETUP_LOCK).execute(&mut gate).await.expect("release role-setup lock");
+        {
+            use sqlx::Connection;
+            let _ = gate.close().await;
         }
 
+        let mut key = vec![0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key);
+        let binder = TenantBinder::new("test-key", key.clone()).expect("binder");
+        let lazy = PgPool::connect_lazy_with(base.clone());
         let db = TestDb {
+            binding_key: key.clone(),
+            binder: binder.clone(),
+            tdb: TenantDb::pooled(lazy, binder.clone()),
             name: name.clone(),
             admin,
             app: PgPool::connect_lazy_with(base.clone()),
@@ -85,10 +122,18 @@ impl TestDb {
         };
         let migrator = db.pool_for("axiom_migrator", 2, Some("axiom")).await;
         MIGRATOR.run(&migrator).await.expect("migrations as axiom_migrator");
+        sqlx::query("SELECT axiom.install_binding_key($1, $2)")
+            .bind("test-key")
+            .bind(&key)
+            .execute(&migrator)
+            .await
+            .expect("install binding key");
         migrator.close().await;
 
+        let app = db.pool_for("axiom_app", 8, None).await;
         TestDb {
-            app: db.pool_for("axiom_app", 8, None).await,
+            tdb: TenantDb::pooled(app.clone(), db.binder.clone()),
+            app,
             relay: db.pool_for("axiom_relay", 2, None).await,
             provisioner: db.pool_for("axiom_provisioner", 1, None).await,
             ..db
@@ -113,6 +158,39 @@ impl TestDb {
             .unwrap_or_else(|e| panic!("connect as {role}: {e}"))
     }
 
+    /// Begin a tenant-bound transaction on the pooled app pool.
+    pub async fn begin(&self, ctx: &TenantContext) -> Result<TenantTx, TenancyError> {
+        self.tdb.begin(ctx).await
+    }
+
+    /// Turn this database into a tenant silo: a dedicated login that inherits `axiom_runtime`
+    /// grants (no SET ROLE) and holds CONNECT on this database only. The shared pooled login
+    /// loses CONNECT here. Returns the login name and a pool for it.
+    pub async fn make_silo(&self) -> (String, PgPool) {
+        let login = format!("axiom_silo_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let stmts = [
+            format!("REVOKE CONNECT ON DATABASE {} FROM axiom_app", self.name),
+            format!(
+                "CREATE ROLE {login} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{}'",
+                self.role_password
+            ),
+            format!("GRANT axiom_runtime TO {login} WITH INHERIT TRUE, SET FALSE, ADMIN FALSE"),
+            format!("ALTER ROLE {login} SET statement_timeout = '15s'"),
+            format!("GRANT CONNECT ON DATABASE {} TO {login}", self.name),
+        ];
+        for s in stmts {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(s)).execute(&self.admin).await.expect("silo setup");
+        }
+        let pool = self.pool_for(&login, 4, None).await;
+        (login, pool)
+    }
+
+    /// Try to open a single connection as `role` to database `database` (for negative tests).
+    pub async fn try_connect(&self, role: &str, database: &str) -> Result<sqlx::PgConnection, sqlx::Error> {
+        use sqlx::ConnectOptions;
+        self.base.clone().database(database).username(role).password(&self.role_password).connect().await
+    }
+
     /// Provision a synthetic tenant through the control-plane function.
     pub async fn provision_tenant(&self, slug: &str) -> Uuid {
         let id = Uuid::now_v7();
@@ -125,4 +203,25 @@ impl TestDb {
             .expect("provision tenant");
         id
     }
+}
+
+/// Craft a binding token from explicit parts, signed with `key` (attack tests only).
+/// Mirrors the `v1.<tenant>.<exp>.<nonce>.<key id>.<hmac>` format verified by `axiom.bind_tenant`.
+pub fn craft_token(key: &[u8], tenant: &str, exp_unix: i64, nonce: &str, key_id: &str) -> String {
+    let signed = format!("v1|{tenant}|{exp_unix}|{nonce}|{key_id}");
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("hmac key");
+    m.update(signed.as_bytes());
+    format!("v1.{tenant}.{exp_unix}.{nonce}.{key_id}.{}", hex::encode(m.finalize().into_bytes()))
+}
+
+/// Current unix time in seconds.
+pub fn now_unix() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
+}
+
+/// A fresh random 32-hex-char nonce.
+pub fn nonce() -> String {
+    let mut n = [0u8; 16];
+    rand::rngs::OsRng.fill_bytes(&mut n);
+    hex::encode(n)
 }

@@ -56,6 +56,8 @@ pub enum AuthError {
     InvalidTenant,
     #[error("key source unavailable")]
     KeySourceUnavailable,
+    #[error("request names a tenant other than the authenticated one")]
+    TenantMismatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +99,19 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// The tenant for a request. The tenant ALWAYS comes from the validated token. A tenant id the
+    /// client put in the body, path, query or a header is never used; if present it must equal the
+    /// token's tenant, otherwise the request is rejected (it is either a bug or an attack).
+    pub fn resolve_tenant(&self, client_supplied: Option<&str>) -> Result<TenantId, AuthError> {
+        match client_supplied {
+            None => Ok(self.tenant_id),
+            Some(s) => match Uuid::parse_str(s.trim()) {
+                Ok(u) if u == self.tenant_id.as_uuid() => Ok(self.tenant_id),
+                _ => Err(AuthError::TenantMismatch),
+            },
+        }
+    }
+
     pub fn tenant_context(&self, correlation_id: &str) -> TenantContext {
         TenantContext::new(self.tenant_id, self.subject.clone(), self.kind.actor_type(), correlation_id)
     }
@@ -186,10 +201,11 @@ impl RemoteJwks {
 
     async fn refresh(&self) -> Result<(), AuthError> {
         let mut guard = self.cache.write().await;
-        if let Some(at) = guard.1 {
-            if at.elapsed() < self.min_refresh_interval && guard.0.is_some() {
-                return Ok(());
-            }
+        if let Some(at) = guard.1
+            && at.elapsed() < self.min_refresh_interval
+            && guard.0.is_some()
+        {
+            return Ok(());
         }
         let resp = self.http.get(&self.url).send().await.map_err(|_| AuthError::KeySourceUnavailable)?;
         if !resp.status().is_success() {
@@ -204,10 +220,10 @@ impl RemoteJwks {
 #[async_trait]
 impl KeySource for RemoteJwks {
     async fn key(&self, kid: &str) -> Result<Jwk, AuthError> {
-        if let Some(set) = &self.cache.read().await.0 {
-            if let Some(k) = set.find(kid) {
-                return Ok(k.clone());
-            }
+        if let Some(set) = &self.cache.read().await.0
+            && let Some(k) = set.find(kid)
+        {
+            return Ok(k.clone());
         }
         self.refresh().await?;
         self.cache.read().await.0.as_ref().and_then(|s| s.find(kid).cloned()).ok_or(AuthError::UnknownKey)
@@ -298,8 +314,10 @@ fn jwk_algorithm(jwk: &Jwk) -> Option<Algorithm> {
 fn kty_matches(jwk: &Jwk, alg: Algorithm) -> bool {
     matches!(
         (&jwk.algorithm, alg),
-        (AlgorithmParameters::RSA(_), Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512 | Algorithm::PS256 | Algorithm::PS384 | Algorithm::PS512)
-            | (AlgorithmParameters::EllipticCurve(_), Algorithm::ES256 | Algorithm::ES384)
+        (
+            AlgorithmParameters::RSA(_),
+            Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512 | Algorithm::PS256 | Algorithm::PS384 | Algorithm::PS512
+        ) | (AlgorithmParameters::EllipticCurve(_), Algorithm::ES256 | Algorithm::ES384)
             | (AlgorithmParameters::OctetKeyPair(_), Algorithm::EdDSA)
     )
 }
@@ -319,10 +337,10 @@ impl TokenValidator {
         }
         let kid = header.kid.as_deref().ok_or(AuthError::MissingClaim("kid"))?;
         let jwk = self.keys.key(kid).await?;
-        if let Some(jwk_alg) = jwk_algorithm(&jwk) {
-            if jwk_alg != header.alg {
-                return Err(AuthError::KeyMismatch);
-            }
+        if let Some(jwk_alg) = jwk_algorithm(&jwk)
+            && jwk_alg != header.alg
+        {
+            return Err(AuthError::KeyMismatch);
         }
         if !kty_matches(&jwk, header.alg) {
             return Err(AuthError::KeyMismatch);

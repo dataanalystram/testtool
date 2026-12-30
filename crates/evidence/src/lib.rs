@@ -126,9 +126,7 @@ impl Evidence {
         let dir = evidence_dir();
         if fs::create_dir_all(&dir).is_ok() {
             let path = dir.join(format!("{}-{}.jsonl", sanitize(&self.rec.suite), run_id()));
-            if let (Ok(mut f), Ok(line)) =
-                (OpenOptions::new().create(true).append(true).open(path), serde_json::to_string(&self.rec))
-            {
+            if let (Ok(mut f), Ok(line)) = (OpenOptions::new().create(true).append(true).open(path), serde_json::to_string(&self.rec)) {
                 // One write call per line keeps concurrent test threads from interleaving records.
                 let _ = f.write_all(format!("{line}\n").as_bytes());
             }
@@ -154,9 +152,7 @@ pub fn evidence_dir() -> PathBuf {
 
 fn run_id() -> &'static str {
     static ID: OnceLock<String> = OnceLock::new();
-    ID.get_or_init(|| {
-        std::env::var("AXIOM_EVIDENCE_RUN_ID").unwrap_or_else(|_| Utc::now().format("%Y%m%dT%H%M%SZ").to_string())
-    })
+    ID.get_or_init(|| std::env::var("AXIOM_EVIDENCE_RUN_ID").unwrap_or_else(|_| Utc::now().format("%Y%m%dT%H%M%SZ").to_string()))
 }
 
 pub fn git_commit() -> &'static str {

@@ -1,6 +1,9 @@
 //! Token validation attack tests against a locally generated JWKS shaped like Keycloak's.
 //! (Live Keycloak is exercised separately by `keycloak_live.rs` when AXIOM_TEST_KEYCLOAK_URL is set.)
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use std::sync::Arc;
 
 use axiom_evidence::Evidence;
@@ -34,7 +37,10 @@ async fn valid_token_yields_principal_with_tenant_from_claim() {
     let (iss, v, _) = setup();
     let p = v.validate(&iss.token("user-1", TENANT, &["analyst"])).await.unwrap();
     let ok = p.tenant_id.to_string() == TENANT && p.kind == PrincipalKind::Human && p.roles.contains("analyst") && p.mfa;
-    Evidence::new(SUITE, "ID-001-valid-token").controls(CONTROLS).expected("principal with tenant from claim, MFA detected").outcome(ok, format!("{p:?}"));
+    Evidence::new(SUITE, "ID-001-valid-token")
+        .controls(CONTROLS)
+        .expected("principal with tenant from claim, MFA detected")
+        .outcome(ok, format!("{p:?}"));
     assert!(ok);
 }
 
@@ -69,7 +75,7 @@ async fn rejects_alg_none_and_hmac_key_confusion() {
     let secret = serde_json::to_vec(&iss.jwks()).unwrap();
     let mut h = Header::new(Algorithm::HS256);
     h.kid = Some(iss.kid.clone());
-    let forged = jsonwebtoken::encode(&h, &c, &EncodingKey::from_secret(&secret)).unwrap();
+    let forged = jsonwebtoken::encode(&h, &c, &EncodingKey::from_secret(&secret).unwrap()).unwrap();
     expect_err("ID-007-hs256-key-confusion", &v, &forged, AuthError::AlgorithmNotAllowed).await;
 }
 
@@ -80,8 +86,8 @@ async fn rejects_tampered_payload_and_foreign_key() {
     let parts: Vec<&str> = token.split('.').collect();
     let mut c = iss.claims("u", TENANT, &["axiom_admin"]);
     c["exp"] = json!(now() + 300);
-    use base64_dev::Engine;
-    let forged_payload = base64_dev::engine::general_purpose::URL_SAFE_NO_PAD.encode(c.to_string());
+    use base64::Engine;
+    let forged_payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(c.to_string());
     let tampered = format!("{}.{}.{}", parts[0], forged_payload, parts[2]);
     expect_err("ID-008-tampered-payload", &v, &tampered, AuthError::InvalidSignature).await;
     // Token signed by a different key that claims the trusted kid.
@@ -139,7 +145,10 @@ async fn service_agent_and_workload_principals_are_classified() {
         && a.agent_id.as_deref() == Some("agent.revenue-analyst.v1")
         && a.delegated_by.as_deref() == Some("user-1")
         && w.kind == PrincipalKind::Workload;
-    Evidence::new(SUITE, "ID-016-principal-kinds").controls(CONTROLS).expected("service, agent (with delegation) and workload classified").outcome(ok, format!("{:?} {:?} {:?}", s.kind, a.kind, w.kind));
+    Evidence::new(SUITE, "ID-016-principal-kinds")
+        .controls(CONTROLS)
+        .expected("service, agent (with delegation) and workload classified")
+        .outcome(ok, format!("{:?} {:?} {:?}", s.kind, a.kind, w.kind));
     assert!(ok);
 }
 
@@ -148,4 +157,30 @@ async fn oversized_token_rejected_before_parsing() {
     let (_, v, _) = setup();
     let huge = "a".repeat(20_000);
     expect_err("ID-017-oversized-token", &v, &huge, AuthError::Malformed).await;
+}
+
+#[tokio::test]
+async fn tenant_from_request_body_is_never_trusted() {
+    let (iss, v, _) = setup();
+    let p = v.validate(&iss.token("user-1", TENANT, &["analyst"])).await.unwrap();
+    let other = "0193f5a2-0000-7000-8000-00000000000b";
+    let cases = [
+        (None, Ok(TENANT.to_string())),
+        (Some(TENANT), Ok(TENANT.to_string())),
+        (Some(other), Err(AuthError::TenantMismatch)),
+        (Some("acme' OR 1=1 --"), Err(AuthError::TenantMismatch)),
+        (Some(""), Err(AuthError::TenantMismatch)),
+    ];
+    let mut bad = Vec::new();
+    for (input, want) in cases {
+        let got = p.resolve_tenant(input).map(|t| t.to_string());
+        if got != want {
+            bad.push(format!("{input:?}: got {got:?} want {want:?}"));
+        }
+    }
+    Evidence::new(SUITE, "ID-020-tenant-claim-from-body-rejected")
+        .controls(CONTROLS)
+        .expected("tenant always from token; a different client-supplied tenant is rejected")
+        .outcome(bad.is_empty(), format!("{bad:?}"));
+    assert!(bad.is_empty(), "{bad:?}");
 }

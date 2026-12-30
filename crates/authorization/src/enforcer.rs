@@ -42,10 +42,10 @@ impl Enforcer {
     }
 
     pub fn policy_for(&self, tenant: Uuid) -> Arc<PolicySet> {
-        if let Ok(g) = self.policies.read() {
-            if let Some(p) = g.get(&tenant) {
-                return p.clone();
-            }
+        if let Ok(g) = self.policies.read()
+            && let Some(p) = g.get(&tenant)
+        {
+            return p.clone();
         }
         Arc::new(default_policy(tenant))
     }

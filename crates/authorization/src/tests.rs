@@ -122,9 +122,13 @@ fn agent_policy(mode: ExecutionMode) -> PolicySet {
         AgentProfile {
             agent_id: "agent.analyst".into(),
             allowed_tools: ["search_entities"].iter().map(|s| s.to_string()).collect(),
-            allowed_actions: [("entity".to_string(), Verb::Read), ("entity".to_string(), Verb::Update), ("tool:search_entities".to_string(), Verb::Execute)]
-                .into_iter()
-                .collect(),
+            allowed_actions: [
+                ("entity".to_string(), Verb::Read),
+                ("entity".to_string(), Verb::Update),
+                ("tool:search_entities".to_string(), Verb::Execute),
+            ]
+            .into_iter()
+            .collect(),
             max_classification: Classification::Internal,
             mode,
             suspended: false,
@@ -156,7 +160,10 @@ fn agent_bounded_by_profile_and_mode() {
     let p = agent_policy(ExecutionMode::ReadOnly);
     let a = agent(None);
     assert!(authorize(&p, &a, &Action::new(Verb::Read, "entity"), &entity(t(1), Classification::Internal, None), &ctx()).allowed);
-    assert_eq!(authorize(&p, &a, &Action::new(Verb::Update, "entity"), &entity(t(1), Classification::Internal, None), &ctx()).reason, Reason::AgentReadOnly);
+    assert_eq!(
+        authorize(&p, &a, &Action::new(Verb::Update, "entity"), &entity(t(1), Classification::Internal, None), &ctx()).reason,
+        Reason::AgentReadOnly
+    );
     assert_eq!(
         authorize(&p, &a, &Action::new(Verb::Read, "entity"), &entity(t(1), Classification::Confidential, None), &ctx()).reason,
         Reason::AgentClassificationExceeded
@@ -165,7 +172,10 @@ fn agent_bounded_by_profile_and_mode() {
         authorize(&p, &a, &Action::new(Verb::Execute, "tool:run_sql"), &entity(t(1), Classification::Public, None), &ctx()).reason,
         Reason::AgentToolNotAllowed
     );
-    assert_eq!(authorize(&p, &a, &Action::new(Verb::Export, "entity"), &entity(t(1), Classification::Public, None), &ctx()).reason, Reason::ExplicitDeny);
+    assert_eq!(
+        authorize(&p, &a, &Action::new(Verb::Export, "entity"), &entity(t(1), Classification::Public, None), &ctx()).reason,
+        Reason::ExplicitDeny
+    );
 }
 
 #[test]
@@ -192,7 +202,10 @@ fn suspended_agent_is_terminated() {
     if let Some(a) = p.agents.get_mut("agent.analyst") {
         a.suspended = true;
     }
-    assert_eq!(authorize(&p, &agent(None), &Action::new(Verb::Read, "entity"), &entity(t(1), Classification::Public, None), &ctx()).reason, Reason::AgentSuspended);
+    assert_eq!(
+        authorize(&p, &agent(None), &Action::new(Verb::Read, "entity"), &entity(t(1), Classification::Public, None), &ctx()).reason,
+        Reason::AgentSuspended
+    );
 }
 
 #[test]
