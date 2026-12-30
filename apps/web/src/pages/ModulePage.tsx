@@ -1,0 +1,21 @@
+import { BackendPending, PageHeader } from "@axiom/ui";
+import { useAuth } from "@/auth/AuthContext";
+import type { ModuleDef } from "@/modules/registry";
+import { MockModuleView } from "./MockViews";
+import { SessionCard } from "./SessionCard";
+
+export function ModulePage({ module: m }: { module: ModuleDef }) {
+  const { mock } = useAuth();
+  const showMock = mock && m.mockView !== undefined;
+  return (
+    <div className="ax-stack" data-module={m.id}>
+      <PageHeader title={m.title} description={m.summary} />
+      {m.id === "administration" && <SessionCard />}
+      {showMock && m.mockView ? (
+        <MockModuleView view={m.mockView} />
+      ) : (
+        <BackendPending module={m.title} workstream={m.workstream} contract={m.contract ? `${m.contract} (planned)` : undefined} />
+      )}
+    </div>
+  );
+}

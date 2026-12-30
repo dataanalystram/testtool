@@ -1,0 +1,81 @@
+/**
+ * The 25 Axiom console modules (directive §14). `workstream` names the owner of the backend the module
+ * depends on (coord/AGENT_RULES.md and PARALLEL_DIRECTIVE §5-§15). `contract` is a PLANNED path only.
+ * `mockView` marks modules that have a dev-only MSW view; everything else renders BackendPending.
+ */
+export type ModuleGroup =
+  | "Overview"
+  | "Ontology & Graph"
+  | "Data"
+  | "Intelligence"
+  | "Agents & Automation"
+  | "Delivery"
+  | "Trust & Governance"
+  | "Platform";
+
+export type MockView = "connectors" | "approvals" | "catalog" | "graph" | "ontology";
+
+export interface ModuleDef {
+  id: string;
+  title: string;
+  path: string;
+  group: ModuleGroup;
+  workstream: string;
+  summary: string;
+  contract?: string;
+  mockView?: MockView;
+  keywords?: string[];
+}
+
+export const GROUP_ORDER: ModuleGroup[] = [
+  "Overview",
+  "Ontology & Graph",
+  "Data",
+  "Intelligence",
+  "Agents & Automation",
+  "Delivery",
+  "Trust & Governance",
+  "Platform",
+];
+
+export const MODULES: ModuleDef[] = [
+  { id: "executive-overview", title: "Executive Overview", path: "/", group: "Overview", workstream: "F/H — M4 Intelligence, M6 Outcomes", summary: "Cross-enterprise risks, opportunities and outcome progress, each backed by evidence.", contract: "GET /api/v1/overview", keywords: ["home", "dashboard"] },
+  { id: "outcomes", title: "Outcomes", path: "/outcomes", group: "Overview", workstream: "H — M6 Outcome Intelligence", summary: "Business outcomes, baselines, measured impact and outcome evidence.", contract: "GET /api/v1/outcomes", keywords: ["kpi", "value"] },
+  { id: "ontology-studio", title: "Ontology Studio", path: "/ontology/studio", group: "Ontology & Graph", workstream: "C — M1 Ontology Engine", summary: "Design object types, properties and link types; changes go through reviewable change proposals.", contract: "GET /api/v1/ontology/schema", mockView: "ontology", keywords: ["object type", "schema", "model"] },
+  { id: "knowledge-graph", title: "Knowledge Graph", path: "/ontology/graph", group: "Ontology & Graph", workstream: "C — M1 Ontology Engine", summary: "Explore entities and relationships one hop at a time; inferred edges are marked.", contract: "GET /api/v1/graph/entities/{id}/neighbourhood", mockView: "graph", keywords: ["relationships", "network"] },
+  { id: "entity-explorer", title: "Entity Explorer", path: "/ontology/entities", group: "Ontology & Graph", workstream: "C — M1 Ontology Engine", summary: "Search and inspect ontology objects with their properties, links and sources.", contract: "GET /api/v1/objects", keywords: ["search", "objects", "customer"] },
+  { id: "data-catalog", title: "Data Catalog", path: "/data/catalog", group: "Data", workstream: "E — M3 Catalog and Governance", summary: "Discovered datasets and assets with ownership, certification and trust signals.", contract: "GET /api/v1/catalog/assets", mockView: "catalog", keywords: ["datasets", "assets", "tables"] },
+  { id: "business-glossary", title: "Business Glossary", path: "/data/glossary", group: "Data", workstream: "E — M3 Catalog and Governance", summary: "Governed business terms linked to ontology types and catalog assets.", contract: "GET /api/v1/glossary/terms", keywords: ["terms", "definitions"] },
+  { id: "data-lineage", title: "Data Lineage", path: "/data/lineage", group: "Data", workstream: "E — M3 Catalog and Governance", summary: "Upstream and downstream lineage from source systems to ontology and outcomes.", contract: "GET /api/v1/lineage/{asset}", keywords: ["upstream", "downstream"] },
+  { id: "data-sources", title: "Data Sources", path: "/data/sources", group: "Data", workstream: "D — M2 Enterprise Connectors", summary: "Registered source systems, discovered schemas and sync history.", contract: "GET /api/v1/sources", keywords: ["systems", "schemas"] },
+  { id: "connectors", title: "Connectors", path: "/data/connectors", group: "Data", workstream: "D — M2 Enterprise Connectors", summary: "Connector manifests, health and configuration.", contract: "GET /api/v1/connectors", mockView: "connectors", keywords: ["integrations", "sync"] },
+  { id: "data-quality", title: "Data Quality", path: "/data/quality", group: "Data", workstream: "E — M3 Catalog and Governance", summary: "Quality rules, checks and incidents per asset.", contract: "GET /api/v1/quality/checks", keywords: ["checks", "rules"] },
+  { id: "financial-intelligence", title: "Financial Intelligence", path: "/intelligence/financial", group: "Intelligence", workstream: "F — M4 Enterprise Intelligence", summary: "Revenue, margin and cash signals explained through connected business relationships.", contract: "GET /api/v1/intelligence/financial", keywords: ["revenue", "invoices", "cash"] },
+  { id: "risk-intelligence", title: "Risk Intelligence", path: "/intelligence/risk", group: "Intelligence", workstream: "F — M4 Enterprise Intelligence", summary: "Detected financial and operational risks with evidence-backed explanations.", contract: "GET /api/v1/intelligence/risks", keywords: ["risk", "churn"] },
+  { id: "agent-studio", title: "Agent Studio", path: "/agents/studio", group: "Agents & Automation", workstream: "G — M5 Agentic Infrastructure", summary: "Compose governed agents from approved tools, policies and evaluations.", contract: "GET /api/v1/agent-definitions", keywords: ["build agent", "tools", "mcp"] },
+  { id: "agents", title: "Agents", path: "/agents", group: "Agents & Automation", workstream: "G — M5 Agentic Infrastructure", summary: "Deployed agents, their runs, tool calls and policy decisions.", contract: "GET /api/v1/agents", keywords: ["runs", "ai"] },
+  { id: "workflows", title: "Workflows", path: "/automation/workflows", group: "Agents & Automation", workstream: "I — M7 Enterprise Automation", summary: "Workflow definitions and executions, including simulated actions.", contract: "GET /api/v1/workflows", keywords: ["automation", "process"] },
+  { id: "approvals", title: "Approvals", path: "/automation/approvals", group: "Agents & Automation", workstream: "G/I — M5 Agents, M7 Automation", summary: "Human approval of proposed actions with policy result, risk class and dry-run diff.", contract: "GET /api/v1/approvals", mockView: "approvals", keywords: ["review", "human in the loop"] },
+  { id: "implementations", title: "Implementations", path: "/delivery/implementations", group: "Delivery", workstream: "I — M7 Enterprise Automation", summary: "Enterprise implementation plans, tasks and quality verification.", contract: "GET /api/v1/implementations", keywords: ["projects", "rollout"] },
+  { id: "migrations", title: "Migrations", path: "/delivery/migrations", group: "Delivery", workstream: "I — M7 Enterprise Automation", summary: "Migration planning, execution and reconciliation evidence.", contract: "GET /api/v1/migrations", keywords: ["move", "cutover"] },
+  { id: "evidence", title: "Evidence", path: "/trust/evidence", group: "Trust & Governance", workstream: "K — M9 Continuous Assurance", summary: "Evidence records per fact, action and outcome; exportable evidence packs.", contract: "GET /api/v1/evidence", keywords: ["proof", "export"] },
+  { id: "audit-logs", title: "Audit Logs", path: "/trust/audit", group: "Trust & Governance", workstream: "A — M0.1 Security", summary: "Tamper-evident audit trail of security-relevant events.", contract: "GET /api/v1/audit/events", keywords: ["audit", "trail", "events"] },
+  { id: "security", title: "Security", path: "/trust/security", group: "Trust & Governance", workstream: "A — M0.1 Security", summary: "Identity providers, roles, policies and access reviews.", contract: "GET /api/v1/security/policies", keywords: ["roles", "policies", "sso"] },
+  { id: "compliance", title: "Compliance", path: "/trust/compliance", group: "Trust & Governance", workstream: "K — M9 Continuous Assurance", summary: "SOC 2, ISO 27001, ISO 42001, GDPR and AIUC-1 control status with evidence.", contract: "GET /api/v1/compliance/controls", keywords: ["soc2", "iso", "gdpr"] },
+  { id: "administration", title: "Administration", path: "/platform/admin", group: "Platform", workstream: "A — M0.1 Security", summary: "Tenant settings, users and service accounts. Your current session is shown from your token.", contract: "GET /api/v1/admin/tenant", keywords: ["settings", "users", "session"] },
+  { id: "byoc", title: "BYOC Deployment Management", path: "/platform/byoc", group: "Platform", workstream: "B — Cloud and BYOC", summary: "Pooled, silo and bring-your-own-cloud deployments across GCP, AWS and Azure.", contract: "GET /api/v1/deployments", keywords: ["cloud", "gcp", "aws", "azure", "deployment"] },
+];
+
+export function moduleByPath(pathname: string): ModuleDef | undefined {
+  return MODULES.find((m) => m.path === pathname);
+}
+
+export function modulesByGroup(): Array<{ group: ModuleGroup; modules: ModuleDef[] }> {
+  return GROUP_ORDER.map((group) => ({ group, modules: MODULES.filter((m) => m.group === group) }));
+}
+
+export function searchModules(query: string): ModuleDef[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return MODULES;
+  return MODULES.filter((m) => [m.title, m.group, m.summary, ...(m.keywords ?? [])].some((s) => s.toLowerCase().includes(q)));
+}
