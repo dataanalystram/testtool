@@ -2,5 +2,5 @@
 scenedetect==0.6.5.2
 imagehash==4.3.2
 opencv-python-headless==4.10.0.84
-Pillow==10.4.0
+Pillow==13.0.0  # 10.4.0 had 38 HIGH/CRITICAL CVEs (trivy, CI run 52788539341); 13.0.0 is the fixed release
 # System deps (not pip): tesseract-ocr (optional OCR, skip with --no-ocr), ffmpeg (mp4 mode)
