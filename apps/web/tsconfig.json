@@ -21,7 +21,8 @@
     "baseUrl": ".",
     "paths": {
       "@axiom/ui": ["../../packages/ui/src/index.ts"],
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "*": ["./node_modules/*", "./node_modules/@types/*"]
     }
   },
   "include": ["src", "../../packages/ui/src"]

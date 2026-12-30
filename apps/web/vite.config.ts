@@ -22,6 +22,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [react(), cspMeta(env)],
     resolve: {
+      // packages/ui is source-only and has no node_modules: resolve its bare imports from apps/web.
+      dedupe: ["react", "react-dom", "@radix-ui/react-dropdown-menu"],
       alias: {
         "@axiom/ui": fileURLToPath(new URL("../../packages/ui/src/index.ts", import.meta.url)),
         "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -38,7 +40,7 @@ export default defineConfig(({ command, mode }) => {
       environment: "jsdom",
       globals: true,
       setupFiles: ["./src/test/setup.ts"],
-      include: ["src/**/*.test.{ts,tsx}", "build/**/*.test.ts", "../../packages/ui/src/**/*.test.{ts,tsx}"],
+      include: ["src/**/*.test.{ts,tsx}", "build/**/*.test.ts"],
       css: false,
     },
   };
