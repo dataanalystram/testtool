@@ -1,0 +1,26 @@
+[package]
+name = "axiom-audit"
+description = "Append-only, hash-chained audit events with independent verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-tenancy = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+axiom-testkit = { workspace = true }
+axiom-evidence = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

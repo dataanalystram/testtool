@@ -1,0 +1,23 @@
+[package]
+name = "axiom-tenancy"
+description = "Tenant identifiers and transaction-scoped tenant database context"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sqlx = { workspace = true }
+uuid = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+axiom-testkit = { workspace = true }
+axiom-evidence = { workspace = true }
+tokio = { workspace = true }
+futures = "0.3"
+
+[lints]
+workspace = true

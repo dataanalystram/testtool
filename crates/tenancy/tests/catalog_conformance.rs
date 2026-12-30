@@ -1,0 +1,102 @@
+//! Schema conformance: structural guarantees that every future migration must keep.
+//! Reads the PostgreSQL catalog so a new table without RLS fails CI.
+
+use axiom_evidence::Evidence;
+use axiom_testkit::TestDb;
+use sqlx::Row;
+
+const SUITE: &str = "schema-conformance";
+const CONTROLS: &[&str] = &["DIRECTIVE-6.4", "SOC2-CC8.1", "ISO27001-A.8.25"];
+
+#[tokio::test]
+async fn every_tenant_table_is_protected() {
+    let db = TestDb::create().await;
+
+    // SC-001 RLS enabled + forced + restrictive guard on every table that holds tenant data.
+    let rows = sqlx::query(
+        r#"
+        SELECT c.relname,
+               c.relrowsecurity AS rls,
+               c.relforcerowsecurity AS force,
+               EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND NOT p.polpermissive) AS restrictive
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'axiom' AND c.relkind IN ('r', 'p')
+          AND c.relname <> '_sqlx_migrations'
+        ORDER BY 1"#,
+    )
+    .fetch_all(&db.admin)
+    .await
+    .unwrap();
+    let unprotected: Vec<String> = rows
+        .iter()
+        .filter(|r| !(r.get::<bool, _>("rls") && r.get::<bool, _>("force") && r.get::<bool, _>("restrictive")))
+        .map(|r| r.get::<String, _>("relname"))
+        .collect();
+    let ok = unprotected.is_empty() && rows.len() >= 17;
+    Evidence::new(SUITE, "SC-001-rls-force-restrictive-everywhere")
+        .controls(CONTROLS)
+        .expected("all axiom tables: RLS enabled, FORCE, restrictive policy")
+        .outcome(ok, format!("tables={} unprotected={unprotected:?}", rows.len()));
+    assert!(ok, "unprotected tables: {unprotected:?}");
+
+    // SC-002 every FK between tenant tables is tenant-composite (includes tenant_id).
+    let fks = sqlx::query(
+        r#"
+        SELECT con.conname, cl.relname AS tbl, fcl.relname AS ftbl,
+               EXISTS (SELECT 1 FROM unnest(con.conkey) k JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k WHERE a.attname = 'tenant_id') AS has_tenant
+        FROM pg_constraint con
+        JOIN pg_class cl ON cl.oid = con.conrelid
+        JOIN pg_class fcl ON fcl.oid = con.confrelid
+        JOIN pg_namespace n ON n.oid = cl.relnamespace
+        WHERE con.contype = 'f' AND n.nspname = 'axiom' AND fcl.relname <> 'tenants'"#,
+    )
+    .fetch_all(&db.admin)
+    .await
+    .unwrap();
+    let bad: Vec<String> = fks.iter().filter(|r| !r.get::<bool, _>("has_tenant")).map(|r| r.get::<String, _>("conname")).collect();
+    let ok = bad.is_empty() && !fks.is_empty();
+    Evidence::new(SUITE, "SC-002-tenant-composite-foreign-keys")
+        .controls(CONTROLS)
+        .expected("every inter-table FK includes tenant_id")
+        .outcome(ok, format!("fks={} non-composite={bad:?}", fks.len()));
+    assert!(ok);
+
+    // SC-003 every SECURITY DEFINER function pins search_path (no search_path hijacking).
+    let defs = sqlx::query(
+        r#"SELECT p.proname, coalesce(array_to_string(p.proconfig, ','), '') AS cfg
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'axiom' AND p.prosecdef"#,
+    )
+    .fetch_all(&db.admin)
+    .await
+    .unwrap();
+    let bad: Vec<String> =
+        defs.iter().filter(|r| !r.get::<String, _>("cfg").contains("search_path=")).map(|r| r.get::<String, _>("proname")).collect();
+    let ok = bad.is_empty() && defs.len() >= 2;
+    Evidence::new(SUITE, "SC-003-security-definer-search-path")
+        .controls(CONTROLS)
+        .expected("all SECURITY DEFINER functions set search_path")
+        .outcome(ok, format!("definer functions={} missing search_path={bad:?}", defs.len()));
+    assert!(ok);
+
+    // SC-004 the runtime role owns nothing and has no CREATE on any schema.
+    let owns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname IN ('axiom_app','axiom_relay','axiom_provisioner')",
+    )
+    .fetch_one(&db.admin)
+    .await
+    .unwrap();
+    let create: bool = sqlx::query_scalar(
+        "SELECT has_schema_privilege('axiom_app', 'axiom', 'CREATE') OR has_schema_privilege('axiom_app', 'public', 'CREATE')",
+    )
+    .fetch_one(&db.admin)
+    .await
+    .unwrap();
+    let ok = owns == 0 && !create;
+    Evidence::new(SUITE, "SC-004-runtime-role-owns-nothing")
+        .controls(CONTROLS)
+        .expected("runtime roles own 0 relations and cannot CREATE in axiom/public")
+        .outcome(ok, format!("owned={owns} create={create}"));
+    assert!(ok);
+}

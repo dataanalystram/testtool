@@ -1,0 +1,128 @@
+//! Test support: an isolated, fully provisioned PostgreSQL database per test binary.
+//!
+//! Requires `AXIOM_TEST_ADMIN_URL` (a superuser/admin URL, e.g.
+//! `postgres://postgres:postgres@127.0.0.1:5432/postgres`). The kit:
+//!   1. creates a fresh database `axiom_t_<random>`;
+//!   2. runs `deployment/postgres/bootstrap.sql` as admin (roles, extensions, schema);
+//!   3. runs every migration as `axiom_migrator` (NOT superuser);
+//!   4. returns pools for the restricted runtime roles.
+//!
+//! Tests that need the database FAIL (not skip) when the variable is missing, so a
+//! misconfigured CI job cannot silently pass the security suite.
+
+use std::str::FromStr;
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+pub const BOOTSTRAP_SQL: &str = include_str!("../../../deployment/postgres/bootstrap.sql");
+
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+#[derive(Debug, Clone)]
+pub struct TestDb {
+    pub name: String,
+    /// Admin connection to the test database (superuser) - for tamper simulation only.
+    pub admin: PgPool,
+    /// `axiom_app`: the restricted runtime role used by the API.
+    pub app: PgPool,
+    /// `axiom_relay`: outbox relay role.
+    pub relay: PgPool,
+    /// `axiom_provisioner`: tenant provisioning role.
+    pub provisioner: PgPool,
+    base: PgConnectOptions,
+    role_password: String,
+}
+
+pub fn admin_url() -> String {
+    std::env::var("AXIOM_TEST_ADMIN_URL").unwrap_or_else(|_| {
+        panic!("AXIOM_TEST_ADMIN_URL must be set to a PostgreSQL admin URL for database tests (see Makefile `test`)")
+    })
+}
+
+impl TestDb {
+    pub async fn create() -> TestDb {
+        let admin_url = admin_url();
+        let base = PgConnectOptions::from_str(&admin_url).expect("valid AXIOM_TEST_ADMIN_URL");
+        // Same password across concurrently running test binaries (roles are cluster-wide).
+        let role_password = hex::encode(Sha256::digest(format!("axiom-test-roles:{admin_url}").as_bytes()));
+        let name = format!("axiom_t_{}", Uuid::new_v4().simple());
+
+        let server = PgPoolOptions::new().max_connections(1).connect_with(base.clone()).await.expect("connect admin");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&server).await.expect("create test database");
+        server.close().await;
+
+        let admin = PgPoolOptions::new().max_connections(2).connect_with(base.clone().database(&name)).await.expect("connect test db");
+        // Roles are cluster-wide: concurrent test binaries may race on CREATE ROLE, so retry.
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match sqlx::raw_sql(BOOTSTRAP_SQL).execute(&admin).await {
+                Ok(_) => break,
+                Err(e) if attempt < 5 => {
+                    eprintln!("bootstrap attempt {attempt} failed ({e}); retrying");
+                    tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
+                }
+                Err(e) => panic!("bootstrap.sql failed: {e}"),
+            }
+        }
+        for role in ["axiom_migrator", "axiom_app", "axiom_relay", "axiom_provisioner"] {
+            let stmt = format!("ALTER ROLE {role} PASSWORD '{role_password}'");
+            sqlx::raw_sql(sqlx::AssertSqlSafe(stmt)).execute(&admin).await.expect("set role password");
+        }
+
+        let db = TestDb {
+            name: name.clone(),
+            admin,
+            app: PgPool::connect_lazy_with(base.clone()),
+            relay: PgPool::connect_lazy_with(base.clone()),
+            provisioner: PgPool::connect_lazy_with(base.clone()),
+            base,
+            role_password,
+        };
+        let migrator = db.pool_for("axiom_migrator", 2, Some("axiom")).await;
+        MIGRATOR.run(&migrator).await.expect("migrations as axiom_migrator");
+        migrator.close().await;
+
+        TestDb {
+            app: db.pool_for("axiom_app", 8, None).await,
+            relay: db.pool_for("axiom_relay", 2, None).await,
+            provisioner: db.pool_for("axiom_provisioner", 1, None).await,
+            ..db
+        }
+    }
+
+    pub fn connect_options(&self, role: &str) -> PgConnectOptions {
+        self.base.clone().database(&self.name).username(role).password(&self.role_password)
+    }
+
+    /// A pool for `role` with `max` connections.
+    pub async fn pool_for(&self, role: &str, max: u32, search_path: Option<&str>) -> PgPool {
+        let mut opts = self.connect_options(role);
+        if let Some(sp) = search_path {
+            opts = opts.options([("search_path", sp)]);
+        }
+        PgPoolOptions::new()
+            .max_connections(max)
+            .acquire_timeout(Duration::from_secs(10))
+            .connect_with(opts)
+            .await
+            .unwrap_or_else(|e| panic!("connect as {role}: {e}"))
+    }
+
+    /// Provision a synthetic tenant through the control-plane function.
+    pub async fn provision_tenant(&self, slug: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query("SELECT axiom.provision_tenant($1, $2, $3)")
+            .bind(id)
+            .bind(format!("{slug}-{}", &id.simple().to_string()[24..]))
+            .bind(format!("Synthetic {slug}"))
+            .execute(&self.provisioner)
+            .await
+            .expect("provision tenant");
+        id
+    }
+}
