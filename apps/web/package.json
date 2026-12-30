@@ -1,0 +1,58 @@
+{
+  "name": "@axiom/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Wigmore Axiom enterprise web console (workstream J). Synthetic data only.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 3000 --strictPort",
+    "dev:mocks": "VITE_AXIOM_MOCKS=1 vite --host 127.0.0.1 --port 3000 --strictPort",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 3000 --strictPort",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "msw:init": "msw init public --save=false"
+  },
+  "dependencies": {
+    "@radix-ui/react-dropdown-menu": "2.3.3",
+    "@tanstack/react-query": "5.109.0",
+    "@xyflow/react": "12.12.1",
+    "cytoscape": "3.35.1",
+    "oidc-client-ts": "3.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "7.18.8"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.66.1",
+    "@testing-library/jest-dom": "6.10.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "4.7.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "globals": "15.15.0",
+    "jsdom": "25.0.1",
+    "msw": "2.15.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.50.1",
+    "vite": "6.4.6",
+    "vitest": "3.2.7"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+import { fileURLToPath, URL } from "node:url";
+import react from "@vitejs/plugin-react";
+import { loadEnv, type Plugin } from "vite";
+import { defineConfig } from "vitest/config";
+import { assertNoMocksInBuild, buildCsp } from "./build/guards";
+
+/** Injects a strict CSP <meta> into the built index.html only (dev needs the HMR preamble). */
+function cspMeta(env: Record<string, string>): Plugin {
+  return {
+    name: "axiom-csp-meta",
+    apply: "build",
+    transformIndexHtml(html) {
+      const tag = `<meta http-equiv="Content-Security-Policy" content="${buildCsp(env)}" />`;
+      return html.replace("<head>", `<head>\n    ${tag}`);
+    },
+  };
+}
+
+export default defineConfig(({ command, mode }) => {
+  const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...pickVite(process.env) };
+  assertNoMocksInBuild(command, env);
+  return {
+    plugins: [react(), cspMeta(env)],
+    resolve: {
+      alias: {
+        "@axiom/ui": fileURLToPath(new URL("../../packages/ui/src/index.ts", import.meta.url)),
+        "@": fileURLToPath(new URL("./src", import.meta.url)),
+      },
+    },
+    server: { fs: { allow: ["../.."] } },
+    build: {
+      sourcemap: true,
+      // Avoid the inline modulepreload polyfill so the CSP needs no 'unsafe-inline'.
+      modulePreload: { polyfill: false },
+      target: "es2022",
+    },
+    test: {
+      environment: "jsdom",
+      globals: true,
+      setupFiles: ["./src/test/setup.ts"],
+      include: ["src/**/*.test.{ts,tsx}", "build/**/*.test.ts", "../../packages/ui/src/**/*.test.{ts,tsx}"],
+      css: false,
+    },
+  };
+});
+
+function pickVite(e: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(e)) if (k.startsWith("VITE_") && v !== undefined) out[k] = v;
+  return out;
+}
