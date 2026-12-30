@@ -83,23 +83,56 @@ fn classify(op: &str, status: Option<u16>, code: &str, detail: &str) -> CloudErr
 // ---------------------------------------------------------------- emulator construction
 
 /// Explicit endpoint + dummy credentials for emulator tests. There is deliberately no
-/// constructor that reads the ambient AWS credential chain.
+/// constructor that reads the ambient AWS credential chain, and the fields are private so the
+/// only way to build one is through the validating [`EmulatorEndpoint::loopback`].
 #[derive(Debug, Clone)]
 pub struct EmulatorEndpoint {
-    pub endpoint: String,
-    pub region: String,
+    endpoint: String,
+    region: String,
+}
+
+/// Validate an emulator endpoint: http(s), loopback host (127.0.0.0/8, ::1, localhost), an
+/// explicit port, and no userinfo, path, query or fragment. The URL is parsed, not
+/// prefix-matched, so `http://127.0.0.1.evil.example:4566` and `http://127.0.0.1:1@evil.example`
+/// are refused. Returns the normalised `scheme://host:port` form. Same rule as the GCP and Azure
+/// adapters (`axiom_cloud_gcp::loopback_endpoint`, `axiom_cloud_azure::validate_endpoint`).
+pub fn loopback_endpoint(raw: &str) -> CloudResult<String> {
+    let bad = || CloudError::InvalidArgument("emulator endpoint must be a loopback http(s) URL with an explicit port".into());
+    let u = url::Url::parse(raw).map_err(|_| bad())?;
+    let host_ok = match u.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        None => false,
+    };
+    let ok = matches!(u.scheme(), "http" | "https")
+        && host_ok
+        && u.username().is_empty()
+        && u.password().is_none()
+        && (u.path().is_empty() || u.path() == "/")
+        && u.query().is_none()
+        && u.fragment().is_none();
+    let (Some(host), Some(port)) = (u.host_str(), u.port()) else { return Err(bad()) };
+    if !ok {
+        return Err(bad());
+    }
+    Ok(format!("{}://{host}:{port}", u.scheme()))
 }
 
 impl EmulatorEndpoint {
     /// Refuses non-loopback endpoints: emulator credentials must never be sent anywhere else.
     pub fn loopback(endpoint: impl Into<String>, region: impl Into<String>) -> CloudResult<Self> {
-        let endpoint = endpoint.into();
-        let ok =
-            endpoint.starts_with("http://127.0.0.1:") || endpoint.starts_with("http://localhost:") || endpoint.starts_with("http://[::1]:");
-        if !ok {
-            return Err(CloudError::InvalidArgument("emulator endpoint must be a loopback http URL".into()));
-        }
+        let endpoint = loopback_endpoint(&endpoint.into())?;
         Ok(Self { endpoint, region: region.into() })
+    }
+
+    /// The validated, normalised endpoint (`scheme://host:port`).
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+
+    pub fn region(&self) -> &str {
+        &self.region
     }
 
     fn creds() -> aws_sdk_s3::config::Credentials {
@@ -493,6 +526,39 @@ mod tests {
         assert!(EmulatorEndpoint::loopback("https://s3.amazonaws.com", "us-east-1").is_err());
         assert!(EmulatorEndpoint::loopback("http://localhost.floci.io:4566", "us-east-1").is_err());
         assert!(EmulatorEndpoint::loopback("http://10.0.0.5:4566", "us-east-1").is_err());
+    }
+
+    #[test]
+    fn loopback_endpoint_is_parsed_not_prefix_matched() {
+        let ok = |raw: &str| EmulatorEndpoint::loopback(raw, "us-east-1").map(|e| e.endpoint().to_string()).ok();
+        assert_eq!(ok("http://127.0.0.1:4566").as_deref(), Some("http://127.0.0.1:4566"));
+        assert_eq!(ok("http://127.0.0.1:4566/").as_deref(), Some("http://127.0.0.1:4566"));
+        assert_eq!(ok("http://127.0.0.2:4566").as_deref(), Some("http://127.0.0.2:4566"));
+        assert_eq!(ok("http://LOCALHOST:4566").as_deref(), Some("http://localhost:4566"));
+        assert_eq!(ok("http://[::1]:4566").as_deref(), Some("http://[::1]:4566"));
+        for bad in [
+            // Spoofs that defeated the old string-prefix check.
+            "http://127.0.0.1.evil.example:4566",
+            "http://127.0.0.1:1@evil.example",
+            "http://127.0.0.1:4566@evil.example",
+            "http://localhost:4566@evil.example:80",
+            "http://localhost.evil.example:4566",
+            "http://[::1]:4566@evil.example",
+            // Userinfo, paths, queries, fragments, missing port, wrong scheme, garbage.
+            "http://user:pw@127.0.0.1:4566",
+            "http://127.0.0.1:4566/path",
+            "http://127.0.0.1:4566?x=1",
+            "http://127.0.0.1:4566#frag",
+            "http://127.0.0.1",
+            "ftp://127.0.0.1:4566",
+            "file:///etc/passwd",
+            "http://0.0.0.0:4566",
+            "http://[::ffff:10.0.0.1]:4566",
+            "127.0.0.1:4566",
+            "",
+        ] {
+            assert!(EmulatorEndpoint::loopback(bad, "us-east-1").is_err(), "{bad} must be refused");
+        }
     }
 
     #[test]

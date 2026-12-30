@@ -65,9 +65,13 @@ variable "dr_region" {
 }
 
 variable "github_repository" {
-  description = "owner/repo allowed to federate."
+  description = "owner/repo allowed to federate. The trust condition below pins this literal so a tfvars override cannot widen it; moving the repo (e.g. to a Wigmore org) is a reviewed code change."
   type        = string
   default     = "dataanalystram/testtool"
+  validation {
+    condition     = var.github_repository == "dataanalystram/testtool"
+    error_message = "The federated repository is pinned in the WIF attribute_condition; change both in code review."
+  }
 }
 
 variable "github_repository_id" {
@@ -79,12 +83,20 @@ variable "github_environment" {
   description = "GitHub environment whose jobs may impersonate the deployer (has a required reviewer)."
   type        = string
   default     = "gcp-sandbox"
+  validation {
+    condition     = var.github_environment == "gcp-sandbox"
+    error_message = "Pinned in the WIF attribute_condition; change both in code review."
+  }
 }
 
 variable "github_plan_environment" {
   description = "GitHub environment whose jobs may impersonate the read-only planner."
   type        = string
   default     = "gcp-sandbox-plan"
+  validation {
+    condition     = var.github_plan_environment == "gcp-sandbox-plan"
+    error_message = "Pinned in the WIF attribute_condition; change both in code review."
+  }
 }
 
 variable "budget_amount" {
@@ -182,9 +194,13 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.ref"           = "assertion.ref"
     "attribute.repo_env"      = "assertion.repository_id + ':' + assertion.environment"
   }
-  # Only this repository (by immutable id), only jobs running in the protected environment,
-  # only from the default branch.
-  attribute_condition = "assertion.repository_id == '${var.github_repository_id}' && assertion.environment in ['${var.github_environment}', '${var.github_plan_environment}'] && assertion.ref == 'refs/heads/main'"
+  # Three independent bindings, all required:
+  #  * sub pins owner/repo AND the GitHub environment (default sub format for environment jobs is
+  #    `repo:<owner>/<repo>:environment:<env>`; the repo must not customise its OIDC sub template);
+  #  * repository_id pins the immutable numeric id (defeats rename/transfer squatting of the name);
+  #  * ref pins the default branch.
+  # Only the approval-gated deploy environment and the read-only plan environment can federate.
+  attribute_condition = "(assertion.sub == 'repo:dataanalystram/testtool:environment:gcp-sandbox' || assertion.sub == 'repo:dataanalystram/testtool:environment:gcp-sandbox-plan') && assertion.repository_id == '${var.github_repository_id}' && assertion.ref == 'refs/heads/main'"
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
@@ -223,12 +239,26 @@ resource "google_service_account_iam_member" "planner_wif" {
   member             = local.github_plan_principal
 }
 
-# Planner: read-only. State-bucket read access is granted by the owner bootstrap.
+# Planner: read-only, predefined per-service viewer roles only (no basic roles/viewer, which
+# CKV_GCP_117 flags and which also reads far more than tofu plan needs). Read access to the
+# state bucket, the billing budget (billing-account scope) and the VPC-SC perimeter
+# (organisation scope) is granted by the owner bootstrap, outside this stack.
 resource "google_project_iam_member" "planner" {
-  for_each = toset(["roles/viewer", "roles/iam.securityReviewer"])
-  project  = var.project_id
-  role     = each.value
-  member   = "serviceAccount:${google_service_account.planner.email}"
+  for_each = toset([
+    "roles/iam.securityReviewer",
+    "roles/iam.serviceAccountViewer",
+    "roles/iam.workloadIdentityPoolViewer",
+    "roles/serviceusage.serviceUsageViewer",
+    "roles/cloudkms.viewer",
+    "roles/secretmanager.viewer",
+    "roles/pubsub.viewer",
+    "roles/storage.bucketViewer",
+    "roles/compute.networkViewer",
+    "roles/orgpolicy.policyViewer",
+  ])
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.planner.email}"
 }
 
 # Deployer: the narrowest predefined roles that can manage this stack. No Owner/Editor, no
