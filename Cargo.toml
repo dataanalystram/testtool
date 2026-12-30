@@ -13,7 +13,6 @@ members = [
     "crates/cloud-local",
     "crates/cloud-aws",
     "crates/api",
-    "crates/ontology",
     "crates/cloud-gcp",
     "crates/cloud-azure",
     "tests/recovery",
@@ -42,7 +41,6 @@ axiom-cloud = { path = "crates/cloud" }
 axiom-cloud-local = { path = "crates/cloud-local" }
 axiom-cloud-aws = { path = "crates/cloud-aws" }
 axiom-api = { path = "crates/api" }
-axiom-ontology = { path = "crates/ontology" }
 axiom-cloud-gcp = { path = "crates/cloud-gcp" }
 axiom-cloud-azure = { path = "crates/cloud-azure" }
 
