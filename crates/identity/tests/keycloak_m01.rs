@@ -481,6 +481,8 @@ async fn keycloak_identity_lifecycle() {
         .await
         .0;
     tokio::time::sleep(std::time::Duration::from_secs(61)).await; // let the quick-login lockout from KCM-003 expire
+    // The master-realm admin token lives 60 s: sign in again.
+    let kc = Kc::connect(&base, &admin_user, &admin_pw).await;
     let (s_mfa, t_mfa) = kc.password(HARNESS, "bob", "Bob-local-only-pass-1", Some(&totp(BOB_TOTP_SECRET))).await;
     let mfa_token = t_mfa["access_token"].as_str().unwrap_or_default().to_string();
     let amr = if mfa_token.is_empty() { Value::Null } else { jwt_claims(&mfa_token)["amr"].clone() };

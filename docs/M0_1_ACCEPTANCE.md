@@ -25,7 +25,7 @@ GitHub Actions runs; Floci/emulator results are functional evidence only.
 
 ## Open items
 - **MAJOR (owner):** repository `dataanalystram/testtool` is **public** (checked via GitHub API, 30 Dec 2026) while licensed `LicenseRef-Wigmore-Proprietary`; `main` has **no branch protection** and no required checks. Not changed (needs Ram / Wigmore owner).
-- OI-M01-1: Keycloak `amr` claim via a copied direct-grant flow with authentication references was dropped after 2 failed CI loops; the later root cause found (quick-login brute-force lockout from back-to-back failures) may also explain those failures — retry in M1 review. Keycloak's own TOTP enforcement is proven (KCM-003); Axiom-side MFA requirements proven (E2E-005, PB-004).
+- OI-M01-1 (resolved): the earlier `amr` failures were caused by Keycloak's quick-login brute-force lockout after back-to-back failed logins. KCM-003b now proves a client-bound direct-grant flow with authentication references yields `amr` containing `otp`, so Axiom sees `principal.mfa=true` for bob and `false` for password-only alice.
 - OI-M01-2: token introspection reported `active=false` for a freshly issued token in the CI realm; recorded, not gated (KCM-005 gates on refresh failure + Axiom revocation).
 - OI-3 chrono exception: still present; CI now fails automatically after 2027-02-28 (`tools/ci/check_exceptions.sh`).
 - Membership/role changes reach APIs only after token refresh (≤ 300 s access-token lifetime); back-channel logout → revocation list wiring is designed, not deployed.
