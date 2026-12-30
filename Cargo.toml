@@ -1,0 +1,83 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/config",
+    "crates/evidence",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "LicenseRef-Wigmore-Proprietary"
+publish = false
+repository = "https://github.com/dataanalystram/testtool"
+
+[workspace.dependencies]
+# internal
+axiom-config = { path = "crates/config" }
+axiom-identity = { path = "crates/identity" }
+axiom-authorization = { path = "crates/authorization" }
+axiom-tenancy = { path = "crates/tenancy" }
+axiom-audit = { path = "crates/audit" }
+axiom-events = { path = "crates/events" }
+axiom-evidence = { path = "crates/evidence" }
+axiom-testkit = { path = "crates/testkit" }
+axiom-cloud = { path = "crates/cloud" }
+axiom-cloud-local = { path = "crates/cloud-local" }
+axiom-cloud-aws = { path = "crates/cloud-aws" }
+axiom-cloud-gcp = { path = "crates/cloud-gcp" }
+axiom-cloud-azure = { path = "crates/cloud-azure" }
+
+# external (versions resolved and locked in Cargo.lock; see docs/TECH_STACK.md)
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "net", "signal"] }
+axum = { version = "0.8", default-features = false, features = ["json", "http1", "tokio", "query", "tracing", "matched-path"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "limit", "timeout", "request-id", "sensitive-headers"] }
+http = "1"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "chrono", "json", "macros", "migrate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "query"] }
+url = "2"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+async-trait = "0.1"
+bytes = "1"
+aes-gcm = "0.10"
+rand = "0.8"
+proptest = "1"
+aws-lc-rs = "1"
+aws-config = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client", "credentials-process", "sso"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
+aws-sdk-sqs = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
+aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
+aws-credential-types = { version = "1", features = ["hardcoded-credentials"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

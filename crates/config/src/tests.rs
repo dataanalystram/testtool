@@ -1,0 +1,174 @@
+use super::*;
+
+type Vars = Vec<(String, String)>;
+
+fn base(profile: &str) -> Vars {
+    vec![
+        ("AXIOM_PROFILE".into(), profile.into()),
+        ("AXIOM_DATABASE_URL".into(), "postgres://axiom_app:synthetic-pw-0001@db.prod.example.net:5432/axiom?sslmode=verify-full".into()),
+        ("AXIOM_OIDC_ISSUER".into(), "https://id.wigmore.example/realms/axiom".into()),
+        ("AXIOM_OIDC_AUDIENCE".into(), "axiom-api".into()),
+    ]
+}
+
+fn with(mut v: Vars, k: &str, val: &str) -> Vars {
+    v.retain(|(kk, _)| kk != k);
+    v.push((k.into(), val.into()));
+    v
+}
+
+fn load(v: Vars) -> Result<AppConfig, ConfigError> {
+    AppConfig::from_env(&EnvSnapshot::from_pairs(v))
+}
+
+#[test]
+fn production_clean_config_starts() {
+    let cfg = load(base("production-gcp")).expect("clean production config must load");
+    assert_eq!(cfg.profile, Profile::ProductionGcp);
+    assert_eq!(cfg.oidc.jwks_url.as_str(), "https://id.wigmore.example/realms/axiom/protocol/openid-connect/certs");
+    assert!(!format!("{cfg:?}").contains("synthetic-pw-0001"), "Debug output must redact the DSN");
+}
+
+#[test]
+fn missing_profile_is_refused() {
+    assert!(load(vec![]).unwrap_err().has("missing_required"));
+}
+
+#[test]
+fn unknown_profile_is_refused() {
+    assert!(load(with(base("x"), "AXIOM_PROFILE", "prod")).unwrap_err().has("invalid_value"));
+}
+
+#[test]
+fn production_refuses_emulator_cloud_endpoint() {
+    for host in ["http://localhost:4588", "https://floci-gcp:4588", "https://127.0.0.1:4566", "https://azurite:10000", "https://host.docker.internal:4566", "https://[::1]:4577"] {
+        let err = load(with(base("production-gcp"), "AXIOM_CLOUD_ENDPOINT", host)).unwrap_err();
+        assert!(err.has("emulator_endpoint"), "{host} must be refused: {err}");
+    }
+}
+
+#[test]
+fn production_allows_private_https_endpoint() {
+    load(with(base("production-gcp"), "AXIOM_CLOUD_ENDPOINT", "https://storage.p.googleapis.com")).expect("private endpoint ok");
+}
+
+#[test]
+fn production_refuses_emulator_env_vars() {
+    for k in ["STORAGE_EMULATOR_HOST", "PUBSUB_EMULATOR_HOST", "FLOCI_HOST", "LOCALSTACK_HOST"] {
+        let err = load(with(base("production-gcp"), k, "localhost:8085")).unwrap_err();
+        assert!(err.has("emulator_endpoint"), "{k}");
+    }
+}
+
+#[test]
+fn production_refuses_aws_endpoint_url_pointing_to_floci() {
+    assert!(load(with(base("byoc-aws"), "AWS_ENDPOINT_URL", "http://floci:4566")).unwrap_err().has("emulator_endpoint"));
+}
+
+#[test]
+fn production_refuses_dummy_credentials() {
+    for (k, v) in [("AWS_ACCESS_KEY_ID", "test"), ("AWS_SECRET_ACCESS_KEY", "test"), ("AZURE_STORAGE_ACCOUNT", "devstoreaccount1")] {
+        assert!(load(with(base("byoc-aws"), k, v)).unwrap_err().has("dummy_credential"), "{k}");
+    }
+}
+
+#[test]
+fn documented_example_key_is_detected_by_fingerprint() {
+    // Assembled at runtime so the literal never appears in source as one token.
+    let example = format!("{}{}", "AKIAIOSFODNN7", "EXAMPLE");
+    assert!(is_dummy_credential(&example));
+    assert!(!is_dummy_credential("synthetic-non-dummy-value"));
+}
+
+#[test]
+fn production_refuses_dummy_database_password() {
+    let err = load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:postgres@db.example.net/axiom?sslmode=require")).unwrap_err();
+    assert!(err.has("dummy_credential"));
+}
+
+#[test]
+fn production_refuses_superuser_database_role() {
+    let err = load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://postgres:synthetic-pw-0002@db.example.net/axiom?sslmode=require")).unwrap_err();
+    assert!(err.has("privileged_role"));
+}
+
+#[test]
+fn production_requires_database_tls_except_loopback_proxy() {
+    let err = load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:synthetic-pw-0002@db.example.net/axiom?sslmode=disable")).unwrap_err();
+    assert!(err.has("insecure_transport"));
+    load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:synthetic-pw-0002@127.0.0.1:5432/axiom")).expect("loopback auth-proxy hop allowed");
+}
+
+#[test]
+fn production_refuses_http_issuer() {
+    assert!(load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "http://id.wigmore.example/realms/axiom")).unwrap_err().has("insecure_transport"));
+}
+
+#[test]
+fn production_refuses_localhost_issuer() {
+    assert!(load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "https://localhost:8443/realms/axiom")).unwrap_err().has("emulator_endpoint"));
+}
+
+#[test]
+fn production_refuses_static_keys() {
+    let long_lived = format!("{}{}", "AKIA", "2Q7XJ4M5N6P7R8S9");
+    assert!(load(with(base("byoc-aws"), "AWS_ACCESS_KEY_ID", &long_lived)).unwrap_err().has("static_credential"));
+    assert!(load(with(base("byoc-azure"), "AZURE_CLIENT_SECRET", "not-a-real-client-value")).unwrap_err().has("static_credential"));
+    assert!(load(with(base("production-gcp"), "GOOGLE_APPLICATION_CREDENTIALS", "/keys/sa.json")).unwrap_err().has("static_credential"));
+}
+
+#[test]
+fn production_refuses_insecure_switches() {
+    assert!(load(with(base("production-gcp"), "AXIOM_ALLOW_INSECURE", "true")).unwrap_err().has("insecure_setting"));
+    assert!(load(with(base("production-gcp"), "AXIOM_OIDC_ALLOWED_ALGS", "RS256,HS256")).unwrap_err().has("insecure_setting"));
+    assert!(load(with(base("production-gcp"), "AXIOM_OIDC_ALLOWED_ALGS", "none")).unwrap_err().has("insecure_setting"));
+    assert!(load(with(base("production-gcp"), "AXIOM_OIDC_LEEWAY_SECS", "3600")).unwrap_err().has("insecure_setting"));
+    assert!(load(with(base("byoc-aws"), "AWS_EC2_METADATA_DISABLED", "true")).unwrap_err().has("insecure_setting"));
+}
+
+#[test]
+fn staging_also_refuses_emulators() {
+    assert!(load(with(base("staging-aws"), "AXIOM_CLOUD_ENDPOINT", "http://localhost:4566")).unwrap_err().has("emulator_endpoint"));
+}
+
+#[test]
+fn byoc_refuses_full_telemetry_and_data_export() {
+    assert!(load(with(base("byoc-gcp"), "AXIOM_TELEMETRY_MODE", "full")).unwrap_err().has("byoc_telemetry"));
+    assert!(load(with(base("byoc-gcp"), "AXIOM_CONTROL_PLANE_DATA_EXPORT", "true")).unwrap_err().has("byoc_data_export"));
+    assert_eq!(load(base("byoc-gcp")).unwrap().telemetry, TelemetryMode::Restricted, "BYOC defaults to restricted telemetry");
+}
+
+fn local(profile: &str) -> Vars {
+    vec![
+        ("AXIOM_PROFILE".into(), profile.into()),
+        ("AXIOM_DATABASE_URL".into(), "postgres://axiom_app:localdev@127.0.0.1:5432/axiom".into()),
+        ("AXIOM_OIDC_ISSUER".into(), "http://127.0.0.1:8081/realms/axiom".into()),
+        ("AXIOM_OIDC_AUDIENCE".into(), "axiom-api".into()),
+    ]
+}
+
+#[test]
+fn local_core_accepts_local_values() {
+    load(local("local-core")).expect("local-core may use local settings");
+}
+
+#[test]
+fn local_cloud_profile_requires_emulator_endpoint_and_no_metadata_probe() {
+    let err = load(local("local-aws")).unwrap_err();
+    assert!(err.has("real_cloud_from_local"));
+    assert!(err.has("credential_discovery"));
+    let ok = with(with(local("local-aws"), "AXIOM_CLOUD_ENDPOINT", "http://127.0.0.1:4566"), "AWS_EC2_METADATA_DISABLED", "true");
+    load(ok).expect("local-aws with emulator endpoint");
+}
+
+#[test]
+fn local_cloud_profile_refuses_real_cloud_endpoint() {
+    assert!(load(with(local("local-gcp"), "AXIOM_CLOUD_ENDPOINT", "https://storage.googleapis.com")).unwrap_err().has("real_cloud_from_local"));
+}
+
+#[test]
+fn every_profile_parses_and_round_trips() {
+    for p in Profile::ALL {
+        assert_eq!(p.as_str().parse::<Profile>().unwrap(), p);
+    }
+}

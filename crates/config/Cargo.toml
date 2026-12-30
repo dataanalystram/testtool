@@ -1,0 +1,18 @@
+[package]
+name = "axiom-config"
+description = "Environment-driven, validated configuration with deployment profiles and a production safety guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,10 @@
+/target/
+/evidence/
+*.tfstate
+*.tfstate.*
+.terraform/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
