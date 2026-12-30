@@ -1,0 +1,38 @@
+# HubSpot CRM capability manifest. Reviewed 2026-12-30. Facts from official docs via search excerpts in run 1.
+manifest_version: 0.1.0
+connector: hubspot
+vendor: HubSpot
+reviewed: 2026-12-30
+default_mode: read_only
+api_versions:
+  - {version: "2026-09 (date-based)", status: current, verification: excerpt_only, source: {url: "https://developers.hubspot.com/docs/api/overview", reviewed: 2026-12-30}}
+auth:
+  - {method: private_app_token, verification: excerpt_only, security_notes: "Scope to crm.objects.*.read only."}
+  - {method: oauth2_authorization_code, verification: excerpt_only}
+required_permissions:
+  - {permission: "crm.objects.companies.read, crm.objects.contacts.read, crm.objects.deals.read, crm.schemas.*.read", mode: read, verification: unverified}
+schema_discovery:
+  objects: {supported: true, verification: unverified, notes: "CRM schemas API for custom objects"}
+  properties: {supported: true, verification: unverified, notes: "Properties API per object type"}
+  associations: {supported: true, verification: unverified, notes: "Associations API (labels)"}
+objects:
+  - {api_name: companies, display_name: Company, kind: standard, primary_id: hs_object_id, canonical_mapping: [organisation], verification: excerpt_only}
+  - {api_name: contacts, display_name: Contact, kind: standard, primary_id: hs_object_id, canonical_mapping: [person], verification: excerpt_only}
+  - {api_name: deals, display_name: Deal, kind: standard, primary_id: hs_object_id, canonical_mapping: [opportunity, contract], verification: excerpt_only}
+  - {api_name: tickets, display_name: Ticket, kind: standard, primary_id: hs_object_id, canonical_mapping: [support_ticket], verification: excerpt_only}
+pagination:
+  - {style: cursor, applies_to: "list/search (paging.next.after)", verification: unverified}
+rate_limits:
+  - {scope: "search API", limit: 5, window: second, algorithm: unknown, verification: excerpt_only}
+webhooks: {supported: true, verification: unverified}
+incremental_sync: {strategy: modified_since_filter, cursor_field: hs_lastmodifieddate, verification: unverified}
+deletion_handling: {strategy: unknown, verification: unverified}
+retry_policy: {retry_on: ["429", "5xx", "timeout"], max_attempts: 5, backoff: retry_after_header, respect_retry_after: true}
+idempotency: {native: false, strategy: "Client-side dedupe; writes disabled", verification: unverified}
+known_limitations:
+  - "Burst limits are per 10 seconds and vary by subscription tier; read the actual values from response headers."
+  - "'Annual revenue' on companies is the customer's own revenue, not what they pay us (Mother doc trap list)."
+  - "Terms restrict AI training to one customer's own data (Mother doc)."
+tenant_variation: "Discover properties and custom objects per portal."
+sources:
+  - {url: "https://developers.hubspot.com/", reviewed: 2026-12-30}

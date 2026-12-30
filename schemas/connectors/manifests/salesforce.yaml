@@ -1,0 +1,40 @@
+# Salesforce Platform REST/Bulk capability manifest. Reviewed 2026-12-30. Facts from official docs via search excerpts (pages blocked our reader per Mother doc); verify in first customer org.
+manifest_version: 0.1.0
+connector: salesforce
+vendor: Salesforce
+reviewed: 2026-12-30
+default_mode: read_only
+api_versions:
+  - {version: "68.0", status: current, verification: excerpt_only, source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/", reviewed: 2026-12-30}}
+auth:
+  - method: oauth2_jwt_bearer
+    verification: excerpt_only
+    security_notes: "Server-to-server JWT bearer / client-credentials flow avoids storing refresh tokens (Mother doc). Use a connected app with an integration user holding read-only permission sets."
+required_permissions:
+  - {permission: "API Enabled + read on target objects/fields (FLS)", mode: read, verification: excerpt_only}
+schema_discovery:
+  objects: {supported: true, method: GET, path: "/services/data/v68.0/sobjects/", verification: excerpt_only}
+  properties: {supported: true, method: GET, path: "/services/data/v68.0/sobjects/{SObject}/describe/", verification: excerpt_only}
+  associations: {supported: true, verification: excerpt_only, notes: "describe returns relationship fields (referenceTo, relationshipName)"}
+objects:
+  - {api_name: Account, display_name: Account, kind: standard, primary_id: Id, canonical_mapping: [organisation], query: {supported: true, method: GET, path: "/services/data/v68.0/query?q=", requires_write_grant: false, verification: excerpt_only}, verification: excerpt_only}
+  - {api_name: Contact, display_name: Contact, kind: standard, primary_id: Id, canonical_mapping: [person], verification: excerpt_only}
+  - {api_name: Opportunity, display_name: Opportunity, kind: standard, primary_id: Id, canonical_mapping: [opportunity], verification: excerpt_only}
+  - {api_name: Contract, display_name: Contract, kind: standard, primary_id: Id, canonical_mapping: [contract], verification: excerpt_only}
+  - {api_name: Case, display_name: Case, kind: standard, primary_id: Id, canonical_mapping: [support_ticket], verification: excerpt_only}
+pagination:
+  - {style: next_url, applies_to: "SOQL query (nextRecordsUrl)", verification: excerpt_only}
+rate_limits:
+  - {scope: "Bulk API 2.0 batches", limit: 15000, window: 24h_rolling, algorithm: unknown, verification: excerpt_only}
+webhooks: {supported: true, events: ["Change Data Capture", "Platform Events"], verification: unverified}
+incremental_sync: {strategy: change_feed, cursor_field: SystemModstamp, verification: excerpt_only}
+deletion_handling: {strategy: deleted_records_api, retention_days: 15, verification: excerpt_only}
+retry_policy: {retry_on: ["REQUEST_LIMIT_EXCEEDED", "5xx", "timeout"], max_attempts: 5, backoff: exponential_jitter, respect_retry_after: true}
+idempotency: {native: false, strategy: "Upsert by external ID field for writes (writes disabled by default)", verification: unverified}
+known_limitations:
+  - "getUpdated covers a 30-day window; getDeleted 15 days — reconcile with periodic full scan."
+  - "REST daily request allocation is edition/licence dependent; read the actual allocation from /limits per org."
+  - "Field meanings (e.g. renewal date) vary per org; Mother doc found reference pages blocked our reader."
+tenant_variation: "describe every SObject at connect time; custom objects/fields end in __c."
+sources:
+  - {url: "https://developer.salesforce.com/docs/", reviewed: 2026-12-30}

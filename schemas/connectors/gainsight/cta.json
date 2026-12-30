@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.wigmoreit.com/schemas/connectors/gainsight/cta.json",
+  "title": "Gainsight Call To Action",
+  "description": "Gainsight reference schema from public docs (reviewed 2026-12-30). Tenant schemas differ: discover via describe before use. Field keys are display names from docs unless marked as API names.",
+  "type": "object",
+  "x-object-api-name": "cta",
+  "x-primary-id": "Gsid",
+  "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+  "x-reviewed": "2026-12-30",
+  "properties": {
+    "Gsid": {
+      "description": "CTA id (returned by fetch)",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$"
+    },
+    "referenceId": {
+      "description": "Client reference returned in errors (create/update)",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Name": {
+      "description": "CTA name (mandatory)",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "CompanyId": {
+      "description": "Company (mandatory; resolvable via lookup e.g. SFDCID)",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "company",
+        "field": "Gsid"
+      }
+    },
+    "OwnerId": {
+      "description": "Owner (mandatory; resolvable via OwnerEmail lookup)",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "gsuser",
+        "field": "Gsid"
+      }
+    },
+    "type": {
+      "description": "CTA type name (mandatory), e.g. Risk",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reason": {
+      "description": "Reason name",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "description": "Status name",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "priority": {
+      "description": "Priority name",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "DueDate": {
+      "description": "Due date, YYYY-MM-DD",
+      "x-gainsight-type": "Date",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ],
+      "$comment": "write format varies by API; reads return epoch millis",
+      "format": "date"
+    },
+    "playbook": {
+      "description": "Playbook name to apply",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Comments": {
+      "description": "Comments \u2014 sanitise rich text",
+      "x-gainsight-type": "Rich Text Area",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "RelationshipId": {
+      "description": "Relationship (relationship CTAs)",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$"
+    },
+    "isImportant": {
+      "description": "Important flag (fetch default field)",
+      "x-gainsight-type": "Boolean",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "linkedObjects": {
+      "type": "array",
+      "description": "Linked records; objectName lowercase for MDA, exact SFDC API name for Salesforce",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/v1/docs/call-to-action-cta-api-documentation"
+    }
+  },
+  "required": [
+    "Name",
+    "CompanyId",
+    "OwnerId",
+    "type"
+  ],
+  "additionalProperties": true,
+  "x-notes": [
+    "One CTA per create/update call; external reference id mandatory.",
+    "Custom fields suffix __gc, lookups __gr; fetch \u22641,000 per call with pageNumber/pageSize.",
+    "Dates YYYY-MM-DD, times GMT.",
+    "Rich text must be sanitised by the caller (vendor warning)."
+  ],
+  "x-unknowns": [
+    "Exact name/casing of the external reference id field",
+    "Full field list returned by fetch beyond defaults"
+  ]
+}

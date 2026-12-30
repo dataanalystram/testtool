@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.wigmoreit.com/schemas/connectors/gainsight/person.json",
+  "title": "Gainsight Person",
+  "description": "Gainsight reference schema from public docs (reviewed 2026-12-30). Tenant schemas differ: discover via describe before use. Field keys are display names from docs unless marked as API names.",
+  "type": "object",
+  "x-object-api-name": "person",
+  "x-primary-id": "Gsid",
+  "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+  "x-reviewed": "2026-12-30",
+  "properties": {
+    "Gsid": {
+      "description": "Person record id",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$"
+    },
+    "Name": {
+      "description": "Full name",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "FirstName": {
+      "description": "First name",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "MiddleName": {
+      "description": "Middle name",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "LastName": {
+      "description": "Last name",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Email": {
+      "description": "Email; default person resolution key in many tenants",
+      "x-gainsight-type": "Email",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "email"
+    },
+    "ExternalId": {
+      "description": "Unique id in an external system",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Location": {
+      "description": "Location",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Timezone": {
+      "description": "Timezone",
+      "x-gainsight-type": "Dropdown List",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "EmailOpenTracking": {
+      "description": "Consent to track email opens (true/false/null)",
+      "x-gainsight-type": "Boolean",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "Comments": {
+      "description": "CSM notes about the person \u2014 free text, treat as sensitive and do not ingest by default",
+      "x-gainsight-type": "Rich Text Area",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "CreatedDate": {
+      "description": "Created",
+      "x-gainsight-type": "DateTime",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    },
+    "ModifiedDate": {
+      "description": "Modified",
+      "x-gainsight-type": "DateTime",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [],
+  "additionalProperties": true,
+  "x-notes": [
+    "Docs list display names (e.g. 'First Name'); property keys here are our camel-cased guesses \u2014 confirm with describe.",
+    "Internal MDM fields (Dynamic Resolution Key, Master Avatar Type Code, Master Record ID) exist but are not for customer use: exclude.",
+    "Resolution is driven by Person Resolution Key configuration per tenant."
+  ],
+  "x-unknowns": [
+    "API names of every field",
+    "Required fields",
+    "People API request/response shape"
+  ]
+}

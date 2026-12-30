@@ -1,0 +1,6 @@
+# Pinned 2026-12-30. Re-check advisories (pip-audit) before use.
+scenedetect==0.6.5.2
+imagehash==4.3.2
+opencv-python-headless==4.10.0.84
+Pillow==10.4.0
+# System deps (not pip): tesseract-ocr (optional OCR, skip with --no-ocr), ffmpeg (mp4 mode)

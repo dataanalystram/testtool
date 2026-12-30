@@ -1,0 +1,587 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.wigmoreit.com/schemas/connectors/manifest.schema.json",
+  "title": "Axiom connector capability manifest",
+  "description": "One manifest per connector and API version (directive \u00a710). Every capability states its verification status and source. Read-only is the default; write capabilities are disabled until a tenant grants them explicitly.",
+  "type": "object",
+  "required": [
+    "manifest_version",
+    "connector",
+    "vendor",
+    "api_versions",
+    "auth",
+    "default_mode",
+    "objects",
+    "pagination",
+    "rate_limits",
+    "incremental_sync",
+    "deletion_handling",
+    "retry_policy",
+    "idempotency",
+    "known_limitations",
+    "sources",
+    "reviewed"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "verification": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "excerpt_only",
+        "unverified",
+        "not_supported"
+      ],
+      "description": "verified = read on the official doc page cited; excerpt_only = seen in a search excerpt, page not opened; unverified = assumption."
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "url",
+        "reviewed"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "reviewed": {
+          "type": "string",
+          "format": "date"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "operation": {
+      "type": "object",
+      "required": [
+        "supported",
+        "verification"
+      ],
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Path template relative to the tenant base URL. Never invent: leave absent if not documented."
+        },
+        "max_records_per_call": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "requires_write_grant": {
+          "type": "boolean",
+          "default": true
+        },
+        "verification": {
+          "$ref": "#/$defs/verification"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rate_limit": {
+      "type": "object",
+      "required": [
+        "scope",
+        "limit",
+        "window",
+        "verification"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "e.g. sync, bulk, search, per-app, per-org"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "window": {
+          "type": "string",
+          "enum": [
+            "second",
+            "10_seconds",
+            "minute",
+            "5_minutes",
+            "hour",
+            "day",
+            "24h_rolling"
+          ]
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": [
+            "fixed_window",
+            "sliding_window",
+            "token_bucket",
+            "points",
+            "unknown"
+          ]
+        },
+        "verification": {
+          "$ref": "#/$defs/verification"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "manifest_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "connector": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "vendor": {
+      "type": "string"
+    },
+    "api_versions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "version",
+          "verification"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "supported",
+              "deprecated",
+              "unknown"
+            ]
+          },
+          "verification": {
+            "$ref": "#/$defs/verification"
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "auth": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "method",
+          "verification"
+        ],
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "api_key_header",
+              "oauth2_authorization_code",
+              "oauth2_client_credentials",
+              "oauth2_jwt_bearer",
+              "private_app_token",
+              "basic",
+              "other"
+            ]
+          },
+          "header": {
+            "type": "string"
+          },
+          "expires": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verification": {
+            "$ref": "#/$defs/verification"
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          },
+          "security_notes": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "required_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission",
+          "mode"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "admin"
+            ]
+          },
+          "verification": {
+            "$ref": "#/$defs/verification"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "default_mode": {
+      "const": "read_only"
+    },
+    "schema_discovery": {
+      "type": "object",
+      "properties": {
+        "objects": {
+          "$ref": "#/$defs/operation"
+        },
+        "properties": {
+          "$ref": "#/$defs/operation"
+        },
+        "associations": {
+          "$ref": "#/$defs/operation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "api_name",
+          "display_name",
+          "kind",
+          "verification"
+        ],
+        "properties": {
+          "api_name": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "custom",
+              "system",
+              "derived"
+            ]
+          },
+          "primary_id": {
+            "type": "string"
+          },
+          "source_schema": {
+            "type": "string",
+            "description": "Relative path to the vendor-specific JSON Schema"
+          },
+          "canonical_mapping": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Axiom canonical entity ids this object can map to (mapping rules live elsewhere)"
+          },
+          "read": {
+            "$ref": "#/$defs/operation"
+          },
+          "query": {
+            "$ref": "#/$defs/operation"
+          },
+          "create": {
+            "$ref": "#/$defs/operation"
+          },
+          "update": {
+            "$ref": "#/$defs/operation"
+          },
+          "delete": {
+            "$ref": "#/$defs/operation"
+          },
+          "verification": {
+            "$ref": "#/$defs/verification"
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "configuration_operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "verification"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "operation": {
+            "$ref": "#/$defs/operation"
+          },
+          "verification": {
+            "$ref": "#/$defs/verification"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pagination": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "style",
+          "verification"
+        ],
+        "properties": {
+          "style": {
+            "type": "string",
+            "enum": [
+              "offset_limit",
+              "page_number",
+              "cursor",
+              "next_url",
+              "token",
+              "none"
+            ]
+          },
+          "max_page_size": {
+            "type": "integer"
+          },
+          "applies_to": {
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/$defs/verification"
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "rate_limits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/rate_limit"
+      }
+    },
+    "webhooks": {
+      "type": "object",
+      "required": [
+        "supported",
+        "verification"
+      ],
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "signature": {
+          "type": "string"
+        },
+        "verification": {
+          "$ref": "#/$defs/verification"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "incremental_sync": {
+      "type": "object",
+      "required": [
+        "strategy",
+        "verification"
+      ],
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "modified_since_filter",
+            "change_feed",
+            "cdc_events",
+            "delta_token",
+            "full_refresh_only",
+            "unknown"
+          ]
+        },
+        "cursor_field": {
+          "type": "string"
+        },
+        "verification": {
+          "$ref": "#/$defs/verification"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "deletion_handling": {
+      "type": "object",
+      "required": [
+        "strategy",
+        "verification"
+      ],
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "deleted_records_api",
+            "tombstone_events",
+            "soft_delete_flag",
+            "reconcile_full_scan",
+            "unknown"
+          ]
+        },
+        "retention_days": {
+          "type": "integer"
+        },
+        "verification": {
+          "$ref": "#/$defs/verification"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "additionalProperties": false
+    },
+    "retry_policy": {
+      "type": "object",
+      "required": [
+        "retry_on",
+        "max_attempts",
+        "backoff"
+      ],
+      "properties": {
+        "retry_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backoff": {
+          "type": "string",
+          "enum": [
+            "exponential_jitter",
+            "retry_after_header",
+            "fixed"
+          ]
+        },
+        "respect_retry_after": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "idempotency": {
+      "type": "object",
+      "required": [
+        "native",
+        "strategy",
+        "verification"
+      ],
+      "properties": {
+        "native": {
+          "type": "boolean"
+        },
+        "strategy": {
+          "type": "string",
+          "description": "e.g. Idempotency-Key header, external reference id, upsert by external key, client-side dedupe"
+        },
+        "verification": {
+          "$ref": "#/$defs/verification"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "additionalProperties": false
+    },
+    "known_limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tenant_variation": {
+      "type": "string",
+      "description": "How per-tenant customisation is discovered (describe endpoints) rather than assumed."
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "reviewed": {
+      "type": "string",
+      "format": "date"
+    }
+  }
+}
