@@ -26,6 +26,8 @@ thiserror = { workspace = true }
 axiom-testkit = { workspace = true }
 axiom-evidence = { workspace = true }
 reqwest = { workspace = true }
+hmac = "0.12"
+sha2 = { workspace = true }
 
 [lints]
 workspace = true

@@ -27,6 +27,9 @@
       },
       {
         "name": "axiom-service"
+      },
+      {
+        "name": "axiom-ontology-admin"
       }
     ]
   },
@@ -290,6 +293,48 @@
         {
           "type": "password",
           "value": "Dave-local-only-pass-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "beth",
+      "enabled": true,
+      "email": "beth@axiom.test",
+      "emailVerified": true,
+      "firstName": "Beth",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-beta"
+      ],
+      "realmRoles": [
+        "axiom-analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Beth-local-only-pass-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "olga",
+      "enabled": true,
+      "email": "olga@axiom.test",
+      "emailVerified": true,
+      "firstName": "Olga",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-ontology-admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Olga-local-only-pass-1",
           "temporary": false
         }
       ]
