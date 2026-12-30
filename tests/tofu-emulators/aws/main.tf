@@ -80,6 +80,9 @@ resource "aws_s3_bucket_public_access_block" "access_logs" {
   restrict_public_buckets = true
 }
 
+# S3 server access logging destination buckets do not support SSE-KMS (AWS constraint, also stated
+# in the trivy rule text), so this log sink uses SSE-S3.
+#trivy:ignore:AVD-AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "access_logs" {
   bucket = aws_s3_bucket.access_logs.id
   rule {

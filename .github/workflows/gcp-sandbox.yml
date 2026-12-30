@@ -1,0 +1,169 @@
+# GCP sandbox deployment: APPROVAL-GATED, DISABLED BY DEFAULT (docs/GCP_SANDBOX_PLAN.md).
+#
+# Nothing in this workflow can reach Google Cloud until ALL of these hold:
+#   1. the owner sets repository variable GCP_SANDBOX_AUTHORIZED=true (directive §3: real-cloud
+#      execution pending owner authorisation; it is NOT set);
+#   2. the owner creates GitHub environments `gcp-sandbox-plan` and `gcp-sandbox` and gives
+#      `gcp-sandbox` a required reviewer (and "prevent self-review"); the apply / destroy jobs
+#      bind to it, so every real change waits for a named human approval;
+#   3. the owner creates the sandbox project, Workload Identity pool/provider and deployer service
+#      account (bootstrap in the plan), and sets the environment variables below. There are no
+#      service-account keys anywhere: GitHub OIDC -> Workload Identity Federation -> short-lived
+#      token for one service account, valid only for jobs in the `gcp-sandbox*` environments on
+#      the main branch of this repository (by immutable repository id).
+#
+# Triggers: manual dispatch (plan, then approval-gated apply) and a daily schedule that destroys
+# the sandbox once its expires-at date has passed (automated cleanup; also approval-gated).
+name: gcp-sandbox
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gcp-sandbox
+  cancel-in-progress: false
+
+env:
+  TOFU_DIR: infrastructure/tofu/gcp-sandbox
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      open: ${{ steps.g.outputs.open }}
+    steps:
+      - id: g
+        env:
+          AUTHORIZED: ${{ vars.GCP_SANDBOX_AUTHORIZED }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$AUTHORIZED" = "true" ] && [ "$REF" = "refs/heads/main" ]; then
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "open=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GCP sandbox gate is CLOSED (owner authorisation pending). Nothing was sent to Google Cloud."
+          fi
+
+  plan:
+    needs: gate
+    if: needs.gate.outputs.open == 'true' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: gcp-sandbox-plan
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PLAN_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 900s
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+      - name: tofu plan (read-only identity)
+        env:
+          TF_VAR_project_id: ${{ vars.GCP_SANDBOX_PROJECT }}
+          TF_VAR_billing_account: ${{ vars.GCP_SANDBOX_BILLING_ACCOUNT }}
+          TF_VAR_github_repository_id: ${{ github.repository_id }}
+          TF_VAR_expires_at: ${{ vars.GCP_SANDBOX_EXPIRES_AT }}
+          TF_VAR_owner_label: ${{ vars.GCP_SANDBOX_OWNER }}
+          STATE_BUCKET: ${{ vars.GCP_SANDBOX_STATE_BUCKET }}
+        run: |
+          tofu -chdir="$TOFU_DIR" init -input=false -backend-config="bucket=$STATE_BUCKET"
+          tofu -chdir="$TOFU_DIR" plan -input=false -lock=false -out=sandbox.tfplan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gcp-sandbox-plan
+          path: ${{ env.TOFU_DIR }}/sandbox.tfplan
+          retention-days: 1
+
+  apply:
+    needs: [gate, plan]
+    if: needs.gate.outputs.open == 'true' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: gcp-sandbox # required reviewer: the explicit deployment approval
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gcp-sandbox-plan
+          path: ${{ env.TOFU_DIR }}
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 1800s
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+      - name: tofu apply (the reviewed plan only)
+        env:
+          STATE_BUCKET: ${{ vars.GCP_SANDBOX_STATE_BUCKET }}
+        run: |
+          tofu -chdir="$TOFU_DIR" init -input=false -backend-config="bucket=$STATE_BUCKET"
+          tofu -chdir="$TOFU_DIR" apply -input=false -lock-timeout=5m sandbox.tfplan
+
+  ttl-cleanup:
+    needs: gate
+    if: needs.gate.outputs.open == 'true' && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: gcp-sandbox
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - id: ttl
+        env:
+          EXPIRES_AT: ${{ vars.GCP_SANDBOX_EXPIRES_AT }}
+        run: |
+          if [ -n "$EXPIRES_AT" ] && [ "$(date -u +%F)" \> "$EXPIRES_AT" ]; then echo "expired=true" >> "$GITHUB_OUTPUT"; else echo "expired=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.ttl.outputs.expired == 'true'
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        if: steps.ttl.outputs.expired == 'true'
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 1800s
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: steps.ttl.outputs.expired == 'true'
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+      - name: tofu destroy (sandbox past its expires-at date)
+        if: steps.ttl.outputs.expired == 'true'
+        env:
+          TF_VAR_project_id: ${{ vars.GCP_SANDBOX_PROJECT }}
+          TF_VAR_billing_account: ${{ vars.GCP_SANDBOX_BILLING_ACCOUNT }}
+          TF_VAR_github_repository_id: ${{ github.repository_id }}
+          TF_VAR_expires_at: ${{ vars.GCP_SANDBOX_EXPIRES_AT }}
+          TF_VAR_owner_label: ${{ vars.GCP_SANDBOX_OWNER }}
+          STATE_BUCKET: ${{ vars.GCP_SANDBOX_STATE_BUCKET }}
+        run: |
+          tofu -chdir="$TOFU_DIR" init -input=false -backend-config="bucket=$STATE_BUCKET"
+          tofu -chdir="$TOFU_DIR" destroy -input=false -auto-approve -lock-timeout=5m
