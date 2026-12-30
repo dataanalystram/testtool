@@ -6,8 +6,8 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ## Counts
 
-- Controls: **195** across **25** domains
-- Framework mappings (individual references): **932** — SOC 2 TSC (2017, rev. PoF 2022): 188, ISO/IEC 27001:2022: 194, ISO/IEC 42001:2023: 67, ISO/IEC 27701 (topic): 23, GDPR: 52, EU AI Act (as amended by Reg. 2026/1744): 33, AIUC-1 (Q4-2026): 145, OWASP (LLM 2025 / Agentic 2026 / ASVS 5.0.0): 95, NIST AI RMF 1.0: 52, DORA: 83
+- Controls: **201** across **25** domains
+- Framework mappings (individual references): **977** — SOC 2 TSC (2017, rev. PoF 2022): 193, ISO/IEC 27001:2022: 201, ISO/IEC 42001:2023: 69, ISO/IEC 27701 (topic): 23, GDPR: 63, EU AI Act (as amended by Reg. 2026/1744): 40, AIUC-1 (Q4-2026): 152, OWASP (LLM 2025 / Agentic 2026 / ASVS 5.0.0): 95, NIST AI RMF 1.0: 53, DORA: 88
 - ISO/IEC 27001:2022 Annex A controls referenced: **93/93**
 - AIUC-1 requirements referenced: **50/50** active requirements listed on standard.aiuc-1.com (Q4-2026); retired IDs C011, C012, D002, E007, E014 are not mapped (merged into C010/D004/E004/E017 per AIUC-1 changelog)
 
@@ -37,13 +37,13 @@ Framework references are clause/criterion identifiers only; requirement text is 
 14. [Supplier, subprocessor & model-provider management](#supplier-subprocessor--model-provider-management) — 7 controls
 15. [Network security](#network-security) — 5 controls
 16. [Backup, business continuity & disaster recovery](#backup-business-continuity--disaster-recovery) — 7 controls
-17. [Incident management](#incident-management) — 6 controls
+17. [Incident management](#incident-management) — 7 controls
 18. [Privacy & data protection (GDPR / PIMS)](#privacy--data-protection-gdpr--pims) — 11 controls
-19. [Data lifecycle, retention & catalog](#data-lifecycle-retention--catalog) — 6 controls
-20. [AI governance (ISO 42001 / AI Act)](#ai-governance-iso-42001--ai-act) — 12 controls
+19. [Data lifecycle, retention & catalog](#data-lifecycle-retention--catalog) — 7 controls
+20. [AI governance (ISO 42001 / AI Act)](#ai-governance-iso-42001--ai-act) — 14 controls
 21. [Agent security (deterministic controls outside the model)](#agent-security-deterministic-controls-outside-the-model) — 17 controls
 22. [AI evaluation & red-teaming](#ai-evaluation--red-teaming) — 5 controls
-23. [Multi-cloud, BYOC & data residency](#multi-cloud-byoc--data-residency) — 9 controls
+23. [Multi-cloud, BYOC & data residency](#multi-cloud-byoc--data-residency) — 11 controls
 24. [DORA ICT third-party support for financial-entity customers](#dora-ict-third-party-support-for-financial-entity-customers) — 7 controls
 25. [Physical & environmental (largely inherited)](#physical--environmental-largely-inherited) — 2 controls
 
@@ -1433,6 +1433,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 | AX-INC-004 | Evidence collection and forensics | CC7.4 | A.5.28 | — | — | — | — | — | — | — | Not tested |
 | AX-INC-005 | Lessons learned | CC7.5 | A.5.27 | — | — | — | — | — | — | Art.13(2) | Not tested |
 | AX-INC-006 | Emergency agent termination (kill switch) | CC7.4 | — | A.9.3 | — | Art.14 (if high-risk) | C009; E001 | ASI10; ASI08 | MANAGE 2.4 | — | Not tested |
+| AX-INC-007 | Contractual 24-hour breach notice to customers | CC7.4 | A.5.26 | — | Art.28(3)(f); Art.33(2) | — | — | — | — | Art.19; Art.30(2)(f) | Not tested |
 
 ### AX-INC-001 — Incident response plan
 
@@ -1488,6 +1489,15 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Test procedure:** Trigger kill switch mid-run; verify no further tool calls within N seconds and audit recorded.
 - **Test result:** Not tested
 - **Gaps:** Not implemented.
+
+### AX-INC-007 — Contractual 24-hour breach notice to customers
+
+- **Requirement (paraphrased):** Wigmore commits contractually to notify affected customers of a confirmed breach within 24 hours of confirmation (stricter than GDPR's processor 'without undue delay' and the controller's 72h to the DPC); no 24x7 monitoring promise. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Technical implementation (Axiom):** Incident workflow timer from 'confirmed' state; customer contact registry per tenant; templated notices.
+- **Evidence collection:** Incident records with confirmed_at and customer_notified_at.
+- **Test procedure:** Tabletop: confirm breach, measure time to customer notice (<= 24h).
+- **Test result:** Not tested
+- **Gaps:** Define 'confirmed'; FE customers under DORA may need faster initial info for their own reporting (Art.19 timelines set by RTS/ITS).
 
 ## Privacy & data protection (GDPR / PIMS)
 
@@ -1634,6 +1644,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 | AX-DATA-004 | Data masking | — | A.8.11 | — | Art.25; Art.32 | — | — | — | — | — | Not tested |
 | AX-DATA-005 | Data leakage prevention | C1.1 | A.8.12 | — | — | — | A004; A006 | LLM02:2025; ASI02 | — | — | Not tested |
 | AX-DATA-006 | Data storage security documentation | — | A.5.12; A.8.10 | — | — | — | E005; E011 | — | — | — | Not tested |
+| AX-DATA-007 | Proposed retention schedule (Mother SaaS) | C1.2; P4.2 | A.5.33; A.8.10 | — | Art.5(1)(c); Art.5(1)(e); Art.17 | — | A001; A002; E005 | — | — | — | Not tested |
 
 ### AX-DATA-001 — Retention schedule
 
@@ -1689,6 +1700,15 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Test result:** Not tested
 - **Gaps:** Not started.
 
+### AX-DATA-007 — Proposed retention schedule (Mother SaaS)
+
+- **Requirement (paraphrased):** Adopt proposed retention: connector keys until disconnect; original records 13 months (longer only while a kept fact relies on the record); facts/history/decisions for contract term + >= 30 days to collect; exact AI questions/answers 90 days, never in general logs; text sent to AI not kept by default; backups deleted 30 days after server deletion; individual erasure requests override history retention. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Technical implementation (Axiom):** Retention policies per data class in catalog; scheduled purge jobs per tenant DB; prompt/answer store separate from app logs with 90-day TTL; DSR erasure overrides bitemporal history.
+- **Evidence collection:** Purge job logs; retention config export.
+- **Test procedure:** Seed synthetic records past each retention limit; verify purge across primary, derived and backup stores.
+- **Test result:** Not tested
+- **Gaps:** Schedule marked 'proposed' in internal doc — needs DPO/legal approval; reconcile with Data Act retrieval period and customer contractual retention.
+
 ## AI governance (ISO 42001 / AI Act)
 
 *Applicability:* All AI features: agents, Rosetta interpretation, discovery, model gateway  
@@ -1710,6 +1730,8 @@ Framework references are clause/criterion identifiers only; requirement text is 
 | AX-AIG-010 | AI processing locations | — | — | A.7.2 | Art.44 | — | E011 | — | — | — | Not tested |
 | AX-AIG-011 | Post-market monitoring of AI | — | — | Cl.9.1; A.6.2.6 | — | Art.72 (if high-risk) | C008; C009 | — | MEASURE 3.1; MANAGE 4.1 | — | Not tested |
 | AX-AIG-012 | Model portability and customer-owned models | — | — | A.10.3 | — | — | C002; E006 | — | — | — | Not tested |
+| AX-AIG-013 | Machine-readable marking + visible label for AI-written summaries | — | — | A.8.2 | — | Art.50(2); Art.50(5); Art.50(7) | E016; E017 | — | GOVERN 4.2 | — | Not tested |
+| AX-AIG-014 | No employment-decision AI (Annex III point 4) without high-risk programme | — | — | A.9.4 | Art.22; Art.88 | Art.6(2); Annex III(4); Art.113(c)(i); Art.26 | E012 | — | — | — | Not tested |
 
 ### AX-AIG-001 — AI policy and objectives
 
@@ -1818,6 +1840,24 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Test procedure:** Enable new model without eval (expect blocked).
 - **Test result:** Not tested
 - **Gaps:** Not implemented.
+
+### AX-AIG-013 — Machine-readable marking + visible label for AI-written summaries
+
+- **Requirement (paraphrased):** Mark AI-generated explanations/summaries: visible 'Written by AI' label plus machine-readable mark. Commission Art.50 guidelines (OJ C/2026/6005, 12.11.2026) list AI-generated summaries of text as semantic changes requiring marking under Art.50(2); internal analytical processes that only extract/structure data without summarising fall outside. Art.50 applies from 2026-08-02. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Technical implementation (Axiom):** Response schema carries ai_generated metadata + provenance; UI label; embedded machine-readable mark (e.g., metadata/C2PA-style manifest for exports) per Code of Practice on Transparency of AI-generated Content (assessed adequate by Commission 2026-07-08).
+- **Evidence collection:** Contract tests on API metadata; export samples with marks.
+- **Test procedure:** Generate explanation; verify visible label and machine-readable mark present in UI, API and exports.
+- **Test result:** Not tested
+- **Gaps:** Lawyer to confirm Axiom is a 'provider' of a text-generating system for Art.50(2) and choose marking technique.
+
+### AX-AIG-014 — No employment-decision AI (Annex III point 4) without high-risk programme
+
+- **Requirement (paraphrased):** Axiom assesses customer accounts and must not score, rank or monitor employees/candidates; Annex III high-risk obligations (incl. employment) apply from 2027-12-02 per Reg. 2026/1744. Any such use is prohibited by contract/AUP unless a high-risk compliance programme exists. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Technical implementation (Axiom):** Use-case intake blocks employment purposes; ontology/agent templates exclude employee-performance scoring; AUP clause.
+- **Evidence collection:** Intake records; template review.
+- **Test procedure:** Attempt to configure an agent to rank employees (expect blocked by policy/template).
+- **Test result:** Not tested
+- **Gaps:** Lawyer to confirm classification in writing (internal doc).
 
 ## Agent security (deterministic controls outside the model)
 
@@ -2077,6 +2117,8 @@ Framework references are clause/criterion identifiers only; requirement text is 
 | AX-CLD-007 | Test environment security | — | A.8.31; A.8.33 | — | — | — | — | — | — | — | Not tested |
 | AX-CLD-008 | Cloud security posture baselines | CC6.6; CC7.1 | A.8.9; A.5.23 | — | — | — | — | — | — | — | Not tested |
 | AX-CLD-009 | Customer-managed secrets in BYOC | CC6.1 | A.5.17 | — | — | — | — | — | — | Art.30(2)(c) | Not tested |
+| AX-CLD-010 | EU data residency: Google Cloud europe-west1 (St. Ghislain, Belgium) | C1.1 | A.5.23; A.5.34 | — | Art.44-46; Art.28(3) | — | E011 | — | — | Art.30(2)(b) | Not tested |
+| AX-CLD-011 | EU Data Act cloud switching and exit | C1.2 | A.5.23; A.8.10 | — | Art.20; Art.28(3)(g) | — | — | — | — | Art.28(8); Art.30(3)(f) | Not tested |
 
 ### AX-CLD-001 — Provider-neutral core (trait abstraction)
 
@@ -2158,6 +2200,24 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Test procedure:** Verify control plane cannot read BYOC secrets.
 - **Test result:** Not tested
 - **Gaps:** Not implemented.
+
+### AX-CLD-010 — EU data residency: Google Cloud europe-west1 (St. Ghislain, Belgium)
+
+- **Requirement (paraphrased):** Wigmore-managed SaaS stores customer secrets, original records, facts/history and exact AI prompts/answers in europe-west1 (Belgium); AI text processed in the EU with providers/models that do not retain prompts by default. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Technical implementation (Axiom):** OpenTofu pins region=europe-west1 for Cloud SQL, Secret Manager, Cloud Run, GCS; Org Policy resource-location constraint (EU); model gateway routes only to EU endpoints of approved models; models with default prompt retention (per internal note, Claude Opus 5.6 on Google, up to 30 days) excluded for customer text.
+- **Evidence collection:** Org policy export; resource location inventory; gateway routing config.
+- **Test procedure:** List all resources/backups and check location == europe-west1 (or approved EU DR region); send test prompt and verify endpoint region.
+- **Test result:** Not tested
+- **Gaps:** Second backup region not chosen; model-provider retention claims in internal doc not independently verified.
+
+### AX-CLD-011 — EU Data Act cloud switching and exit
+
+- **Requirement (paraphrased):** As a provider of data processing services, contracts must allow switching/porting: notice period max 2 months; transitional period max 30 calendar days (up to 7 months if technically unfeasible, with notice within 14 working days); data retrieval period of at least 30 calendar days after the transitional period; full erasure afterwards; switching charges abolished from 2027-01-12 (reduced, cost-based charges only until then). Data Act applies since 2025-09-12 incl. existing contracts. Internal plan (cut tool access same day; data collectable >= 30 days; delete server, backups 30 days later; Google deletion up to ~180 days) must be aligned to this full sequence. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Technical implementation (Axiom):** Tenant export API (all exportable data + ontology + history, open formats); switching runbook; offboarding workflow that starts deletion only after the retrieval period ends; deletion certificate.
+- **Evidence collection:** Exit/switching drill evidence; contract clause checklist vs Data Act Art.25(2)(a)-(i).
+- **Test procedure:** Run exit drill: request -> export -> retrieval window -> erasure; verify timings and completeness.
+- **Test result:** Not tested
+- **Gaps:** Legal confirmation of Data Act applicability to Axiom (internal doc flags lawyer review). Internal '30 days then delete' covers only the retrieval period, not notice + transitional periods.
 
 ## DORA ICT third-party support for financial-entity customers
 
