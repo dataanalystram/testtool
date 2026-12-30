@@ -514,6 +514,7 @@ dependencies = [
 name = "axiom-audit"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "axiom-evidence",
  "axiom-tenancy",
  "axiom-testkit",

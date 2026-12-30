@@ -89,6 +89,36 @@ impl TenantContext {
     }
 }
 
+/// The authenticated principal attached to a tenant-bound transaction (`axiom.bind_principal`).
+/// `capabilities` are what the API's authorisation decision granted for this request (for
+/// example `policy.approve`); database functions trust them only because the token is signed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundPrincipal {
+    pub id: String,
+    pub kind: ActorType,
+    pub mfa: bool,
+    pub capabilities: Vec<String>,
+}
+
+impl BoundPrincipal {
+    pub fn new(id: impl Into<String>, kind: ActorType, mfa: bool) -> Self {
+        Self { id: id.into(), kind, mfa, capabilities: Vec::new() }
+    }
+    pub fn with_capability(mut self, cap: &str) -> Self {
+        self.capabilities.push(cap.to_string());
+        self
+    }
+    fn valid(&self) -> bool {
+        !self.id.is_empty()
+            && self.id.len() <= 256
+            && self
+                .capabilities
+                .iter()
+                .all(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b)))
+            && self.capabilities.join(",").len() <= 256
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum TenancyError {
     #[error("tenant binding rejected by the database")]
@@ -99,6 +129,8 @@ pub enum TenancyError {
     WeakKey,
     #[error("invalid binding scope value: {0}")]
     InvalidScope(String),
+    #[error("invalid principal for binding")]
+    InvalidPrincipal,
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 }
@@ -224,6 +256,24 @@ impl TenantBinder {
         format!("{}.{mac}", body.replace('|', "."))
     }
 
+    /// Principal token for `axiom.bind_principal` (format `p1`, see migration 000006).
+    pub fn mint_principal(&self, tenant: TenantId, xact: i64, p: &BoundPrincipal) -> Result<String, TenancyError> {
+        if !p.valid() {
+            return Err(TenancyError::InvalidPrincipal);
+        }
+        let exp = (SystemTime::now() + self.ttl).duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
+        let body = format!(
+            "p1|{xact}|{tenant}|{}|{}|{}|{}|{exp}|{}",
+            hex::encode(p.id.as_bytes()),
+            p.kind.as_str(),
+            if p.mfa { 1 } else { 0 },
+            p.capabilities.join(","),
+            self.key_id
+        );
+        let mac = self.sign(body.as_bytes());
+        Ok(format!("{}.{mac}", body.replace('|', ".")))
+    }
+
     fn sign(&self, msg: &[u8]) -> String {
         // HMAC accepts keys of any length; construction cannot fail.
         let mut m = <Hmac<Sha256> as Mac>::new_from_slice(&self.secret).unwrap_or_else(|_| unreachable!("HMAC accepts any key length"));
@@ -237,6 +287,7 @@ impl TenantBinder {
 pub struct TenantTx {
     tx: Transaction<'static, Postgres>,
     ctx: TenantContext,
+    xact: Option<i64>,
 }
 
 impl TenantTx {
@@ -251,7 +302,9 @@ impl TenantTx {
         let mut tx = pool.begin().await?;
         let xact: i64 = sqlx::query_scalar("SELECT pg_current_xact_id()::text::bigint").fetch_one(&mut *tx).await?;
         let token = make_token(xact);
-        Self::bind_in(tx, &token, ctx).await
+        let mut t = Self::bind_in(tx, &token, ctx).await?;
+        t.xact = Some(xact);
+        Ok(t)
     }
 
     /// Submit a fixed (pre-crafted) token in a fresh transaction (negative tests).
@@ -263,7 +316,7 @@ impl TenantTx {
     async fn bind_in(mut tx: Transaction<'static, Postgres>, token: &str, ctx: &TenantContext) -> Result<Self, TenancyError> {
         let bound: Result<Uuid, sqlx::Error> = sqlx::query_scalar("SELECT axiom.bind_tenant($1)").bind(token).fetch_one(&mut *tx).await;
         match bound {
-            Ok(t) if t == ctx.tenant_id.as_uuid() => Ok(Self { tx, ctx: ctx.clone() }),
+            Ok(t) if t == ctx.tenant_id.as_uuid() => Ok(Self { tx, ctx: ctx.clone(), xact: None }),
             Ok(_) => Err(TenancyError::TenantRejected),
             Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42501") => Err(TenancyError::TenantRejected),
             Err(e) => Err(e.into()),
@@ -272,6 +325,34 @@ impl TenantTx {
 
     pub fn context(&self) -> &TenantContext {
         &self.ctx
+    }
+
+    /// This transaction's id.
+    pub async fn xact(&mut self) -> Result<i64, TenancyError> {
+        if let Some(x) = self.xact {
+            return Ok(x);
+        }
+        let x: i64 = sqlx::query_scalar("SELECT pg_current_xact_id()::text::bigint").fetch_one(&mut *self.tx).await?;
+        self.xact = Some(x);
+        Ok(x)
+    }
+
+    /// Attach the authenticated principal to this transaction (once). The principal's id must
+    /// match the context's actor id, so audit actor and bound principal can never diverge.
+    pub async fn bind_principal(&mut self, binder: &TenantBinder, p: &BoundPrincipal) -> Result<(), TenancyError> {
+        if p.id != self.ctx.actor_id {
+            return Err(TenancyError::InvalidPrincipal);
+        }
+        let x = self.xact().await?;
+        let token = binder.mint_principal(self.ctx.tenant_id, x, p)?;
+        let r: Result<String, sqlx::Error> =
+            sqlx::query_scalar("SELECT axiom.bind_principal($1)").bind(&token).fetch_one(&mut *self.tx).await;
+        match r {
+            Ok(id) if id == p.id => Ok(()),
+            Ok(_) => Err(TenancyError::TenantRejected),
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42501") => Err(TenancyError::TenantRejected),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Executor for queries inside the tenant-bound transaction.
@@ -341,6 +422,14 @@ impl TenantDb {
     pub async fn begin(&self, ctx: &TenantContext) -> Result<TenantTx, TenancyError> {
         let (pool, binder) = self.route(ctx.tenant_id())?;
         TenantTx::begin(pool, binder, ctx).await
+    }
+
+    /// Begin a tenant-bound transaction and bind the authenticated principal to it.
+    pub async fn begin_as(&self, ctx: &TenantContext, principal: &BoundPrincipal) -> Result<TenantTx, TenancyError> {
+        let (pool, binder) = self.route(ctx.tenant_id())?;
+        let mut tx = TenantTx::begin(pool, binder, ctx).await?;
+        tx.bind_principal(binder, principal).await?;
+        Ok(tx)
     }
 }
 
