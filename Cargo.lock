@@ -751,6 +751,7 @@ version = "0.1.0"
 dependencies = [
  "axiom-authorization",
  "axiom-evidence",
+ "axiom-tenancy",
  "axiom-testkit",
  "chrono",
  "hex",

@@ -20,6 +20,7 @@ hex = { workspace = true }
 
 [dev-dependencies]
 axiom-testkit = { workspace = true }
+axiom-tenancy = { workspace = true }
 axiom-evidence = { workspace = true }
 tokio = { workspace = true }
 proptest = { workspace = true }
