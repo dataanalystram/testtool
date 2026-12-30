@@ -1,0 +1,52 @@
+# CODEOWNERS — one GitHub account exists (@dataanalystram), so every rule names it. The
+# workstream owner (agent handle) is recorded in the comment above each block; see
+# docs/integration/OWNERSHIP_MATRIX.md. Later rules take precedence.
+
+# Default: coordinator / Ram
+*                                   @dataanalystram
+
+# A Security — King (axiom-m01-core)
+/crates/tenancy/                    @dataanalystram
+/crates/identity/                   @dataanalystram
+/crates/authorization/              @dataanalystram
+/crates/audit/                      @dataanalystram
+/crates/config/                     @dataanalystram
+/crates/testkit/                    @dataanalystram
+/migrations/2026123*                @dataanalystram
+/deployment/keycloak/               @dataanalystram
+/security/                          @dataanalystram
+
+# INT Contracts + Integration (axiom-int)
+/crates/contracts/                  @dataanalystram
+/docs/integration/                  @dataanalystram
+/PROGRESS.md                        @dataanalystram
+/.github/CODEOWNERS                 @dataanalystram
+/.github/workflows/integration-guards.yml @dataanalystram
+
+# B Cloud/BYOC (axiom-ws-cloud)
+/crates/cloud/                      @dataanalystram
+/crates/cloud-local/                @dataanalystram
+/crates/cloud-aws/                  @dataanalystram
+/crates/cloud-gcp/                  @dataanalystram
+/crates/cloud-azure/                @dataanalystram
+/tests/cloud-e2e/                   @dataanalystram
+/infrastructure/                    @dataanalystram
+/.github/workflows/cloud-emulators.yml @dataanalystram
+
+# C Ontology M1 (axiom-ws-ontology)
+/crates/ontology/                   @dataanalystram
+/crates/ontology-store-pg/          @dataanalystram
+/docs/ontology/                     @dataanalystram
+/migrations/20270102*               @dataanalystram
+
+# D Connectors M2 (axiom-ws-connectors)
+/crates/connector-sdk/              @dataanalystram
+/crates/connectors-*/               @dataanalystram
+/connectors/                        @dataanalystram
+/fixtures/connectors/               @dataanalystram
+/migrations/20270103*               @dataanalystram
+
+# J Frontend (axiom-ws-frontend)
+/apps/web/                          @dataanalystram
+/packages/ui/                       @dataanalystram
+/.github/workflows/frontend.yml     @dataanalystram
