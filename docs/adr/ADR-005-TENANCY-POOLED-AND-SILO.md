@@ -1,4 +1,4 @@
-# ADR-005: Tenancy — pooled and silo modes behind one API, with a tamper-proof tenant binding
+# ADR-005: Tenancy — pooled and silo modes behind one API, with a tamper-resistant tenant binding
 
 - Status: Accepted — confirmed by owner 2026-12-30; binding protocol amended by ADR-007 (R1) 
 - Date: 2026-12-30
