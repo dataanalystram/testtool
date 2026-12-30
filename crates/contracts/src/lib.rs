@@ -34,7 +34,9 @@ pub mod workflow;
 pub use agents::{AgentTool, ToolCapability};
 pub use api::{ApiVersion, Page};
 pub use audit::{AuditDecision, AuditOutcome, AuditRecord};
-pub use authz::{AuthzAction, AuthzDecision, AuthzReason, AuthzRequest, Channel, Classification, Obligations, PermitBinding, ResourceRef, Verb};
+pub use authz::{
+    AuthzAction, AuthzDecision, AuthzReason, AuthzRequest, Channel, Classification, Obligations, PermitBinding, ResourceRef, Verb,
+};
 pub use cloud::CloudProviderKind;
 pub use connectors::ConnectorManifest;
 pub use error::{ErrorResponse, FieldError};

@@ -8,7 +8,9 @@ use serde_json::{Map, Value, json};
 use crate::agents::{AgentTool, ToolCapability};
 use crate::api::{ApiVersion, Page};
 use crate::audit::{AuditDecision, AuditOutcome, AuditRecord};
-use crate::authz::{AuthzAction, AuthzDecision, AuthzReason, AuthzRequest, Channel, Classification, Obligations, PermitBinding, ResourceRef, Verb};
+use crate::authz::{
+    AuthzAction, AuthzDecision, AuthzReason, AuthzRequest, Channel, Classification, Obligations, PermitBinding, ResourceRef, Verb,
+};
 use crate::cloud::CloudProviderKind;
 use crate::connectors::ConnectorManifest;
 use crate::error::{ErrorResponse, FieldError};

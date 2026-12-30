@@ -30,7 +30,12 @@ fn tenant() -> TenantId {
 }
 
 fn principal() -> Principal {
-    Principal { tenant_id: tenant(), id: PrincipalId::new("user-1"), kind: PrincipalKind::Agent, acting_for: Some(PrincipalId::new("human-1")) }
+    Principal {
+        tenant_id: tenant(),
+        id: PrincipalId::new("user-1"),
+        kind: PrincipalKind::Agent,
+        acting_for: Some(PrincipalId::new("human-1")),
+    }
 }
 
 fn decision() -> AuthzDecision {
@@ -111,7 +116,12 @@ fn ids_round_trip_and_are_plain_strings() {
 #[test]
 fn principal_kind_matches_authorization_subject_kind() {
     use axiom_authorization::SubjectKind;
-    for (k, s) in [(SubjectKind::Human, "human"), (SubjectKind::Service, "service"), (SubjectKind::Agent, "agent"), (SubjectKind::Workload, "workload")] {
+    for (k, s) in [
+        (SubjectKind::Human, "human"),
+        (SubjectKind::Service, "service"),
+        (SubjectKind::Agent, "agent"),
+        (SubjectKind::Workload, "workload"),
+    ] {
         assert_eq!(PrincipalKind::from(k).as_str(), s);
         assert_eq!(serde_json::to_value(k).expect("ser"), json!(s), "wire strings must agree");
     }
@@ -234,7 +244,12 @@ fn ontology_definitions_round_trip() {
     let func = FunctionContract {
         api_name: "renewal_risk".into(),
         version: "1.0.0".into(),
-        inputs: vec![ParameterDef { name: "customer".into(), data_type: DataType::EntityRef { object_type: "customer".into() }, required: true, description: None }],
+        inputs: vec![ParameterDef {
+            name: "customer".into(),
+            data_type: DataType::EntityRef { object_type: "customer".into() },
+            required: true,
+            description: None,
+        }],
         output: DataType::Decimal,
         side_effects: false,
         deterministic: true,
@@ -484,7 +499,8 @@ fn error_responses_follow_rfc_9457_and_do_not_leak_policy() {
     assert_eq!(v["status"], 404);
     assert!(v.get("detail").is_none());
     roundtrip(&e);
-    let parsed: ErrorResponse = serde_json::from_value(json!({"title": "Bad", "status": 400, "code": "validation_failed"})).expect("type defaults");
+    let parsed: ErrorResponse =
+        serde_json::from_value(json!({"title": "Bad", "status": 400, "code": "validation_failed"})).expect("type defaults");
     assert_eq!(parsed.problem_type, "about:blank");
 
     let forbidden = ErrorResponse::forbidden(&decision());
