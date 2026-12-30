@@ -131,6 +131,8 @@ pub enum TenancyError {
     InvalidScope(String),
     #[error("invalid principal for binding")]
     InvalidPrincipal,
+    #[error("principal binding rejected by the database: {0}")]
+    PrincipalRejected(String),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 }
@@ -349,8 +351,10 @@ impl TenantTx {
             sqlx::query_scalar("SELECT axiom.bind_principal($1)").bind(&token).fetch_one(&mut *self.tx).await;
         match r {
             Ok(id) if id == p.id => Ok(()),
-            Ok(_) => Err(TenancyError::TenantRejected),
-            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42501") => Err(TenancyError::TenantRejected),
+            Ok(_) => Err(TenancyError::PrincipalRejected("principal id mismatch".into())),
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42501") => {
+                Err(TenancyError::PrincipalRejected(e.message().to_string()))
+            }
             Err(e) => Err(e.into()),
         }
     }

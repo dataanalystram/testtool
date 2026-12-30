@@ -40,10 +40,10 @@ BEGIN
     IF p_token IS NULL OR length(p_token) > 1200 OR coalesce(array_length(v_parts, 1), 0) <> 10
        OR coalesce(v_parts[1], '') <> 'p1'
        OR coalesce(v_parts[2], '') !~ '^[0-9]{1,19}$'
-       OR coalesce(v_parts[4], '') !~ '^([0-9a-f]{2}){1,256}$'
+       OR coalesce(v_parts[4], '') !~ '^[0-9a-f]+$' OR length(v_parts[4]) % 2 <> 0 OR length(v_parts[4]) > 512
        OR coalesce(v_parts[5], '') !~ '^(human|service|agent|workload|system)$'
        OR coalesce(v_parts[6], '') !~ '^[01]$'
-       OR coalesce(v_parts[7], 'x!') !~ '^([0-9a-f]{2}){0,256}$'
+       OR coalesce(v_parts[7], 'x!') !~ '^[0-9a-f]*$' OR length(v_parts[7]) % 2 <> 0 OR length(v_parts[7]) > 512
        OR coalesce(v_parts[8], '') !~ '^[0-9]{1,12}$'
        OR coalesce(v_parts[9], '') !~ '^[A-Za-z0-9_-]{1,64}$'
        OR coalesce(v_parts[10], '') !~ '^[0-9a-f]{64}$' THEN
@@ -58,7 +58,7 @@ BEGIN
     EXCEPTION WHEN others THEN
         RAISE EXCEPTION 'principal binding rejected: malformed token' USING ERRCODE = '42501';
     END;
-    IF v_caps !~ '^[a-z0-9_,.-]{0,256}$' THEN
+    IF v_caps !~ '^[a-z0-9_,.-]*$' OR length(v_caps) > 256 THEN
         RAISE EXCEPTION 'principal binding rejected: malformed token' USING ERRCODE = '42501';
     END IF;
     IF v_exp <= clock_timestamp() OR v_exp > clock_timestamp() + interval '5 minutes' THEN

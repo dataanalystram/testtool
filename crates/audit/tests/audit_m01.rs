@@ -371,7 +371,7 @@ async fn policy_approvals_bound_to_principals() {
     let mut tx = db.tdb.begin_as(&ctx(t, "alice@customer"), &approver).await.unwrap();
     let again = tx.bind_principal(&db.binder, &approver).await;
     tx.rollback().await.unwrap();
-    if !matches!(again, Err(TenancyError::TenantRejected)) {
+    if !matches!(&again, Err(TenancyError::PrincipalRejected(m)) if m.contains("already bound")) {
         problems.push(format!("twice: {again:?}"));
     }
     // principal different from the authenticated context actor (refused before the database)

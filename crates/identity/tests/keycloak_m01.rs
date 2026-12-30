@@ -153,6 +153,8 @@ impl Kc {
             ("scope", "openid"),
         ];
         if let Some(o) = otp {
+            // Keycloak's direct-grant OTP authenticator reads "otp" (older releases: "totp").
+            p.push(("otp", o));
             p.push(("totp", o));
         }
         self.token(REALM, &p).await
@@ -465,10 +467,11 @@ async fn keycloak_identity_lifecycle() {
         && pb.as_ref().is_ok_and(|p| p.mfa && p.roles.contains("axiom-admin"));
     record(
         "KCM-003-mfa-totp-enforced",
-        "password-only and wrong-TOTP logins refused by Keycloak; password+TOTP accepted; token amr includes otp => principal.mfa=true",
+        "password-only and wrong-TOTP logins refused by Keycloak; password+TOTP accepted; amr claim contains the otp method so principal.mfa is true",
         ok,
         format!(
-            "setup copy={copy} refs={configured:?} bind={bind} amr_mapper={amr_mapper}; no_otp={no_otp} bad_otp={bad_otp} with_otp={with_otp} amr={amr} principal={pb:?}"
+            "setup copy={copy} refs={configured:?} bind={bind} amr_mapper={amr_mapper}; no_otp={no_otp} bad_otp={bad_otp} with_otp={with_otp} body={} amr={amr} principal={pb:?}",
+            tb.get("error_description").cloned().unwrap_or_default()
         ),
     );
 
