@@ -36,7 +36,8 @@ async fn every_tenant_table_is_protected() {
         .filter(|r| !(r.get::<bool, _>("rls") && r.get::<bool, _>("force") && r.get::<bool, _>("restrictive")))
         .map(|r| r.get::<String, _>("relname"))
         .collect();
-    let ok = unprotected.is_empty() && rows.len() == 18;
+    // Lower bound: M0 had 18 tables, M0.1 adds deployment_identity; later milestones add more.
+    let ok = unprotected.is_empty() && rows.len() >= 19;
     Evidence::new(SUITE, "SC-001-rls-force-restrictive-everywhere")
         .controls(CONTROLS)
         .expected("all axiom tables: RLS enabled, FORCE, restrictive policy")
