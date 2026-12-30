@@ -1,4 +1,4 @@
-# Wigmore Axiom (internal name: Mother)
+
 
 [![ci-stage-a](https://github.com/dataanalystram/testtool/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dataanalystram/testtool/actions/workflows/ci.yml)
 [![ci-stage-b-emulators](https://github.com/dataanalystram/testtool/actions/workflows/cloud-emulators.yml/badge.svg?branch=main)](https://github.com/dataanalystram/testtool/actions/workflows/cloud-emulators.yml)
