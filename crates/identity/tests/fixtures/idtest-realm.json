@@ -1,0 +1,344 @@
+{
+  "realm": "axiom-idtest",
+  "enabled": true,
+  "displayName": "Axiom identity test realm (CI ONLY, synthetic users)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 30,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": false,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA256",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyCodeReusable": true,
+  "defaultSignatureAlgorithm": "RS256",
+  "roles": {
+    "realm": [
+      {
+        "name": "axiom-analyst"
+      },
+      {
+        "name": "axiom-admin"
+      },
+      {
+        "name": "axiom-service"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "tenant-alpha",
+      "attributes": {
+        "axiom_tenant": [
+          "0193f5a0-0000-7000-8000-0000000a11a0"
+        ]
+      }
+    },
+    {
+      "name": "tenant-beta",
+      "attributes": {
+        "axiom_tenant": [
+          "0193f5a0-0000-7000-8000-0000000be7a0"
+        ]
+      }
+    },
+    {
+      "name": "tenant-customer",
+      "attributes": {
+        "axiom_tenant": [
+          "0193f5a0-0000-7000-8000-0000000c0570"
+        ]
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "axiom-api",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "axiom-test-harness",
+      "name": "Test harness (direct grant, CI ONLY)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "axiom-harness-local-only",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "audience-axiom-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "axiom-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "tenant-from-group-attribute",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "axiom_tenant",
+            "claim.name": "axiom_tenant",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "multivalued": "false",
+            "aggregate.attrs": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "axiom-test-web",
+      "name": "Test web (public, PKCE, CI ONLY)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:9999/callback"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:9999"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "audience-axiom-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "axiom-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "tenant-from-group-attribute",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "axiom_tenant",
+            "claim.name": "axiom_tenant",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "multivalued": "false",
+            "aggregate.attrs": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "axiom-test-svc",
+      "name": "Test service account (CI ONLY)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "axiom-svc-local-only",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "audience-axiom-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "axiom-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "tenant-hardcoded",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "axiom_tenant",
+            "claim.value": "0193f5a0-0000-7000-8000-0000000a11a0",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@axiom.test",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Alice-local-only-pass-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@axiom.test",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Bob-local-only-pass-1",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "ci-totp",
+          "secretData": "{\"value\": \"axiomcitotpsecret0123456789abcdef\"}",
+          "credentialData": "{\"subType\": \"totp\", \"digits\": 6, \"counter\": 0, \"period\": 30, \"algorithm\": \"HmacSHA256\"}"
+        }
+      ]
+    },
+    {
+      "username": "erin",
+      "enabled": true,
+      "email": "erin@axiom.test",
+      "emailVerified": true,
+      "firstName": "Erin",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Erin-local-only-pass-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "dave",
+      "enabled": true,
+      "email": "dave@axiom.test",
+      "emailVerified": true,
+      "firstName": "Dave",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Dave-local-only-pass-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "service-account-axiom-test-svc",
+      "enabled": true,
+      "serviceAccountClientId": "axiom-test-svc",
+      "realmRoles": [
+        "axiom-service"
+      ]
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "customer-idp",
+      "displayName": "Synthetic customer IdP (CI ONLY)",
+      "providerId": "oidc",
+      "enabled": true,
+      "trustEmail": true,
+      "storeToken": false,
+      "linkOnly": false,
+      "firstBrokerLoginFlowAlias": "first broker login",
+      "config": {
+        "issuer": "http://127.0.0.1:8080/realms/customer-idp-test",
+        "authorizationUrl": "http://127.0.0.1:8080/realms/customer-idp-test/protocol/openid-connect/auth",
+        "tokenUrl": "http://127.0.0.1:8080/realms/customer-idp-test/protocol/openid-connect/token",
+        "jwksUrl": "http://127.0.0.1:8080/realms/customer-idp-test/protocol/openid-connect/certs",
+        "useJwksUrl": "true",
+        "validateSignature": "true",
+        "pkceEnabled": "true",
+        "pkceMethod": "S256",
+        "clientId": "axiom-broker",
+        "clientSecret": "customer-broker-local-only",
+        "clientAuthMethod": "client_secret_post",
+        "defaultScope": "openid profile email",
+        "syncMode": "FORCE"
+      }
+    }
+  ],
+  "identityProviderMappers": [
+    {
+      "name": "customer-tenant-group",
+      "identityProviderAlias": "customer-idp",
+      "identityProviderMapper": "oidc-hardcoded-group-idp-mapper",
+      "config": {
+        "group": "/tenant-customer",
+        "syncMode": "FORCE"
+      }
+    }
+  ]
+}
