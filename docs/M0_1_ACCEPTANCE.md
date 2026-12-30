@@ -3,14 +3,14 @@
 Branch `hardening/m0.1` (draft PR #3), rebased on `main` 806e8c5. Evidence below is from real
 GitHub Actions runs; Floci/emulator results are functional evidence only.
 
-## CI evidence (commit 9f45beb, rebased on 806e8c5)
+## CI evidence (commit e0ab4b1, rebased on 806e8c5; docs-only commits after it)
 | Workflow / job | Result | Counts |
 |---|---|---|
-| ci-stage-a (push) [run 52848993542](https://github.com/dataanalystram/testtool/actions/runs/52848993542) — `test` (real PostgreSQL 18.x pgvector image, real Keycloak 26.8.4, PgBouncer 1.26.2 transaction mode, `AXIOM_REQUIRE_INTEGRATION=1`) | success | nextest 103 run / 103 passed / 0 failed / 0 skipped; evidence checks 164 pass / 0 fail / 0 local skips; 4 emulator checks skipped (Stage A has no emulator, reported separately) |
+| ci-stage-a (push) [run 52850898448](https://github.com/dataanalystram/testtool/actions/runs/52850898448) (PR run [52850904124](https://github.com/dataanalystram/testtool/actions/runs/52850904124)) — `test` (real PostgreSQL 18.x pgvector image, real Keycloak 26.8.4, PgBouncer 1.26.2 transaction mode, `AXIOM_REQUIRE_INTEGRATION=1`) | success | nextest 103 run / 103 passed / 0 failed / 0 skipped; evidence checks 165 pass / 0 fail / 0 local skips; 4 emulator checks skipped (Stage A has no emulator, reported separately) |
 | ci-stage-a — `lint` (rustfmt, clippy `-D warnings`) | success | |
 | ci-stage-a — `supply-chain` (exception expiry check, realm policy check, cargo audit, cargo deny, gitleaks, trivy fs+config, checkov, tofu fmt/validate, SBOM) | success | |
 | ci-stage-a — `web` (npm ci, tsc, eslint, vite build, npm audit high) | success | 0 vulnerabilities |
-| ci-stage-b-emulators (PR) [run 52848997763](https://github.com/dataanalystram/testtool/actions/runs/52848997763) | success | Floci AWS contract 6/6; GCP/Azure emulator smoke; compose + make smoke |
+| ci-stage-b-emulators (PR) [run 52850904265](https://github.com/dataanalystram/testtool/actions/runs/52850904265) | success | Floci AWS contract 6/6; GCP/Azure emulator smoke; compose + make smoke |
 
 ## Acceptance criteria
 | §9 criterion | Status | Evidence |
