@@ -34,7 +34,10 @@ async fn valid_token_yields_principal_with_tenant_from_claim() {
     let (iss, v, _) = setup();
     let p = v.validate(&iss.token("user-1", TENANT, &["analyst"])).await.unwrap();
     let ok = p.tenant_id.to_string() == TENANT && p.kind == PrincipalKind::Human && p.roles.contains("analyst") && p.mfa;
-    Evidence::new(SUITE, "ID-001-valid-token").controls(CONTROLS).expected("principal with tenant from claim, MFA detected").outcome(ok, format!("{p:?}"));
+    Evidence::new(SUITE, "ID-001-valid-token")
+        .controls(CONTROLS)
+        .expected("principal with tenant from claim, MFA detected")
+        .outcome(ok, format!("{p:?}"));
     assert!(ok);
 }
 
@@ -139,7 +142,10 @@ async fn service_agent_and_workload_principals_are_classified() {
         && a.agent_id.as_deref() == Some("agent.revenue-analyst.v1")
         && a.delegated_by.as_deref() == Some("user-1")
         && w.kind == PrincipalKind::Workload;
-    Evidence::new(SUITE, "ID-016-principal-kinds").controls(CONTROLS).expected("service, agent (with delegation) and workload classified").outcome(ok, format!("{:?} {:?} {:?}", s.kind, a.kind, w.kind));
+    Evidence::new(SUITE, "ID-016-principal-kinds")
+        .controls(CONTROLS)
+        .expected("service, agent (with delegation) and workload classified")
+        .outcome(ok, format!("{:?} {:?} {:?}", s.kind, a.kind, w.kind));
     assert!(ok);
 }
 

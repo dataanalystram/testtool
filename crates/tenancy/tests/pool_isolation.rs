@@ -22,7 +22,11 @@ async fn seed(db: &TestDb, t: Uuid) {
         .fetch_one(tx.conn())
         .await
         .unwrap();
-    sqlx::query("INSERT INTO axiom.entities (object_type_id) SELECT $1 FROM generate_series(1, 3)").bind(ty).execute(tx.conn()).await.unwrap();
+    sqlx::query("INSERT INTO axiom.entities (object_type_id) SELECT $1 FROM generate_series(1, 3)")
+        .bind(ty)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -93,7 +97,10 @@ async fn no_context_leak_across_pooled_connections() {
     let _ = sqlx::query("SELECT 1/0").execute(tx.conn()).await; // aborts the transaction
     tx.rollback().await.unwrap();
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(&single).await.unwrap();
-    Evidence::new(SUITE, "PI-002-context-cleared-after-rollback").controls(CONTROLS).expected("0 rows").outcome(rows == 0, format!("rows={rows}"));
+    Evidence::new(SUITE, "PI-002-context-cleared-after-rollback")
+        .controls(CONTROLS)
+        .expected("0 rows")
+        .outcome(rows == 0, format!("rows={rows}"));
     assert_eq!(rows, 0);
 
     // PI-003 the old hazard (a SESSION-level set_config leaking to the next borrower) is gone:

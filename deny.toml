@@ -5,7 +5,11 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # chrono declared unmaintained (no known vulnerability). Used by 7 crates + sqlx's chrono
+    # feature. Time-boxed: migrate to jiff/time in M1 (docs/BUILD_ROADMAP.md, open issue OI-3).
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, not vulnerable; migration tracked as OI-3, review by 2027-02-28" },
+]
 
 [licenses]
 version = 2
@@ -20,10 +24,7 @@ allow = [
     "ISC",
     "Zlib",
     "Unicode-3.0",
-    "Unicode-DFS-2016",
     "CDLA-Permissive-2.0",
-    "OpenSSL",
-    "MPL-2.0",
     "BSL-1.0",
 ]
 private = { ignore = true }

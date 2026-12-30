@@ -30,10 +30,11 @@ async fn fixture() -> Fixture {
     let mut ids = Vec::new();
     for t in [a, b] {
         let mut tx = db.begin(&ctx(t)).await.unwrap();
-        let ty: Uuid = sqlx::query_scalar("INSERT INTO axiom.object_types (api_name, display_name) VALUES ('customer', 'Customer') RETURNING id")
-            .fetch_one(tx.conn())
-            .await
-            .unwrap();
+        let ty: Uuid =
+            sqlx::query_scalar("INSERT INTO axiom.object_types (api_name, display_name) VALUES ('customer', 'Customer') RETURNING id")
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
         let e: Uuid = sqlx::query_scalar(
             "INSERT INTO axiom.entities (object_type_id, classification, properties) VALUES ($1, 'confidential', '{\"name\":\"Synthetic Co\"}') RETURNING id",
         )
@@ -59,8 +60,20 @@ async fn attack_suite() {
 
     // TI-001 missing context => zero rows on every tenant table.
     let tables = [
-        "tenants", "object_types", "relationship_types", "entities", "relationships", "documents", "embeddings", "jobs",
-        "agent_memory", "outbox_events", "idempotency_keys", "processed_events", "audit_events", "policy_documents",
+        "tenants",
+        "object_types",
+        "relationship_types",
+        "entities",
+        "relationships",
+        "documents",
+        "embeddings",
+        "jobs",
+        "agent_memory",
+        "outbox_events",
+        "idempotency_keys",
+        "processed_events",
+        "audit_events",
+        "policy_documents",
         "policy_acknowledgements",
     ];
     let mut seen = Vec::new();
@@ -70,20 +83,39 @@ async fn attack_suite() {
             seen.push(format!("{t}={n}"));
         }
     }
-    record("TI-001-missing-context-zero-rows", "0 rows from every tenant table without context", seen.is_empty(), format!("non-zero: {seen:?}"));
+    record(
+        "TI-001-missing-context-zero-rows",
+        "0 rows from every tenant table without context",
+        seen.is_empty(),
+        format!("non-zero: {seen:?}"),
+    );
 
     // TI-002 cross-tenant SELECT by primary key.
     let mut tx = db.begin(&ctx(f.a)).await.unwrap();
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities WHERE id = $1").bind(f.b_entity).fetch_one(tx.conn()).await.unwrap();
+    let n: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.entities WHERE id = $1").bind(f.b_entity).fetch_one(tx.conn()).await.unwrap();
     let own: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(tx.conn()).await.unwrap();
-    record("TI-002-cross-tenant-select", "tenant A sees 0 of B's rows and only its own 1 row", n == 0 && own == 1, format!("B rows visible={n}, own={own}"));
+    record(
+        "TI-002-cross-tenant-select",
+        "tenant A sees 0 of B's rows and only its own 1 row",
+        n == 0 && own == 1,
+        format!("B rows visible={n}, own={own}"),
+    );
 
     // TI-003 explicit tenant_id predicate cannot widen visibility.
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities WHERE tenant_id = $1 OR true").bind(f.b).fetch_one(tx.conn()).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities WHERE tenant_id = $1 OR true")
+        .bind(f.b)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
     record("TI-003-predicate-cannot-widen", "OR true still returns only own rows", n == 1, format!("rows={n}"));
 
     // TI-004 cross-tenant UPDATE and DELETE affect 0 rows.
-    let upd = sqlx::query("UPDATE axiom.entities SET properties = '{\"pwned\":true}' WHERE id = $1").bind(f.b_entity).execute(tx.conn()).await.unwrap();
+    let upd = sqlx::query("UPDATE axiom.entities SET properties = '{\"pwned\":true}' WHERE id = $1")
+        .bind(f.b_entity)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     let del = sqlx::query("DELETE FROM axiom.entities WHERE id = $1").bind(f.b_entity).execute(tx.conn()).await.unwrap();
     record(
         "TI-004-cross-tenant-update-delete",
@@ -163,31 +195,48 @@ async fn attack_suite() {
 
     // TI-008 role attributes: platform roles are neither superuser nor BYPASSRLS, and the runtime
     // group cannot log in.
-    let rows = sqlx::query(
-        "SELECT rolname, rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname LIKE 'axiom\\_%' ORDER BY 1",
-    )
-    .fetch_all(&db.app)
-    .await
-    .unwrap();
+    let rows = sqlx::query("SELECT rolname, rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname LIKE 'axiom\\_%' ORDER BY 1")
+        .fetch_all(&db.app)
+        .await
+        .unwrap();
     let bad: Vec<String> = rows
         .iter()
-        .filter(|r| r.get::<bool, _>("rolsuper") || r.get::<bool, _>("rolbypassrls") || (r.get::<String, _>("rolname") == "axiom_runtime" && r.get::<bool, _>("rolcanlogin")))
+        .filter(|r| {
+            r.get::<bool, _>("rolsuper")
+                || r.get::<bool, _>("rolbypassrls")
+                || (r.get::<String, _>("rolname") == "axiom_runtime" && r.get::<bool, _>("rolcanlogin"))
+        })
         .map(|r| r.get::<String, _>("rolname"))
         .collect();
     let core = ["axiom_app", "axiom_migrator", "axiom_provisioner", "axiom_relay", "axiom_runtime"];
     let present = core.iter().filter(|c| rows.iter().any(|r| r.get::<String, _>("rolname") == **c)).count();
-    record("TI-008-role-attributes", "no axiom_* role has SUPERUSER or BYPASSRLS; axiom_runtime is NOLOGIN", bad.is_empty() && present == core.len(), format!("roles={} core_present={present} privileged={bad:?}", rows.len()));
+    record(
+        "TI-008-role-attributes",
+        "no axiom_* role has SUPERUSER or BYPASSRLS; axiom_runtime is NOLOGIN",
+        bad.is_empty() && present == core.len(),
+        format!("roles={} core_present={present} privileged={bad:?}", rows.len()),
+    );
 
     // TI-009 unknown or suspended tenant cannot open a context (fail closed).
     let unknown = db.begin(&ctx(Uuid::now_v7())).await;
-    record("TI-009-unknown-tenant-context", "TenantRejected", matches!(unknown, Err(TenancyError::TenantRejected)), format!("{:?}", unknown.err()));
+    record(
+        "TI-009-unknown-tenant-context",
+        "TenantRejected",
+        matches!(unknown, Err(TenancyError::TenantRejected)),
+        format!("{:?}", unknown.err()),
+    );
 
     // TI-010 injection-shaped values in the old tenant variable are inert: policies never read it.
     let mut conn = db.app.acquire().await.unwrap();
     let r = sqlx::query("SELECT set_config('axiom.tenant_id', 'x'' OR ''1''=''1', false)").execute(&mut *conn).await;
     let q: Result<i64, _> = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(&mut *conn).await;
     let ok = r.is_ok() && matches!(q, Ok(0));
-    record("TI-010-tenant-variable-is-inert", "set_config accepted but 0 rows visible (variable never consulted)", ok, format!("query={q:?}"));
+    record(
+        "TI-010-tenant-variable-is-inert",
+        "set_config accepted but 0 rows visible (variable never consulted)",
+        ok,
+        format!("query={q:?}"),
+    );
     conn.detach();
 
     // TI-011 cross-tenant vector search: nearest neighbours only from own tenant.
@@ -200,12 +249,14 @@ async fn attack_suite() {
         .fetch_one(tx.conn())
         .await
         .unwrap();
-        sqlx::query("INSERT INTO axiom.embeddings (document_id, model, dims, embedding) VALUES ($1, 'synthetic-3d', 3, $2::extensions.vector)")
-            .bind(doc)
-            .bind(v)
-            .execute(tx.conn())
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO axiom.embeddings (document_id, model, dims, embedding) VALUES ($1, 'synthetic-3d', 3, $2::extensions.vector)",
+        )
+        .bind(doc)
+        .bind(v)
+        .execute(tx.conn())
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
     }
     let mut tx = db.begin(&ctx(f.a)).await.unwrap();
@@ -225,13 +276,16 @@ async fn attack_suite() {
 
     // TI-012 agent memory isolation.
     let mut tx = db.begin(&ctx(f.b)).await.unwrap();
-    sqlx::query("INSERT INTO axiom.agent_memory (agent_id, scope, content, trust) VALUES ('agent-1', 'agent', 'B secret context', 'verified')")
-        .execute(tx.conn())
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO axiom.agent_memory (agent_id, scope, content, trust) VALUES ('agent-1', 'agent', 'B secret context', 'verified')",
+    )
+    .execute(tx.conn())
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let mut tx = db.begin(&ctx(f.a)).await.unwrap();
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.agent_memory WHERE agent_id = 'agent-1'").fetch_one(tx.conn()).await.unwrap();
+    let n: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.agent_memory WHERE agent_id = 'agent-1'").fetch_one(tx.conn()).await.unwrap();
     tx.rollback().await.unwrap();
     record("TI-012-agent-memory-isolation", "tenant A sees none of B's agent memory for the same agent id", n == 0, format!("rows={n}"));
 

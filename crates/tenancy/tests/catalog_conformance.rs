@@ -71,8 +71,11 @@ async fn every_tenant_table_is_protected() {
     .fetch_all(&db.admin)
     .await
     .unwrap();
-    let bad: Vec<String> =
-        defs.iter().filter(|r| !r.get::<String, _>("cfg").contains("search_path=pg_catalog, pg_temp")).map(|r| r.get::<String, _>("proname")).collect();
+    let bad: Vec<String> = defs
+        .iter()
+        .filter(|r| !r.get::<String, _>("cfg").contains("search_path=pg_catalog, pg_temp"))
+        .map(|r| r.get::<String, _>("proname"))
+        .collect();
     let ok = bad.is_empty() && defs.len() >= 2;
     Evidence::new(SUITE, "SC-003-security-definer-search-path")
         .controls(CONTROLS)

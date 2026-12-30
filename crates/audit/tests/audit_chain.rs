@@ -68,7 +68,12 @@ async fn audit_chain_integrity() {
     let r1 = sqlx::query("UPDATE axiom.audit_events SET action = 'x' WHERE seq = 3").execute(&db.admin).await;
     let r2 = sqlx::query("DELETE FROM axiom.audit_events WHERE seq = 3").execute(&db.admin).await;
     let r3 = sqlx::query("TRUNCATE axiom.audit_events").execute(&db.admin).await;
-    record("AU-003-trigger-blocks-owner-and-superuser", "update/delete/truncate rejected by trigger", r1.is_err() && r2.is_err() && r3.is_err(), format!("{} {} {}", r1.is_err(), r2.is_err(), r3.is_err()));
+    record(
+        "AU-003-trigger-blocks-owner-and-superuser",
+        "update/delete/truncate rejected by trigger",
+        r1.is_err() && r2.is_err() && r3.is_err(),
+        format!("{} {} {}", r1.is_err(), r2.is_err(), r3.is_err()),
+    );
 
     // AU-004 tampering that bypasses the trigger is detected by both verifiers.
     sqlx::raw_sql(
@@ -116,7 +121,8 @@ async fn audit_chain_integrity() {
     let mut tx = db.begin(&ctx(b, "user-b")).await.unwrap();
     let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events").fetch_one(tx.conn()).await.unwrap();
     let seq = append(&mut tx, &ev(999)).await.unwrap();
-    let tenant_of_new: Uuid = sqlx::query_scalar("SELECT tenant_id FROM axiom.audit_events WHERE seq = $1").bind(seq).fetch_one(tx.conn()).await.unwrap();
+    let tenant_of_new: Uuid =
+        sqlx::query_scalar("SELECT tenant_id FROM axiom.audit_events WHERE seq = $1").bind(seq).fetch_one(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
     record(
         "AU-006-audit-tenant-isolation",
@@ -126,9 +132,10 @@ async fn audit_chain_integrity() {
     );
 
     // AU-007 no context => append refused.
-    let r = sqlx::query("SELECT axiom.append_audit(gen_random_uuid(),'x','human','r',null,'a','allow',null,'c',null,null,null,'success',null)")
-        .execute(&db.app)
-        .await;
+    let r =
+        sqlx::query("SELECT axiom.append_audit(gen_random_uuid(),'x','human','r',null,'a','allow',null,'c',null,null,null,'success',null)")
+            .execute(&db.app)
+            .await;
     record("AU-007-append-requires-context", "append without tenant context raises", r.is_err(), format!("err={}", r.is_err()));
 
     // AU-008 records contain no payload columns: only hashes/refs (schema check).

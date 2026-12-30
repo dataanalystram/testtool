@@ -8,7 +8,9 @@ use async_trait::async_trait;
 use axiom_cloud::MessageQueueProvider;
 use axiom_cloud_local::MemoryQueue;
 use axiom_events::idempotency::{self, Begin};
-use axiom_events::{EventEnvelope, EventPublisher, NewEvent, OutboxRelay, PublishError, QueuePublisher, RelayConfig, enqueue, mark_processed};
+use axiom_events::{
+    EventEnvelope, EventPublisher, NewEvent, OutboxRelay, PublishError, QueuePublisher, RelayConfig, enqueue, mark_processed,
+};
 use axiom_evidence::Evidence;
 use axiom_tenancy::{ActorType, TenantContext, TenantId, TenantTx};
 use axiom_testkit::TestDb;
@@ -36,7 +38,13 @@ async fn business_write(db: &TestDb, t: Uuid, key: &str) -> TenantTx {
         .unwrap();
     enqueue(
         &mut tx,
-        &NewEvent { aggregate_type: "object_type".into(), aggregate_id: ty, event_type: "object_type.created".into(), payload: serde_json::json!({"id": ty}), idempotency_key: key.into() },
+        &NewEvent {
+            aggregate_type: "object_type".into(),
+            aggregate_id: ty,
+            event_type: "object_type.created".into(),
+            payload: serde_json::json!({"id": ty}),
+            idempotency_key: key.into(),
+        },
     )
     .await
     .unwrap();
@@ -73,7 +81,13 @@ async fn outbox_count(db: &TestDb, t: Uuid) -> i64 {
 async fn outbox_recovery_suite() {
     let db = TestDb::create().await;
     let t = db.provision_tenant("rec").await;
-    let fast = RelayConfig { lease: Duration::from_millis(300), base_backoff: Duration::from_millis(50), max_backoff: Duration::from_millis(200), max_attempts: 3, batch_size: 50 };
+    let fast = RelayConfig {
+        lease: Duration::from_millis(300),
+        base_backoff: Duration::from_millis(50),
+        max_backoff: Duration::from_millis(200),
+        max_attempts: 3,
+        batch_size: 50,
+    };
 
     // RC-001 crash BEFORE commit: business row and event vanish together (atomicity).
     let tx = business_write(&db, t, "k-crash-before-commit").await;
@@ -107,7 +121,13 @@ async fn outbox_recovery_suite() {
         "RC-002-crash-after-publish-before-ack",
         "lease hides event while in flight; redelivered once after expiry; consumer applies effect exactly once",
         ok,
-        format!("claimed={} reclaimed_during_lease={} redelivered={} deliveries={} effects={effects}", claimed.len(), immediately.len(), stats.published, delivered.len()),
+        format!(
+            "claimed={} reclaimed_during_lease={} redelivered={} deliveries={} effects={effects}",
+            claimed.len(),
+            immediately.len(),
+            stats.published,
+            delivered.len()
+        ),
     );
 
     // RC-003 transient broker outage: retried with backoff, then published.
@@ -134,11 +154,12 @@ async fn outbox_recovery_suite() {
         tokio::time::sleep(Duration::from_millis(350)).await;
     }
     let mut tx = db.begin(&ctx(t)).await.unwrap();
-    let (attempts, err): (i32, Option<String>) =
-        sqlx::query_as("SELECT attempts, last_error FROM axiom.outbox_events WHERE idempotency_key = 'k-poison' AND dead_lettered_at IS NOT NULL")
-            .fetch_one(tx.conn())
-            .await
-            .unwrap();
+    let (attempts, err): (i32, Option<String>) = sqlx::query_as(
+        "SELECT attempts, last_error FROM axiom.outbox_events WHERE idempotency_key = 'k-poison' AND dead_lettered_at IS NOT NULL",
+    )
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
     tx.rollback().await.unwrap();
     record(
         "RC-004-dead-letter",
@@ -149,11 +170,29 @@ async fn outbox_recovery_suite() {
 
     // RC-005 producer-side dedup: enqueueing the same idempotency key twice keeps one event.
     let mut tx = business_write(&db, t, "k-dup").await;
-    let again = enqueue(&mut tx, &NewEvent { aggregate_type: "x".into(), aggregate_id: Uuid::now_v7(), event_type: "x.created".into(), payload: serde_json::json!({}), idempotency_key: "k-dup".into() }).await.unwrap();
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.outbox_events WHERE idempotency_key = 'k-dup'").fetch_one(tx.conn()).await.unwrap();
-    let original: Uuid = sqlx::query_scalar("SELECT id FROM axiom.outbox_events WHERE idempotency_key = 'k-dup'").fetch_one(tx.conn()).await.unwrap();
+    let again = enqueue(
+        &mut tx,
+        &NewEvent {
+            aggregate_type: "x".into(),
+            aggregate_id: Uuid::now_v7(),
+            event_type: "x.created".into(),
+            payload: serde_json::json!({}),
+            idempotency_key: "k-dup".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let n: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.outbox_events WHERE idempotency_key = 'k-dup'").fetch_one(tx.conn()).await.unwrap();
+    let original: Uuid =
+        sqlx::query_scalar("SELECT id FROM axiom.outbox_events WHERE idempotency_key = 'k-dup'").fetch_one(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
-    record("RC-005-producer-dedup", "one outbox row; second enqueue returns the original id", n == 1 && again == original, format!("rows={n}"));
+    record(
+        "RC-005-producer-dedup",
+        "one outbox row; second enqueue returns the original id",
+        n == 1 && again == original,
+        format!("rows={n}"),
+    );
 
     // RC-006 two concurrent relays never double-publish within a lease.
     for i in 0..20 {
@@ -180,7 +219,12 @@ async fn outbox_recovery_suite() {
     let total = keys.len();
     keys.sort_unstable();
     keys.dedup();
-    record("RC-006-concurrent-relays", "20 events published exactly once each by two relays", total == 20 && keys.len() == 20, format!("deliveries={total} unique={}", keys.len()));
+    record(
+        "RC-006-concurrent-relays",
+        "20 events published exactly once each by two relays",
+        total == 20 && keys.len() == 20,
+        format!("deliveries={total} unique={}", keys.len()),
+    );
     drop(delivered);
 
     // RC-007 end-to-end through the queue adapter (local queue implementing the cloud trait).
@@ -235,5 +279,10 @@ async fn idempotency_keys() {
         && mismatch == Begin::Mismatch
         && other_tenant == Begin::Started
         && retry == Begin::Started;
-    record("RC-008-idempotency-keys", "started, replay, mismatch, tenant-scoped, crash-safe", ok, format!("{first:?} {replay:?} {mismatch:?} {other_tenant:?} {retry:?}"));
+    record(
+        "RC-008-idempotency-keys",
+        "started, replay, mismatch, tenant-scoped, crash-safe",
+        ok,
+        format!("{first:?} {replay:?} {mismatch:?} {other_tenant:?} {retry:?}"),
+    );
 }

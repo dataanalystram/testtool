@@ -41,7 +41,14 @@ fn unknown_profile_is_refused() {
 
 #[test]
 fn production_refuses_emulator_cloud_endpoint() {
-    for host in ["http://localhost:4588", "https://floci-gcp:4588", "https://127.0.0.1:4566", "https://azurite:10000", "https://host.docker.internal:4566", "https://[::1]:4577"] {
+    for host in [
+        "http://localhost:4588",
+        "https://floci-gcp:4588",
+        "https://127.0.0.1:4566",
+        "https://azurite:10000",
+        "https://host.docker.internal:4566",
+        "https://[::1]:4577",
+    ] {
         let err = load(with(base("production-gcp"), "AXIOM_CLOUD_ENDPOINT", host)).unwrap_err();
         assert!(err.has("emulator_endpoint"), "{host} must be refused: {err}");
     }
@@ -82,31 +89,52 @@ fn documented_example_key_is_detected_by_fingerprint() {
 
 #[test]
 fn production_refuses_dummy_database_password() {
-    let err = load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:postgres@db.example.net/axiom?sslmode=require")).unwrap_err();
+    let err =
+        load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:postgres@db.example.net/axiom?sslmode=require"))
+            .unwrap_err();
     assert!(err.has("dummy_credential"));
 }
 
 #[test]
 fn production_refuses_superuser_database_role() {
-    let err = load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://postgres:synthetic-pw-0002@db.example.net/axiom?sslmode=require")).unwrap_err();
+    let err = load(with(
+        base("production-gcp"),
+        "AXIOM_DATABASE_URL",
+        "postgres://postgres:synthetic-pw-0002@db.example.net/axiom?sslmode=require",
+    ))
+    .unwrap_err();
     assert!(err.has("privileged_role"));
 }
 
 #[test]
 fn production_requires_database_tls_except_loopback_proxy() {
-    let err = load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:synthetic-pw-0002@db.example.net/axiom?sslmode=disable")).unwrap_err();
+    let err = load(with(
+        base("production-gcp"),
+        "AXIOM_DATABASE_URL",
+        "postgres://axiom_app:synthetic-pw-0002@db.example.net/axiom?sslmode=disable",
+    ))
+    .unwrap_err();
     assert!(err.has("insecure_transport"));
-    load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:synthetic-pw-0002@127.0.0.1:5432/axiom")).expect("loopback auth-proxy hop allowed");
+    load(with(base("production-gcp"), "AXIOM_DATABASE_URL", "postgres://axiom_app:synthetic-pw-0002@127.0.0.1:5432/axiom"))
+        .expect("loopback auth-proxy hop allowed");
 }
 
 #[test]
 fn production_refuses_http_issuer() {
-    assert!(load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "http://id.wigmore.example/realms/axiom")).unwrap_err().has("insecure_transport"));
+    assert!(
+        load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "http://id.wigmore.example/realms/axiom"))
+            .unwrap_err()
+            .has("insecure_transport")
+    );
 }
 
 #[test]
 fn production_refuses_localhost_issuer() {
-    assert!(load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "https://localhost:8443/realms/axiom")).unwrap_err().has("emulator_endpoint"));
+    assert!(
+        load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "https://localhost:8443/realms/axiom"))
+            .unwrap_err()
+            .has("emulator_endpoint")
+    );
 }
 
 #[test]
@@ -163,7 +191,9 @@ fn local_cloud_profile_requires_emulator_endpoint_and_no_metadata_probe() {
 
 #[test]
 fn local_cloud_profile_refuses_real_cloud_endpoint() {
-    assert!(load(with(local("local-gcp"), "AXIOM_CLOUD_ENDPOINT", "https://storage.googleapis.com")).unwrap_err().has("real_cloud_from_local"));
+    assert!(
+        load(with(local("local-gcp"), "AXIOM_CLOUD_ENDPOINT", "https://storage.googleapis.com")).unwrap_err().has("real_cloud_from_local")
+    );
 }
 
 #[test]

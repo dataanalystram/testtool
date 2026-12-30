@@ -298,8 +298,10 @@ fn jwk_algorithm(jwk: &Jwk) -> Option<Algorithm> {
 fn kty_matches(jwk: &Jwk, alg: Algorithm) -> bool {
     matches!(
         (&jwk.algorithm, alg),
-        (AlgorithmParameters::RSA(_), Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512 | Algorithm::PS256 | Algorithm::PS384 | Algorithm::PS512)
-            | (AlgorithmParameters::EllipticCurve(_), Algorithm::ES256 | Algorithm::ES384)
+        (
+            AlgorithmParameters::RSA(_),
+            Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512 | Algorithm::PS256 | Algorithm::PS384 | Algorithm::PS512
+        ) | (AlgorithmParameters::EllipticCurve(_), Algorithm::ES256 | Algorithm::ES384)
             | (AlgorithmParameters::OctetKeyPair(_), Algorithm::EdDSA)
     )
 }

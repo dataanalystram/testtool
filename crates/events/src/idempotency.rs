@@ -61,12 +61,14 @@ pub async fn begin(tx: &mut TenantTx, scope: &str, key: &str, hash: &[u8; 32]) -
 }
 
 pub async fn complete(tx: &mut TenantTx, scope: &str, key: &str, status: i32, body: &serde_json::Value) -> Result<(), EventError> {
-    sqlx::query("UPDATE axiom.idempotency_keys SET status = 'completed', response_status = $3, response_body = $4 WHERE scope = $1 AND key = $2")
-        .bind(scope)
-        .bind(key)
-        .bind(status)
-        .bind(body)
-        .execute(tx.conn())
-        .await?;
+    sqlx::query(
+        "UPDATE axiom.idempotency_keys SET status = 'completed', response_status = $3, response_body = $4 WHERE scope = $1 AND key = $2",
+    )
+    .bind(scope)
+    .bind(key)
+    .bind(status)
+    .bind(body)
+    .execute(tx.conn())
+    .await?;
     Ok(())
 }

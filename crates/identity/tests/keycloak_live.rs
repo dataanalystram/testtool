@@ -46,14 +46,20 @@ async fn keycloak_issued_tokens_validate_and_attacks_fail() {
     // KC-001 a real Keycloak token validates against the real JWKS; tenant comes from the claim.
     let p = validator(&base, &iss, "axiom-api").validate(&token).await;
     let ok = p.as_ref().is_ok_and(|p| p.tenant_id.to_string() == CI_TENANT && p.kind == PrincipalKind::Service && !p.mfa);
-    Evidence::new(SUITE, "KC-001-valid-keycloak-token").controls(CONTROLS).expected("service principal for the CI tenant, mfa=false").outcome(ok, format!("{p:?}"));
+    Evidence::new(SUITE, "KC-001-valid-keycloak-token")
+        .controls(CONTROLS)
+        .expected("service principal for the CI tenant, mfa=false")
+        .outcome(ok, format!("{p:?}"));
     assert!(ok, "{p:?}");
 
     // KC-002 wrong audience / wrong issuer configured on the validator are rejected.
     let wrong_aud = validator(&base, &iss, "some-other-api").validate(&token).await;
     let wrong_iss = validator(&base, "http://evil.invalid/realms/axiom", "axiom-api").validate(&token).await;
     let ok = wrong_aud.as_ref().err() == Some(&AuthError::InvalidAudience) && wrong_iss.as_ref().err() == Some(&AuthError::InvalidIssuer);
-    Evidence::new(SUITE, "KC-002-audience-and-issuer-enforced").controls(CONTROLS).expected("InvalidAudience, InvalidIssuer").outcome(ok, format!("{wrong_aud:?} {wrong_iss:?}"));
+    Evidence::new(SUITE, "KC-002-audience-and-issuer-enforced")
+        .controls(CONTROLS)
+        .expected("InvalidAudience, InvalidIssuer")
+        .outcome(ok, format!("{wrong_aud:?} {wrong_iss:?}"));
     assert!(ok);
 
     // KC-003 payload tampering (swap the tenant claim) breaks the signature.

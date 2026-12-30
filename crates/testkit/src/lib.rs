@@ -14,8 +14,8 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
 use axiom_tenancy::{TenancyError, TenantBinder, TenantContext, TenantDb, TenantTx};
@@ -48,9 +48,8 @@ pub struct TestDb {
 }
 
 pub fn admin_url() -> String {
-    std::env::var("AXIOM_TEST_ADMIN_URL").unwrap_or_else(|_| {
-        panic!("AXIOM_TEST_ADMIN_URL must be set to a PostgreSQL admin URL for database tests (see Makefile `test`)")
-    })
+    std::env::var("AXIOM_TEST_ADMIN_URL")
+        .unwrap_or_else(|_| panic!("AXIOM_TEST_ADMIN_URL must be set to a PostgreSQL admin URL for database tests (see Makefile `test`)"))
 }
 
 impl TestDb {
@@ -102,7 +101,12 @@ impl TestDb {
         };
         let migrator = db.pool_for("axiom_migrator", 2, Some("axiom")).await;
         MIGRATOR.run(&migrator).await.expect("migrations as axiom_migrator");
-        sqlx::query("SELECT axiom.install_binding_key($1, $2)").bind("test-key").bind(&key).execute(&migrator).await.expect("install binding key");
+        sqlx::query("SELECT axiom.install_binding_key($1, $2)")
+            .bind("test-key")
+            .bind(&key)
+            .execute(&migrator)
+            .await
+            .expect("install binding key");
         migrator.close().await;
 
         let app = db.pool_for("axiom_app", 8, None).await;
@@ -145,7 +149,10 @@ impl TestDb {
         let login = format!("axiom_silo_{}", &Uuid::new_v4().simple().to_string()[..12]);
         let stmts = [
             format!("REVOKE CONNECT ON DATABASE {} FROM axiom_app", self.name),
-            format!("CREATE ROLE {login} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{}'", self.role_password),
+            format!(
+                "CREATE ROLE {login} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{}'",
+                self.role_password
+            ),
             format!("GRANT axiom_runtime TO {login} WITH INHERIT TRUE, SET FALSE, ADMIN FALSE"),
             format!("ALTER ROLE {login} SET statement_timeout = '15s'"),
             format!("GRANT CONNECT ON DATABASE {} TO {login}", self.name),

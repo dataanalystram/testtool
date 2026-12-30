@@ -59,12 +59,14 @@ async fn seed(db: &TestDb, t: Uuid, n: i32) {
         .fetch_one(tx.conn())
         .await
         .unwrap();
-    sqlx::query("INSERT INTO axiom.entities (object_type_id, properties) SELECT $1, '{\"secret\":\"synthetic\"}' FROM generate_series(1, $2)")
-        .bind(ty)
-        .bind(n)
-        .execute(tx.conn())
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO axiom.entities (object_type_id, properties) SELECT $1, '{\"secret\":\"synthetic\"}' FROM generate_series(1, $2)",
+    )
+    .bind(ty)
+    .bind(n)
+    .execute(tx.conn())
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -111,7 +113,12 @@ async fn context_switch_attacks_are_blocked() {
     if seen != vec![a] {
         problems.push(format!("bound-to-A tx saw {seen:?} after set_config(B)"));
     }
-    record("CS-001-guc-cannot-switch-tenant", "setting any tenant variable yields 0 rows / stays on A", problems.is_empty(), format!("{problems:?}"));
+    record(
+        "CS-001-guc-cannot-switch-tenant",
+        "setting any tenant variable yields 0 rows / stays on A",
+        problems.is_empty(),
+        format!("{problems:?}"),
+    );
 
     // CS-002 forged tokens: wrong key; right key but tenant swapped after signing; truncated MAC.
     let wrong_key = craft_token(&[0x41u8; 32], &b.to_string(), exp(), &nonce(), "test-key");
@@ -137,10 +144,17 @@ async fn context_switch_attacks_are_blocked() {
         ("over-long-301s", try_bind(&db, &craft_token(&key, &b.to_string(), now_unix() + 302, &nonce(), "test-key")).await),
     ];
     let bad: Vec<_> = results.iter().filter(|(_, r)| !denied(r)).collect();
-    let binder_expired = TenantBinder::new("test-key", key.clone()).unwrap().mint_at(TenantId::from_uuid(b), std::time::SystemTime::now() - std::time::Duration::from_secs(5));
+    let binder_expired = TenantBinder::new("test-key", key.clone())
+        .unwrap()
+        .mint_at(TenantId::from_uuid(b), std::time::SystemTime::now() - std::time::Duration::from_secs(5));
     let via_api = TenantTx::begin_with_token(&db.app, &binder_expired, &ctx(b)).await;
     let ok = bad.is_empty() && matches!(via_api, Err(TenancyError::TenantRejected));
-    record("CS-003-expired-and-overlong-tokens-rejected", "expired / >5 min tokens rejected", ok, format!("{results:?} api={:?}", via_api.err()));
+    record(
+        "CS-003-expired-and-overlong-tokens-rejected",
+        "expired / >5 min tokens rejected",
+        ok,
+        format!("{results:?} api={:?}", via_api.err()),
+    );
 
     // CS-004 replay: a token used by a committed transaction cannot bind again.
     let token = craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key");
@@ -151,7 +165,12 @@ async fn context_switch_attacks_are_blocked() {
     // A different nonce with otherwise identical fields is a new token (expected to work).
     let fresh = try_bind(&db, &craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key")).await;
     let ok = first == Ok(b) && denied(&replay) && fresh == Ok(b);
-    record("CS-004-replay-rejected", "first use binds, replay rejected (42501)", ok, format!("first={first:?} replay={replay:?} fresh={fresh:?}"));
+    record(
+        "CS-004-replay-rejected",
+        "first use binds, replay rejected (42501)",
+        ok,
+        format!("first={first:?} replay={replay:?} fresh={fresh:?}"),
+    );
 
     // CS-005 bind twice in one transaction: same tenant or another tenant, both refused, tx aborted.
     let mut tx = db.app.begin().await.unwrap();
@@ -164,13 +183,20 @@ async fn context_switch_attacks_are_blocked() {
     let r4 = bind(&mut tx, &craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key")).await;
     tx.rollback().await.unwrap();
     let ok = r1 == Ok(a) && denied(&r2) && after.is_err() && r3 == Ok(a) && denied(&r4);
-    record("CS-005-bind-twice-rejected", "second bind in a transaction rejected and the transaction aborted", ok, format!("A={r1:?} then B={r2:?} tx_usable={} ; A={r3:?} then A={r4:?}", after.is_ok()));
+    record(
+        "CS-005-bind-twice-rejected",
+        "second bind in a transaction rejected and the transaction aborted",
+        ok,
+        format!("A={r1:?} then B={r2:?} tx_usable={} ; A={r3:?} then A={r4:?}", after.is_ok()),
+    );
 
     // CS-006 direct writes to the bindings table (outside and inside a bound transaction).
     let mut problems = Vec::new();
     let raw_xact = "(pg_current_xact_id()::text::bigint)";
     for stmt in [
-        format!("INSERT INTO axiom.tenant_bindings (xact, tenant_id, nonce, expires_at) VALUES ({raw_xact}, '{b}', 'x', now() + interval '1 minute')"),
+        format!(
+            "INSERT INTO axiom.tenant_bindings (xact, tenant_id, nonce, expires_at) VALUES ({raw_xact}, '{b}', 'x', now() + interval '1 minute')"
+        ),
         format!("UPDATE axiom.tenant_bindings SET tenant_id = '{b}'"),
         "DELETE FROM axiom.tenant_bindings".to_string(),
         "TRUNCATE axiom.tenant_bindings".to_string(),
@@ -189,7 +215,12 @@ async fn context_switch_attacks_are_blocked() {
             }
         }
     }
-    record("CS-006-binding-table-not-writable", "every direct access to tenant_bindings denied (42501)", problems.is_empty(), format!("{problems:?}"));
+    record(
+        "CS-006-binding-table-not-writable",
+        "every direct access to tenant_bindings denied (42501)",
+        problems.is_empty(),
+        format!("{problems:?}"),
+    );
 
     // CS-007 the signing key cannot be read or replaced by the runtime role.
     let mut problems = Vec::new();
@@ -214,7 +245,12 @@ async fn context_switch_attacks_are_blocked() {
     if leaked != 0 {
         problems.push(format!("key material in pg_proc: {leaked}"));
     }
-    record("CS-007-signing-key-unreadable", "runtime role cannot read, replace or exfiltrate the binding key", problems.is_empty(), format!("{problems:?}"));
+    record(
+        "CS-007-signing-key-unreadable",
+        "runtime role cannot read, replace or exfiltrate the binding key",
+        problems.is_empty(),
+        format!("{problems:?}"),
+    );
 
     // CS-008 SECURITY DEFINER search_path hijack. Deliberately WEAKEN the database (TEMP and
     // CREATE on public for the runtime group) so the attacker can plant shadow objects, then prove
@@ -261,7 +297,8 @@ async fn context_switch_attacks_are_blocked() {
     );
     for s in [
         format!("REVOKE TEMPORARY ON DATABASE {} FROM axiom_app", db.name),
-        "DROP FUNCTION public.hmac(bytea, bytea, text), public.digest(text, text), public.current_tenant(), public.encode(bytea, text)".to_string(),
+        "DROP FUNCTION public.hmac(bytea, bytea, text), public.digest(text, text), public.current_tenant(), public.encode(bytea, text)"
+            .to_string(),
         "REVOKE USAGE, CREATE ON SCHEMA public FROM axiom_runtime".to_string(),
     ] {
         sqlx::raw_sql(sqlx::AssertSqlSafe(s)).execute(&db.admin).await.unwrap();
@@ -288,7 +325,12 @@ async fn context_switch_attacks_are_blocked() {
     tx.commit().await.unwrap();
     let after_commit = (current_tenant(&mut conn).await, count_entities(&mut conn).await);
     let ok = before.is_none() && during == 2 && after_commit == (None, 0);
-    record("CS-010-binding-dies-with-transaction", "no tenant before bind or after commit on the same connection", ok, format!("before={before:?} during={during} after={after_commit:?}"));
+    record(
+        "CS-010-binding-dies-with-transaction",
+        "no tenant before bind or after commit on the same connection",
+        ok,
+        format!("before={before:?} during={during} after={after_commit:?}"),
+    );
     drop(conn);
 
     // CS-011 savepoint rollback removes the binding (fails closed, never falls back to another tenant).
@@ -301,13 +343,23 @@ async fn context_switch_attacks_are_blocked() {
     let after = (current_tenant(&mut tx).await, count_entities(&mut tx).await);
     tx.rollback().await.unwrap();
     let ok = inside == 2 && after == (None, 0);
-    record("CS-011-savepoint-rollback-fails-closed", "rolled-back binding leaves the transaction with no tenant", ok, format!("inside={inside} after={after:?}"));
+    record(
+        "CS-011-savepoint-rollback-fails-closed",
+        "rolled-back binding leaves the transaction with no tenant",
+        ok,
+        format!("inside={inside} after={after:?}"),
+    );
     drop(conn);
 
     // CS-012 suspended and unknown tenants cannot be bound even with a validly signed token.
     let susp = try_bind(&db, &craft_token(&key, &c.to_string(), exp(), &nonce(), "test-key")).await;
     let unknown = try_bind(&db, &craft_token(&key, &Uuid::now_v7().to_string(), exp(), &nonce(), "test-key")).await;
-    record("CS-012-inactive-or-unknown-tenant", "42501 for suspended and unknown tenants", denied(&susp) && denied(&unknown), format!("suspended={susp:?} unknown={unknown:?}"));
+    record(
+        "CS-012-inactive-or-unknown-tenant",
+        "42501 for suspended and unknown tenants",
+        denied(&susp) && denied(&unknown),
+        format!("suspended={susp:?} unknown={unknown:?}"),
+    );
 
     // CS-013 malformed / injection-shaped tokens never bind and never error in a way that binds.
     let long = "a".repeat(600);
@@ -331,23 +383,40 @@ async fn context_switch_attacks_are_blocked() {
         }
     }
     let null: Result<Option<Uuid>, _> = sqlx::query_scalar("SELECT axiom.bind_tenant(NULL)").fetch_one(&db.app).await;
-    let null_ok = null.as_ref().err().and_then(|e| e.as_database_error()).and_then(|d| d.code()).map(|c| c.to_string()).as_deref() == Some("42501");
-    record("CS-013-malformed-tokens-rejected", "every malformed token and NULL rejected with 42501", bad.is_empty() && null_ok, format!("bad={bad:?} null={null:?}"));
+    let null_ok =
+        null.as_ref().err().and_then(|e| e.as_database_error()).and_then(|d| d.code()).map(|c| c.to_string()).as_deref() == Some("42501");
+    record(
+        "CS-013-malformed-tokens-rejected",
+        "every malformed token and NULL rejected with 42501",
+        bad.is_empty() && null_ok,
+        format!("bad={bad:?} null={null:?}"),
+    );
 
     // CS-014 the token value is not visible to other sessions of the same role.
     let token = craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key");
     let mut tx = db.app.begin().await.unwrap();
     bind(&mut tx, &token).await.unwrap();
-    let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%' || $1 || '%' AND pid <> pg_backend_pid()")
-        .bind(&token[40..80])
-        .fetch_one(&db.admin)
-        .await
-        .unwrap();
+    let visible: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%' || $1 || '%' AND pid <> pg_backend_pid()")
+            .bind(&token[40..80])
+            .fetch_one(&db.admin)
+            .await
+            .unwrap();
     tx.rollback().await.unwrap();
-    record("CS-014-token-not-in-pg-stat-activity", "bound parameter, never in query text", visible == 0, format!("sessions showing token={visible}"));
+    record(
+        "CS-014-token-not-in-pg-stat-activity",
+        "bound parameter, never in query text",
+        visible == 0,
+        format!("sessions showing token={visible}"),
+    );
 
     // CS-015 the API layer refuses a token whose tenant differs from the authenticated context.
     let token_b = craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key");
     let mismatch = TenantTx::begin_with_token(&db.app, &token_b, &ctx(a)).await;
-    record("CS-015-context-token-mismatch", "TenantRejected when token tenant != context tenant", matches!(mismatch, Err(TenancyError::TenantRejected)), format!("{:?}", mismatch.err()));
+    record(
+        "CS-015-context-token-mismatch",
+        "TenantRejected when token tenant != context tenant",
+        matches!(mismatch, Err(TenancyError::TenantRejected)),
+        format!("{:?}", mismatch.err()),
+    );
 }

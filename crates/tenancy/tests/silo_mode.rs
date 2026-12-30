@@ -70,14 +70,20 @@ async fn pooled_and_silo_modes() {
         write_and_count(&silo, tb, "b").await.ok(),
         write_and_count(&silo, tb, "b2").await.ok(),
     );
-    let ok = r == (Some(1), Some(1), Some(2), Some(1), Some(1), Some(2)) && pooled.tdb.mode_name() == "pooled" && silo.mode_name() == "silo";
+    let ok =
+        r == (Some(1), Some(1), Some(2), Some(1), Some(1), Some(2)) && pooled.tdb.mode_name() == "pooled" && silo.mode_name() == "silo";
     record("SM-001-same-code-both-modes", "pooled p1=1 p2=1,2; silo a=1 b=1,2", ok, format!("{r:?}"));
 
     // SM-002 routing refuses tenants the silo map does not serve, before opening a connection.
     let unknown = silo.begin(&ctx(p1)).await;
     let random = silo.begin(&ctx(Uuid::now_v7())).await;
     let ok = matches!(unknown, Err(TenancyError::UnknownTenant)) && matches!(random, Err(TenancyError::UnknownTenant));
-    record("SM-002-silo-routing-refuses-unknown-tenant", "UnknownTenant", ok, format!("pooled-tenant={:?} random={:?}", unknown.err(), random.err()));
+    record(
+        "SM-002-silo-routing-refuses-unknown-tenant",
+        "UnknownTenant",
+        ok,
+        format!("pooled-tenant={:?} random={:?}", unknown.err(), random.err()),
+    );
 
     // SM-003 connection-layer isolation: each login reaches only its own database.
     let attempts = [
@@ -96,7 +102,12 @@ async fn pooled_and_silo_modes() {
         }
     }
     let own = pooled.try_connect(&login_a, &silo_a.name).await.is_ok();
-    record("SM-003-login-reaches-only-its-database", "42501 for every cross-silo connection; own database reachable", leaks.is_empty() && own, format!("leaks={leaks:?} own_ok={own}"));
+    record(
+        "SM-003-login-reaches-only-its-database",
+        "42501 for every cross-silo connection; own database reachable",
+        leaks.is_empty() && own,
+        format!("leaks={leaks:?} own_ok={own}"),
+    );
 
     // SM-004 tokens do not travel between silos: B's tenant/key are meaningless in A.
     let tok_b_key_b = craft_token(&silo_b.binding_key, &tb.to_string(), now_unix() + 60, &nonce(), "test-key");
@@ -121,7 +132,12 @@ async fn pooled_and_silo_modes() {
     let set_role = sqlx::raw_sql("SET ROLE axiom_runtime").execute(&mut *conn).await.is_err();
     conn.detach();
     let ok = unbound == 0 && guc == 0 && set_role;
-    record("SM-005-rls-still-enforced-in-silo", "0 rows unbound and after set_config; SET ROLE refused", ok, format!("unbound={unbound} guc={guc} set_role_refused={set_role}"));
+    record(
+        "SM-005-rls-still-enforced-in-silo",
+        "0 rows unbound and after set_config; SET ROLE refused",
+        ok,
+        format!("unbound={unbound} guc={guc} set_role_refused={set_role}"),
+    );
 
     // SM-006 silo login attributes: not superuser / BYPASSRLS, CONNECT only on its own database.
     let row: (bool, bool, bool, bool) = sqlx::query_as(
