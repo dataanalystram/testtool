@@ -24,6 +24,9 @@ use rand::RngCore;
 
 pub const BOOTSTRAP_SQL: &str = include_str!("../../../deployment/postgres/bootstrap.sql");
 
+/// Advisory-lock key serialising cluster-wide role setup across concurrent test processes.
+const ROLE_SETUP_LOCK: i64 = 0x6178_696f_6d5f_726f; // "axiom_ro"
+
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 #[derive(Debug, Clone)]
@@ -65,22 +68,40 @@ impl TestDb {
         server.close().await;
 
         let admin = PgPoolOptions::new().max_connections(2).connect_with(base.clone().database(&name)).await.expect("connect test db");
-        // Roles are cluster-wide: concurrent test binaries may race on CREATE ROLE, so retry.
-        let mut attempt = 0;
-        loop {
-            attempt += 1;
-            match sqlx::raw_sql(BOOTSTRAP_SQL).execute(&admin).await {
-                Ok(_) => break,
-                Err(e) if attempt < 5 => {
-                    eprintln!("bootstrap attempt {attempt} failed ({e}); retrying");
-                    tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
+        // Roles are cluster-wide and nextest runs each test in its own process, so concurrent
+        // test binaries race on CREATE ROLE / ALTER ROLE (PostgreSQL reports XX000 "tuple
+        // concurrently updated" for simultaneous catalog updates of the same role). Serialise the
+        // cluster-wide part with a session-level advisory lock held on ONE connection. Advisory
+        // locks are scoped per database, so take it on the admin URL's database (the shared
+        // maintenance database every test binary connects to), not on the per-test database.
+        let mut gate = {
+            use sqlx::ConnectOptions;
+            base.clone().connect().await.expect("connect admin (role gate)")
+        };
+        sqlx::query("SELECT pg_advisory_lock($1)").bind(ROLE_SETUP_LOCK).execute(&mut gate).await.expect("take role-setup lock");
+        let setup = async {
+            let mut attempt = 0;
+            loop {
+                attempt += 1;
+                match sqlx::raw_sql(BOOTSTRAP_SQL).execute(&admin).await {
+                    Ok(_) => break,
+                    Err(e) if attempt < 5 => {
+                        eprintln!("bootstrap attempt {attempt} failed ({e}); retrying");
+                        tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
+                    }
+                    Err(e) => panic!("bootstrap.sql failed: {e}"),
                 }
-                Err(e) => panic!("bootstrap.sql failed: {e}"),
             }
-        }
-        for role in ["axiom_migrator", "axiom_app", "axiom_relay", "axiom_provisioner"] {
-            let stmt = format!("ALTER ROLE {role} PASSWORD '{role_password}'");
-            sqlx::raw_sql(sqlx::AssertSqlSafe(stmt)).execute(&admin).await.expect("set role password");
+            for role in ["axiom_migrator", "axiom_app", "axiom_relay", "axiom_provisioner"] {
+                let stmt = format!("ALTER ROLE {role} PASSWORD '{role_password}'");
+                sqlx::raw_sql(sqlx::AssertSqlSafe(stmt)).execute(&admin).await.expect("set role password");
+            }
+        };
+        setup.await;
+        sqlx::query("SELECT pg_advisory_unlock($1)").bind(ROLE_SETUP_LOCK).execute(&mut gate).await.expect("release role-setup lock");
+        {
+            use sqlx::Connection;
+            let _ = gate.close().await;
         }
 
         let mut key = vec![0u8; 32];

@@ -1,6 +1,9 @@
 //! Cross-tenant attack suite against real PostgreSQL, executed as the restricted `axiom_app`
 //! role. Each test records evidence. A test passes only when the *database* blocks the attack.
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use axiom_evidence::Evidence;
 use axiom_tenancy::{ActorType, TenancyError, TenantContext, TenantId};
 use axiom_testkit::TestDb;

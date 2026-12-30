@@ -6,6 +6,9 @@
 //! read a client-settable session variable. Here every attack must be blocked BY THE DATABASE:
 //! policies read `axiom.current_tenant()`, which only `axiom.bind_tenant(token)` can set.
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use axiom_evidence::Evidence;
 use axiom_tenancy::{ActorType, TenancyError, TenantBinder, TenantContext, TenantId, TenantTx};
 use axiom_testkit::{TestDb, craft_token, nonce, now_unix};
@@ -275,10 +278,32 @@ async fn context_switch_attacks_are_blocked() {
          SET LOCAL search_path = pg_temp, public, axiom, extensions;"
     );
     let planted = sqlx::raw_sql(sqlx::AssertSqlSafe(plant)).execute(&mut *tx).await;
+    // The forged signature (64 zeros) only verifies if the definer resolved the planted
+    // pg_temp.binding_keys / public.hmac / public.encode. A pinned definer must reject it for
+    // the RIGHT reason: "bad signature" (42501). A rejection aborts the transaction, so the bind
+    // runs inside a savepoint; the planted objects and SET LOCAL search_path (made before the
+    // savepoint) stay in force for the follow-up checks, which must still see no tenant/rows.
     let forged = format!("v1.{b}.{}.{}.test-key.{}", exp(), nonce(), "0".repeat(64));
-    let hijack = bind(&mut tx, &forged).await;
-    let ct: Option<Uuid> = sqlx::query_scalar("SELECT axiom.current_tenant()").fetch_one(&mut *tx).await.ok().flatten();
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.entities").fetch_one(&mut *tx).await.unwrap_or(-1);
+    sqlx::raw_sql("SAVEPOINT cs008").execute(&mut *tx).await.unwrap();
+    let hijack_detail =
+        sqlx::query_scalar::<_, Uuid>("SELECT axiom.bind_tenant($1)").bind(&forged).fetch_one(&mut *tx).await.map_err(|e| {
+            match e.as_database_error() {
+                Some(d) => (d.code().map(|c| c.to_string()).unwrap_or_default(), d.message().to_string()),
+                None => (String::new(), e.to_string()),
+            }
+        });
+    if hijack_detail.is_err() {
+        sqlx::raw_sql("ROLLBACK TO SAVEPOINT cs008").execute(&mut *tx).await.unwrap();
+    }
+    let hijack: Result<Uuid, String> = hijack_detail.clone().map_err(|(code, _)| code);
+    let right_reason = matches!(&hijack_detail, Err((code, msg)) if code == "42501" && msg.contains("bad signature"));
+    let still_hijacked: Option<String> = sqlx::query_scalar("SELECT current_setting('search_path')").fetch_one(&mut *tx).await.ok();
+    let ct: Result<Option<Uuid>, String> =
+        sqlx::query_scalar("SELECT axiom.current_tenant()").fetch_one(&mut *tx).await.map_err(|e| e.to_string());
+    // Unqualified name too: with pg_temp/public first, a policy calling an unpinned function
+    // would pick up the planted public.current_tenant() and expose tenant B's rows.
+    let rows: Result<i64, String> =
+        sqlx::query_scalar("SELECT count(*) FROM entities").fetch_one(&mut *tx).await.map_err(|e| e.to_string());
     tx.rollback().await.unwrap();
     let pinned = sqlx::query(
         "SELECT p.proname, array_to_string(p.proconfig, ',') AS cfg FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -288,12 +313,15 @@ async fn context_switch_attacks_are_blocked() {
     .await
     .unwrap();
     let unpinned: Vec<String> = pinned.iter().map(|r| r.get::<String, _>("proname")).collect();
-    let ok = planted.is_ok() && denied(&hijack) && ct.is_none() && rows == 0 && unpinned.is_empty();
+    let ok = planted.is_ok() && denied(&hijack) && right_reason && ct == Ok(None) && rows == Ok(0) && unpinned.is_empty();
     record(
         "CS-008-security-definer-search-path-hijack",
-        "shadow tables/functions in pg_temp and public are ignored; bind rejected; no tenant; every definer pins pg_catalog, pg_temp",
+        "shadow tables/functions in pg_temp and public are ignored; bind rejected with 42501 'bad signature'; no tenant and 0 rows under the hijacked search_path; every definer pins pg_catalog, pg_temp",
         ok,
-        format!("planted={} bind={hijack:?} current_tenant={ct:?} rows={rows} unpinned={unpinned:?}", planted.is_ok()),
+        format!(
+            "planted={} bind={hijack_detail:?} search_path={still_hijacked:?} current_tenant={ct:?} rows={rows:?} unpinned={unpinned:?}",
+            planted.is_ok()
+        ),
     );
     for s in [
         format!("REVOKE TEMPORARY ON DATABASE {} FROM axiom_app", db.name),

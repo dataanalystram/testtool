@@ -1,6 +1,9 @@
 //! Schema conformance: structural guarantees that every future migration must keep.
 //! Reads the PostgreSQL catalog so a new table without RLS fails CI.
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use axiom_evidence::Evidence;
 use axiom_testkit::TestDb;
 use sqlx::Row;

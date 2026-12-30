@@ -1,5 +1,8 @@
 //! Audit immutability and tamper detection against real PostgreSQL.
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use axiom_audit::{AuditEvent, Decision, Outcome, append, append_standalone, verify_chain, verify_in_db};
 use axiom_evidence::Evidence;
 use axiom_tenancy::{ActorType, TenantContext, TenantId};

@@ -2,6 +2,9 @@
 //! `TenantDb` API the pooled mode uses. Proves that application code is mode-agnostic and that
 //! silo boundaries hold at the connection layer, with RLS + binding kept as defence in depth.
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use std::collections::HashMap;
 
 use axiom_evidence::Evidence;

@@ -2,6 +2,9 @@
 //! including under concurrency and after rollbacks. Optionally repeats the check through
 //! PgBouncer in transaction-pooling mode when `AXIOM_TEST_PGBOUNCER_PORT` is set.
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use axiom_evidence::Evidence;
 use axiom_tenancy::{ActorType, TenantBinder, TenantContext, TenantId, TenantTx};
 use axiom_testkit::TestDb;

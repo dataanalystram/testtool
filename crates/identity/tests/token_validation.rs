@@ -1,6 +1,9 @@
 //! Token validation attack tests against a locally generated JWKS shaped like Keycloak's.
 //! (Live Keycloak is exercised separately by `keycloak_live.rs` when AXIOM_TEST_KEYCLOAK_URL is set.)
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use std::sync::Arc;
 
 use axiom_evidence::Evidence;

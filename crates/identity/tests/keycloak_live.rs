@@ -3,6 +3,9 @@
 //! Set AXIOM_TEST_KEYCLOAK_URL (e.g. http://127.0.0.1:8080). When unset the test records a SKIP
 //! in the evidence log and returns; CI always sets it, so CI cannot pass without a real Keycloak.
 
+// Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
+#![allow(clippy::unwrap_used)]
+
 use std::sync::Arc;
 
 use axiom_evidence::Evidence;
