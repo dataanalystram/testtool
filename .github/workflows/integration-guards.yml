@@ -181,6 +181,13 @@ jobs:
                   base = json.loads(r.stdout)
           def ver(s):
               return tuple(int(x) for x in s.split("."))
+          def strip(x):
+              # Doc-comment edits (description/title) are not contract changes.
+              if isinstance(x, dict):
+                  return {k: strip(v) for k, v in x.items() if k not in ("description", "title")}
+              if isinstance(x, list):
+                  return [strip(v) for v in x]
+              return x
           def props(schema):
               out = {}
               for name, s in schema.get("schemas", {}).items():
@@ -188,7 +195,7 @@ jobs:
               return out
           if base is None:
               print("no base snapshot: first contract version, nothing to compare")
-          elif base["schemas"] != head["schemas"]:
+          elif strip(base["schemas"]) != strip(head["schemas"]):
               bv, hv = ver(base["contracts_version"]), ver(head["contracts_version"])
               if hv <= bv:
                   errors.append(f"contract schema changed but version {head['contracts_version']} is not above {base['contracts_version']}")
@@ -247,6 +254,12 @@ jobs:
                       failed += 1
                   else:
                       passed += 1
+          # Known, reviewed skips of local checks: suite/test_id -> reason. Keep short; every
+          # entry names its exit condition.
+          ALLOW = {
+              "selftest/EVD-002": "self-test of the evidence harness's skipped path (permanent)",
+              "pool-isolation/PI-005-pgbouncer-transaction-mode": "no PgBouncer in Stage A on main; remove when PR #3 adds it",
+          }
           ev = {"pass": 0, "fail": 0, "skipped": 0}
           allowed = []
           for path in glob.glob("art/**/*.jsonl", recursive=True):
@@ -265,7 +278,11 @@ jobs:
                       rid = f"evidence {r.get('suite')}/{r.get('test_id')} [{r.get('target')}]: {(r.get('limitations') or '')[:100]}"
                       # Stage A has PostgreSQL and Keycloak: a skipped LOCAL check is a missing
                       # required dependency. Emulator/real-cloud checks are Stage B's job.
-                      (required_skips if r.get("target") == "local" else allowed).append(rid)
+                      key = f"{r.get('suite')}/{r.get('test_id')}"
+                      if key in ALLOW:
+                          allowed.append(f"{rid} (allowlisted: {ALLOW[key]})")
+                      else:
+                          (required_skips if r.get("target") == "local" else allowed).append(rid)
           print(f"JUnit: {passed} passed, {failed} failed, {skipped} skipped")
           print(f"Evidence: {ev['pass']} passed, {ev['fail']} failed, {ev['skipped']} skipped")
           for a in allowed:
