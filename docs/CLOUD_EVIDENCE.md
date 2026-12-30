@@ -14,7 +14,7 @@ PR #2 head `7be046f` (pull-request merge ref `277dbb9` onto `main` `806e8c5`):
 | Workflow | Run | Result |
 |---|---|---|
 | ci-stage-a | [52847158292](https://github.com/dataanalystram/testtool/actions/runs/52847158292) | lint ✅, supply-chain ✅ (cargo audit, cargo deny, gitleaks, trivy fs+config, checkov, tofu fmt/validate, SBOM), test ✅ — nextest **112 run: 112 passed, 0 skipped** |
-| ci-stage-b-emulators | [52847158326](https://github.com/dataanalystram/testtool/actions/runs/52847158326) | aws-floci-contract ✅, gcp-floci-contract ✅, azure-emulators-contract ✅, cloud-e2e-all-providers ✅, compose-make-smoke ✅, tofu-apply-emulators (see below) |
+| ci-stage-b-emulators | [52847158326](https://github.com/dataanalystram/testtool/actions/runs/52847158326) | aws-floci-contract ✅, gcp-floci-contract ✅, azure-emulators-contract ✅, cloud-e2e-all-providers ✅, compose-make-smoke ✅, tofu-apply-emulators ✅ — **all 6 jobs green** |
 
 Stage A note: 20 of the 112 are emulator-gated contract / e2e tests (4 AWS, 6 GCP, 7 Azure,
 3 outbox e2e) that find no emulator in Stage A, write a SKIPPED evidence record and return, so
@@ -89,11 +89,13 @@ Totals: 10 passed, 0 failed, 0 skipped per phase (20 records); JUnit 4 tests, 0 
 
 ### Provisioning: OpenTofu apply → verify → destroy on emulators (job tofu-apply-emulators)
 
+37 checks, 0 failed, 0 skipped (job log). "Exists"/"enabled" means the emulator stored the setting; enforcement is not emulated.
+
 | Cloud | Module | Result |
 |---|---|---|
-| GCP | `infrastructure/tofu/gcp-tenant-data` ×2 tenants on floci-gcp (CMEK and key IAM off: not emulated) | TOFU_GCP |
-| AWS | `infrastructure/tofu/aws-tenant-storage` ×2 tenants on Floci AWS | TOFU_AWS |
-| Azure | `tests/tofu-emulators/azure` fixture ×2 on floci-az | TOFU_AZ |
+| GCP | `infrastructure/tofu/gcp-tenant-data` ×2 tenants on floci-gcp (CMEK and key IAM off: not emulated) | ✅ 12 checks passed: apply; bucket, secret, topic, KMS key exist for both tenants; BYOC secret not visible from other project; destroy; state empty |
+| AWS | `infrastructure/tofu/aws-tenant-storage` ×2 tenants on Floci AWS | ✅ 15 checks passed: apply; per tenant bucket exists, versioning on, SSE-KMS, KMS rotation on, queue and secret exist; destroy; state empty |
+| Azure | `tests/tofu-emulators/azure` fixture ×2 on floci-az | ✅ 10 checks passed: apply; resource group, storage account, Key Vault exist for both tenants; BYOC vault not in other RG; destroy; state empty |
 
 ## Grand total (Stage B run 52847158326, contract + BYOC + probes, excluding e2e)
 
