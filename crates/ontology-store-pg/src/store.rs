@@ -11,11 +11,11 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::OntologyError;
-use crate::impact::{Impact, impact};
-use crate::model::{Assertion, OntologyDefinition};
-use crate::security::{EvidenceRecord, LinkRecord, ObjectRecord, SecurityContext, VisibleObject};
-use crate::validate::{Issue, validate_definition, validate_instance};
+use axiom_ontology::OntologyError;
+use axiom_ontology::impact::{Impact, impact};
+use axiom_ontology::model::{Assertion, OntologyDefinition};
+use axiom_ontology::security::{EvidenceRecord, LinkRecord, ObjectRecord, SecurityContext, VisibleObject};
+use axiom_ontology::validate::{Issue, validate_definition, validate_instance};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VersionInfo {

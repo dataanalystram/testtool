@@ -22,10 +22,10 @@ use serde_json::{Map, Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::model::*;
-use crate::security::SecurityContext;
+use axiom_ontology::model::*;
+use axiom_ontology::security::SecurityContext;
 use crate::store::{self, EvidenceInput, LinkInput, ObjectInput};
-use crate::{OntologyError, VisibleObject};
+use axiom_ontology::{OntologyError, VisibleObject};
 
 fn p(name: &str, t: DataType, required: bool) -> PropertyDef {
     PropertyDef {

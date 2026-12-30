@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axiom_authorization::{Action, Classification, Denied, RequestContext, Resource, Verb};
 use axiom_identity::Principal;
-use axiom_ontology::store;
+use axiom_ontology_store_pg::store;
 use axiom_ontology::{OntologyDefinition, OntologyError, SecurityContext};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -303,7 +303,7 @@ async fn customer_exposure(
     };
     let sec = sec_for(&st, &p);
     let mut tx = tx!(st, p, rid);
-    let r = axiom_ontology::usecase::exposure(tx.conn(), &sec, as_of).await.map_err(|e| onto_err(&rid, e))?;
+    let r = axiom_ontology_store_pg::usecase::exposure(tx.conn(), &sec, as_of).await.map_err(|e| onto_err(&rid, e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
     Ok(Json(json!(r)))
 }
@@ -315,7 +315,7 @@ async fn seed_synthetic(
 ) -> Result<Json<Value>, ApiError> {
     require(&st, &p, &rid, Verb::Create, "object_type", "seed_synthetic").await?;
     let mut tx = tx!(st, p, rid);
-    let r = axiom_ontology::usecase::seed(tx.conn(), &p.subject).await.map_err(|e| onto_err(&rid, e))?;
+    let r = axiom_ontology_store_pg::usecase::seed(tx.conn(), &p.subject).await.map_err(|e| onto_err(&rid, e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
     Ok(Json(json!({"synthetic": true, "report": r})))
 }

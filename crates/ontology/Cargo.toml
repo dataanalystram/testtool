@@ -1,17 +1,27 @@
 [package]
 name = "axiom-ontology"
-description = "Axiom ontology engine: storage-independent definitions, validation, versioning, impact analysis, security-aware graph queries"
+description = "Axiom ontology engine: storage-independent definitions, validation, versioning, impact analysis, security-aware graph traversal and store interfaces"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# `From<sqlx::Error>` for OntologyError, for storage crates built on SQLx. The domain itself has
+# no database dependency.
+sqlx = ["dep:sqlx"]
+# In-memory graph backend for tests here and in dependent crates. Never enable in a deployed build.
+test-impls = []
+
 [dependencies]
 axiom-authorization = { workspace = true }
+axiom-contracts = { workspace = true }
+async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sqlx = { workspace = true }
+serde_norway = { workspace = true }
+sqlx = { workspace = true, optional = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 thiserror = { workspace = true }
@@ -19,9 +29,6 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 
 [dev-dependencies]
-axiom-testkit = { workspace = true }
-axiom-tenancy = { workspace = true }
-axiom-evidence = { workspace = true }
 tokio = { workspace = true }
 proptest = { workspace = true }
 
