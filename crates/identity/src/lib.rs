@@ -56,6 +56,8 @@ pub enum AuthError {
     InvalidTenant,
     #[error("key source unavailable")]
     KeySourceUnavailable,
+    #[error("request names a tenant other than the authenticated one")]
+    TenantMismatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +99,19 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// The tenant for a request. The tenant ALWAYS comes from the validated token. A tenant id the
+    /// client put in the body, path, query or a header is never used; if present it must equal the
+    /// token's tenant, otherwise the request is rejected (it is either a bug or an attack).
+    pub fn resolve_tenant(&self, client_supplied: Option<&str>) -> Result<TenantId, AuthError> {
+        match client_supplied {
+            None => Ok(self.tenant_id),
+            Some(s) => match Uuid::parse_str(s.trim()) {
+                Ok(u) if u == self.tenant_id.as_uuid() => Ok(self.tenant_id),
+                _ => Err(AuthError::TenantMismatch),
+            },
+        }
+    }
+
     pub fn tenant_context(&self, correlation_id: &str) -> TenantContext {
         TenantContext::new(self.tenant_id, self.subject.clone(), self.kind.actor_type(), correlation_id)
     }

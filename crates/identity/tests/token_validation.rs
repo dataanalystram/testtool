@@ -72,7 +72,7 @@ async fn rejects_alg_none_and_hmac_key_confusion() {
     let secret = serde_json::to_vec(&iss.jwks()).unwrap();
     let mut h = Header::new(Algorithm::HS256);
     h.kid = Some(iss.kid.clone());
-    let forged = jsonwebtoken::encode(&h, &c, &EncodingKey::from_secret(&secret)).unwrap();
+    let forged = jsonwebtoken::encode(&h, &c, &EncodingKey::from_secret(&secret).unwrap()).unwrap();
     expect_err("ID-007-hs256-key-confusion", &v, &forged, AuthError::AlgorithmNotAllowed).await;
 }
 
@@ -154,4 +154,30 @@ async fn oversized_token_rejected_before_parsing() {
     let (_, v, _) = setup();
     let huge = "a".repeat(20_000);
     expect_err("ID-017-oversized-token", &v, &huge, AuthError::Malformed).await;
+}
+
+#[tokio::test]
+async fn tenant_from_request_body_is_never_trusted() {
+    let (iss, v, _) = setup();
+    let p = v.validate(&iss.token("user-1", TENANT, &["analyst"])).await.unwrap();
+    let other = "0193f5a2-0000-7000-8000-00000000000b";
+    let cases = [
+        (None, Ok(TENANT.to_string())),
+        (Some(TENANT), Ok(TENANT.to_string())),
+        (Some(other), Err(AuthError::TenantMismatch)),
+        (Some("acme' OR 1=1 --"), Err(AuthError::TenantMismatch)),
+        (Some(""), Err(AuthError::TenantMismatch)),
+    ];
+    let mut bad = Vec::new();
+    for (input, want) in cases {
+        let got = p.resolve_tenant(input).map(|t| t.to_string());
+        if got != want {
+            bad.push(format!("{input:?}: got {got:?} want {want:?}"));
+        }
+    }
+    Evidence::new(SUITE, "ID-020-tenant-claim-from-body-rejected")
+        .controls(CONTROLS)
+        .expected("tenant always from token; a different client-supplied tenant is rejected")
+        .outcome(bad.is_empty(), format!("{bad:?}"));
+    assert!(bad.is_empty(), "{bad:?}");
 }

@@ -2,7 +2,7 @@
 
 use axiom_audit::{AuditEvent, Decision, Outcome, append, append_standalone, verify_chain, verify_in_db};
 use axiom_evidence::Evidence;
-use axiom_tenancy::{ActorType, TenantContext, TenantId, TenantTx};
+use axiom_tenancy::{ActorType, TenantContext, TenantId};
 use axiom_testkit::TestDb;
 use uuid::Uuid;
 
