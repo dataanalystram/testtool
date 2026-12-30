@@ -265,6 +265,7 @@ version = "0.1.0"
 dependencies = [
  "axiom-tenancy",
  "hex",
+ "hmac 0.12.1",
  "rand 0.8.8",
  "sha2 0.10.9",
  "sqlx",
