@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.wigmoreit.com/schemas/connectors/gainsight/company_person.json",
+  "title": "Gainsight Company Person",
+  "description": "Gainsight reference schema from public docs (reviewed 2026-12-30). Tenant schemas differ: discover via describe before use. Field keys are display names from docs unless marked as API names.",
+  "type": "object",
+  "x-object-api-name": "company_person",
+  "x-primary-id": "Gsid",
+  "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+  "x-reviewed": "2026-12-30",
+  "properties": {
+    "Gsid": {
+      "description": "Company Person record id",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$"
+    },
+    "CompanyId": {
+      "description": "Lookup to Company",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "company",
+        "field": "Gsid"
+      }
+    },
+    "PersonId": {
+      "description": "Lookup to Person",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "person",
+        "field": "Gsid"
+      }
+    },
+    "IsPrimaryCompany": {
+      "description": "Primary company flag",
+      "x-gainsight-type": "Boolean",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "Role": {
+      "description": "Role at company",
+      "x-gainsight-type": "Dropdown List",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-enum-labels-default": [
+        "User",
+        "Admin",
+        "Executive Sponsor",
+        "Decision Maker",
+        "Power User"
+      ],
+      "x-enum-extensible": true
+    },
+    "Title": {
+      "description": "Title at company",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Manager": {
+      "description": "Self lookup to manager's Company Person",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "company_person",
+        "field": "Gsid"
+      }
+    },
+    "Active": {
+      "description": "Current association flag",
+      "x-gainsight-type": "Boolean",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "EmailCompany": {
+      "description": "Optional company-specific email",
+      "x-gainsight-type": "Email",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "email"
+    },
+    "CreatedDate": {
+      "description": "Created",
+      "x-gainsight-type": "DateTime",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    },
+    "ModifiedDate": {
+      "description": "Modified",
+      "x-gainsight-type": "DateTime",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [],
+  "additionalProperties": true,
+  "x-notes": [
+    "Equivalent to a CRM Contact; one row per person per company.",
+    "Axiom maps to canonical Person + relationship 'works_at' (Organisation)."
+  ],
+  "x-unknowns": [
+    "API names",
+    "Required fields"
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.wigmoreit.com/schemas/connectors/gainsight/relationship.json",
+  "title": "Gainsight Relationship",
+  "description": "Gainsight reference schema from public docs (reviewed 2026-12-30). Tenant schemas differ: discover via describe before use. Field keys are display names from docs unless marked as API names.",
+  "type": "object",
+  "x-object-api-name": "relationship",
+  "x-primary-id": "Gsid",
+  "x-source": "https://support.gainsight.com/docs/relationship-apis",
+  "x-reviewed": "2026-12-30",
+  "properties": {
+    "Gsid": {
+      "description": "Relationship record id",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/gainsight-person-object-model",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$"
+    },
+    "Name": {
+      "description": "Relationship name (mandatory on create)",
+      "x-gainsight-type": "String",
+      "x-verification": "excerpt_only",
+      "x-source": "https://support.gainsight.com/docs/relationship-apis",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "CompanyId": {
+      "description": "Lookup to Company (mandatory)",
+      "x-gainsight-type": "GSID",
+      "x-verification": "excerpt_only",
+      "x-source": "https://support.gainsight.com/docs/relationship-apis",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "company",
+        "field": "Gsid"
+      }
+    },
+    "TypeId": {
+      "description": "Lookup to relationship_type (mandatory)",
+      "x-gainsight-type": "GSID",
+      "x-verification": "excerpt_only",
+      "x-source": "https://support.gainsight.com/docs/relationship-apis",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "relationship_type",
+        "field": "Gsid"
+      }
+    },
+    "Arr": {
+      "description": "ARR",
+      "x-gainsight-type": "Currency",
+      "x-verification": "excerpt_only",
+      "x-source": "https://support.gainsight.com/docs/relationship-apis",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "Mrr": {
+      "description": "MRR",
+      "x-gainsight-type": "Currency",
+      "x-verification": "excerpt_only",
+      "x-source": "https://support.gainsight.com/docs/relationship-apis",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "Stage": {
+      "description": "Stage picklist GSID",
+      "x-gainsight-type": "Dropdown List",
+      "x-verification": "excerpt_only",
+      "x-source": "https://support.gainsight.com/docs/relationship-apis",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Status": {
+      "description": "Status picklist GSID",
+      "x-gainsight-type": "Dropdown List",
+      "x-verification": "excerpt_only",
+      "x-source": "https://support.gainsight.com/docs/relationship-apis",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "Name",
+    "CompanyId",
+    "TypeId"
+  ],
+  "additionalProperties": true,
+  "x-notes": [
+    "Object API name 'relationship' (Data Management API excerpt).",
+    "Relationship is a sub-account context (product line, business unit, implementation) \u2014 Axiom must not equate it with Organisation."
+  ],
+  "x-unknowns": [
+    "Page not opened in this run: all non-GSID fields are excerpt_only",
+    "Full standard field list and types"
+  ]
+}

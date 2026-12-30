@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.wigmoreit.com/schemas/connectors/gainsight/company.json",
+  "title": "Gainsight Company",
+  "description": "Gainsight reference schema from public docs (reviewed 2026-12-30). Tenant schemas differ: discover via describe before use. Field keys are display names from docs unless marked as API names.",
+  "type": "object",
+  "x-object-api-name": "Company",
+  "x-primary-id": "Gsid",
+  "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+  "x-reviewed": "2026-12-30",
+  "properties": {
+    "Gsid": {
+      "description": "Unique record id, returned on write responses",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$"
+    },
+    "Name": {
+      "description": "Company name (required on insert per parameter table)",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "Industry": {
+      "description": "Industry",
+      "x-gainsight-type": "String",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ARR": {
+      "description": "Annual recurring revenue (what the customer pays)",
+      "x-gainsight-type": "Currency",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "Employees": {
+      "description": "Employee count",
+      "x-gainsight-type": "Number",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "LifecycleInWeeks": {
+      "description": "Lifecycle in weeks",
+      "x-gainsight-type": "Number",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "OriginalContractDate": {
+      "description": "Original contract date",
+      "x-gainsight-type": "Date",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ],
+      "$comment": "write format varies by API; reads return epoch millis"
+    },
+    "RenewalDate": {
+      "description": "Upcoming renewal date (insert example key; read example uses Renewal_Date)",
+      "x-gainsight-type": "Date",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ],
+      "$comment": "write format varies by API; reads return epoch millis"
+    },
+    "Stage": {
+      "description": "Stage; stored as picklist GSID",
+      "x-gainsight-type": "Dropdown List",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-enum-labels": [
+        "New Customer",
+        "Kicked Off",
+        "Launched",
+        "Adopting",
+        "Will Churn",
+        "Churn"
+      ]
+    },
+    "Status": {
+      "description": "Status; stored as picklist GSID",
+      "x-gainsight-type": "Dropdown List",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-enum-labels": [
+        "Active",
+        "Inactive",
+        "Churn"
+      ]
+    },
+    "Csm": {
+      "description": "CSM user; lookup to GS User GSID (populated via lookup)",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "gsuser",
+        "field": "Gsid"
+      }
+    },
+    "Parentcompany": {
+      "description": "Parent company; self lookup to Company GSID",
+      "x-gainsight-type": "GSID",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-Z]{20,40}$",
+      "x-lookup": {
+        "object": "company",
+        "field": "Gsid"
+      }
+    },
+    "Customer_Lifetime_in_Months": {
+      "description": "Customer lifetime in months (read example)",
+      "x-gainsight-type": "Number",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "CreatedDate": {
+      "description": "Created timestamp (epoch millis in responses)",
+      "x-gainsight-type": "DateTime",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    },
+    "ModifiedDate": {
+      "description": "Modified timestamp (epoch millis in responses)",
+      "x-gainsight-type": "DateTime",
+      "x-verification": "verified",
+      "x-source": "https://support.gainsight.com/docs/company-api-documentation",
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "Name"
+  ],
+  "additionalProperties": true,
+  "x-notes": [
+    "Custom fields use suffix __gc, lookup traversal __gr (e.g. csm__gr.email).",
+    "Insert \u226450, query \u22645,000 per call, PUT keys \u22643.",
+    "Lookups: multiMatchOption FIRSTMATCH|MARKASERROR; onNoMatch NULLABLE|DEFAULTVALUE|ERROR."
+  ],
+  "x-unknowns": [
+    "Exact API names vs display names per tenant (RenewalDate vs Renewal_Date)",
+    "Full standard field list (Billing Address, Company Type, Current Score etc. named on standard-objects page, types not verified)",
+    "Nullability of each field"
+  ]
+}
