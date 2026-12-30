@@ -12,8 +12,7 @@ members = [
     "crates/cloud",
     "crates/cloud-local",
     "crates/cloud-aws",
-    "crates/cloud-gcp",
-    "crates/cloud-azure",
+    "crates/api",
     "tests/recovery",
     "tests/cloud-e2e",
 ]
@@ -39,6 +38,7 @@ axiom-testkit = { path = "crates/testkit" }
 axiom-cloud = { path = "crates/cloud" }
 axiom-cloud-local = { path = "crates/cloud-local" }
 axiom-cloud-aws = { path = "crates/cloud-aws" }
+axiom-api = { path = "crates/api" }
 axiom-cloud-gcp = { path = "crates/cloud-gcp" }
 axiom-cloud-azure = { path = "crates/cloud-azure" }
 
