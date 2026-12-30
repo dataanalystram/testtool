@@ -325,7 +325,7 @@ async fn context_switch_attacks_are_blocked() {
     );
     for s in [
         format!("REVOKE TEMPORARY ON DATABASE {} FROM axiom_app", db.name),
-        "DROP FUNCTION public.hmac(bytea, bytea, text), public.digest(text, text), public.current_tenant(), public.encode(bytea, text)"
+        "DROP FUNCTION IF EXISTS public.hmac(bytea, bytea, text), public.digest(text, text), public.current_tenant(), public.encode(bytea, text)"
             .to_string(),
         "REVOKE USAGE, CREATE ON SCHEMA public FROM axiom_runtime".to_string(),
     ] {
