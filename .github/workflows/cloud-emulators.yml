@@ -113,3 +113,28 @@ jobs:
         run: |
           ss -ltnH | awk '{print $4}' | grep -E ':(4588|4577|10000)$' | tee ports.txt
           if grep -vE '^127\.0\.0\.1:' ports.txt; then echo "emulator port exposed beyond loopback"; exit 1; fi
+
+  compose-make-smoke:
+    # Proves the developer entry points work on a real Docker host: `make dev-aws` brings up the
+    # hardened compose stack (PG18 + Keycloak + Floci AWS) and `make clean-test-environment`
+    # tears it down. Ports must be loopback-only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make dev-aws
+        run: make dev-aws
+      - name: Compose state and loopback-only ports
+        run: |
+          docker compose --project-directory deployment/compose -f deployment/compose/compose.yaml --env-file deployment/compose/.env --profile aws ps
+          ss -ltnH | awk '{print $4}' | grep -E ':(5432|8080|4566)$' | tee ports.txt
+          if grep -vE '^127\.0\.0\.1:' ports.txt; then echo "port exposed beyond loopback"; exit 1; fi
+          curl -fsS http://127.0.0.1:8080/realms/axiom/.well-known/openid-configuration >/dev/null
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --project-directory deployment/compose -f deployment/compose/compose.yaml --env-file deployment/compose/.env --profile aws logs --tail 80
+      - name: make clean-test-environment
+        if: always()
+        run: make clean-test-environment
