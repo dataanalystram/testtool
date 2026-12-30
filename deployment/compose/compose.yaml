@@ -64,6 +64,7 @@ services:
 
   floci-aws:
     <<: *hardening
+    cap_add: ["SYS_CHROOT", "SETUID", "SETGID"]  # Floci's entrypoint chroots to drop root; cap_drop ALL blocks it (CI 52783265795)
     profiles: [aws]
     image: docker.io/floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
     # Exception: not read-only until Floci's writable paths are confirmed in CI (OI tracked in
@@ -81,6 +82,7 @@ services:
 
   floci-gcp:
     <<: *hardening
+    cap_add: ["SYS_CHROOT", "SETUID", "SETGID"]  # Floci's entrypoint chroots to drop root; cap_drop ALL blocks it (CI 52783265795)
     profiles: [gcp]
     image: docker.io/floci/floci-gcp:0.16.0@sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921
     ports: ["127.0.0.1:4588:4588"]
@@ -91,6 +93,7 @@ services:
 
   floci-az:
     <<: *hardening
+    cap_add: ["SYS_CHROOT", "SETUID", "SETGID"]  # Floci's entrypoint chroots to drop root; cap_drop ALL blocks it (CI 52783265795)
     profiles: [azure]
     image: docker.io/floci/floci-az:0.20.0@sha256:8e1a114d6c322691e48880dfb8f52b42b62808d86366b962621f948b0aa637f3
     ports: ["127.0.0.1:4577:4577"]
