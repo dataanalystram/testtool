@@ -216,7 +216,6 @@ async fn denial_evidence_survives_business_rollback() {
     // A business transaction does work, then a security check denies the next step.
     let mut biz = db.begin(&ctx(t, "mallory")).await.unwrap();
     sqlx::query("INSERT INTO axiom.object_types (api_name, display_name) VALUES ('doomed', 'Doomed')").execute(biz.conn()).await.unwrap();
-    append(&mut biz, &AuditEvent::new("entity", Some("e1".into()), "update", Decision::Allow, Outcome::Success)).await.unwrap();
     // The denial is written through a separate tenant-bound transaction that commits on its own.
     append_standalone(
         &db.tdb,
@@ -225,6 +224,9 @@ async fn denial_evidence_survives_business_rollback() {
     )
     .await
     .unwrap();
+    // The business transaction's own audit row (appended after the denial: the chain-head row lock
+    // it takes would otherwise serialise the standalone denial behind it) rolls back with it.
+    append(&mut biz, &AuditEvent::new("entity", Some("e1".into()), "update", Decision::Allow, Outcome::Success)).await.unwrap();
     biz.rollback().await.unwrap();
     let mut tx = db.begin(&ctx(t, "auditor")).await.unwrap();
     let types: i64 =
