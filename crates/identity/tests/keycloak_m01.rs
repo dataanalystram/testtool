@@ -408,9 +408,11 @@ async fn keycloak_identity_lifecycle() {
     // valid TOTP and accepts password + TOTP. (Asserting an `amr=otp` claim via a copied
     // direct-grant flow with authentication references failed twice in CI and is tracked as an
     // open item in docs/M0_1_ACCEPTANCE.md; Axiom-side MFA requirements are proven in api_e2e.)
-    let no_otp = kc.password(HARNESS, "bob", "Bob-local-only-pass-1", None).await.0;
-    let bad_otp = kc.password(HARNESS, "bob", "Bob-local-only-pass-1", Some("000000")).await.0;
+    // Valid login first: back-to-back failures trip Keycloak's quick-login brute-force lockout.
     let (with_otp, tb) = kc.password(HARNESS, "bob", "Bob-local-only-pass-1", Some(&totp(BOB_TOTP_SECRET))).await;
+    let no_otp = kc.password(HARNESS, "bob", "Bob-local-only-pass-1", None).await.0;
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    let bad_otp = kc.password(HARNESS, "bob", "Bob-local-only-pass-1", Some("000000")).await.0;
     let bob_token = tb["access_token"].as_str().unwrap_or_default().to_string();
     let pb = validator.validate(&bob_token).await;
     let ok = no_otp != StatusCode::OK
