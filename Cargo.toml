@@ -11,6 +11,7 @@ members = [
     "crates/identity",
     "crates/cloud",
     "crates/cloud-local",
+    "crates/cloud-aws",
     "tests/recovery",
 ]
 
@@ -64,12 +65,10 @@ aes-gcm = "0.10"
 rand = "0.8"
 proptest = "1"
 aws-lc-rs = "1"
-aws-config = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client", "credentials-process", "sso"] }
 aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
 aws-sdk-sqs = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
 aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
 aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
-aws-credential-types = { version = "1", features = ["hardcoded-credentials"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

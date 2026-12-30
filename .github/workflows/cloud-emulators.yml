@@ -1,0 +1,140 @@
+# Stage B: provider adapters against cloud EMULATORS (Floci AWS / GCP / Azure + Azurite).
+# Emulator results are evidence of functional behaviour only, never of authentication,
+# authorisation, key custody or tenant isolation (docs/adr/MULTICLOUD_TESTING.md).
+#
+# Controls: images pinned by digest from infrastructure/emulators/versions.lock.yaml; every port
+# bound to 127.0.0.1; Floci web UI disabled; no Docker socket mounted (no container-backed
+# services); dummy credentials only; SDKs pointed at explicit loopback endpoints with no
+# credential chain, so instance metadata (169.254.169.254) is never consulted; no cloud
+# credentials exist in this workflow.
+name: ci-stage-b-emulators
+
+on:
+  push:
+    branches: ["main", "build/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  FLOCI_AWS_IMAGE: docker.io/floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+  FLOCI_GCP_IMAGE: docker.io/floci/floci-gcp:0.16.0@sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921
+  FLOCI_AZ_IMAGE: docker.io/floci/floci-az:0.20.0@sha256:8e1a114d6c322691e48880dfb8f52b42b62808d86366b962621f948b0aa637f3
+  AZURITE_IMAGE: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+  # Never let any SDK fall back to instance metadata on the runner.
+  AWS_EC2_METADATA_DISABLED: "true"
+
+jobs:
+  aws-floci-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AXIOM_TEST_AWS_ENDPOINT: http://127.0.0.1:4566
+      AXIOM_REQUIRE_EMULATORS: "1"
+      AXIOM_EVIDENCE_DIR: ${{ github.workspace }}/evidence-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start Floci AWS 2.7.0 (loopback, UI off, no Docker socket, dummy creds)
+        run: |
+          docker run -d --name floci-aws \
+            -p 127.0.0.1:4566:4566 \
+            --security-opt no-new-privileges:true --memory 2g --cpus 1.5 --pids-limit 512 \
+            -e FLOCI_SERVICES_UI_ENABLED=false \
+            -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_DEFAULT_REGION=us-east-1 \
+            "$FLOCI_AWS_IMAGE"
+      - name: Toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: cargo-nextest@0.9.155
+      - name: Build AWS adapter tests
+        run: cargo nextest run -p axiom-cloud-aws --locked --no-run
+      - name: Wait for Floci AWS
+        run: |
+          for i in $(seq 1 90); do
+            for p in /_floci/health /_localstack/health; do
+              if curl -fsS "http://127.0.0.1:4566$p" >/dev/null 2>&1; then echo "ready via $p"; exit 0; fi
+            done
+            sleep 2
+          done
+          docker logs floci-aws | tail -100
+          exit 1
+      - name: Shared cloud contract suite against Floci AWS (S3, Secrets Manager, KMS, SQS)
+        run: cargo nextest run -p axiom-cloud-aws --locked --profile ci
+      - name: Floci logs on failure
+        if: failure()
+        run: docker logs floci-aws | tail -200
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-stage-b-aws
+          path: |
+            evidence-out/
+            target/nextest/ci/junit.xml
+          if-no-files-found: warn
+
+  gcp-azure-emulator-smoke:
+    # Adapters for GCP / Azure are not written yet (docs/BUILD_ROADMAP.md). This job proves the
+    # pinned emulators start under the hardened flags and answer on loopback, so the adapter
+    # work can plug straight in. It is NOT contract evidence.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Start floci-gcp 0.16.0, floci-az 0.20.0, Azurite 3.38.0 (loopback only)
+        run: |
+          common="--security-opt no-new-privileges:true --memory 1500m --cpus 1 --pids-limit 512"
+          docker run -d --name floci-gcp -p 127.0.0.1:4588:4588 $common "$FLOCI_GCP_IMAGE"
+          docker run -d --name floci-az -p 127.0.0.1:4577:4577 $common "$FLOCI_AZ_IMAGE"
+          docker run -d --name azurite -p 127.0.0.1:10000:10000 --read-only --tmpfs /data:rw,size=256m $common \
+            "$AZURITE_IMAGE" azurite-blob --blobHost 0.0.0.0 --location /data --skipApiVersionCheck --disableTelemetry
+      - name: Wait for readiness
+        run: |
+          wait_for() { name=$1; shift
+            for i in $(seq 1 90); do
+              for u in "$@"; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' "$u" || true)
+                if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then echo "$name ready: $u -> $code"; return 0; fi
+              done
+              sleep 2
+            done
+            echo "$name NOT ready"; docker logs "$name" | tail -80; return 1
+          }
+          wait_for floci-gcp http://127.0.0.1:4588/_floci/health http://127.0.0.1:4588/health
+          wait_for floci-az http://127.0.0.1:4577/_floci/health http://127.0.0.1:4577/health
+          wait_for azurite "http://127.0.0.1:10000/devstoreaccount1?comp=list"
+      - name: Ports are loopback-only
+        run: |
+          ss -ltnH | awk '{print $4}' | grep -E ':(4588|4577|10000)$' | tee ports.txt
+          if grep -vE '^127\.0\.0\.1:' ports.txt; then echo "emulator port exposed beyond loopback"; exit 1; fi
+
+  compose-make-smoke:
+    # Proves the developer entry points work on a real Docker host: `make dev-aws` brings up the
+    # hardened compose stack (PG18 + Keycloak + Floci AWS) and `make clean-test-environment`
+    # tears it down. Ports must be loopback-only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make dev-aws
+        run: make dev-aws
+      - name: Compose state and loopback-only ports
+        run: |
+          docker compose --project-directory deployment/compose -f deployment/compose/compose.yaml --env-file deployment/compose/.env --profile aws ps
+          ss -ltnH | awk '{print $4}' | grep -E ':(5432|8080|4566)$' | tee ports.txt
+          if grep -vE '^127\.0\.0\.1:' ports.txt; then echo "port exposed beyond loopback"; exit 1; fi
+          curl -fsS http://127.0.0.1:8080/realms/axiom/.well-known/openid-configuration >/dev/null
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --project-directory deployment/compose -f deployment/compose/compose.yaml --env-file deployment/compose/.env --profile aws logs --tail 80
+      - name: make clean-test-environment
+        if: always()
+        run: make clean-test-environment

@@ -1,0 +1,27 @@
+[package]
+name = "axiom-cloud-aws"
+description = "AWS adapters (official aws-sdk-rust): S3 object storage, Secrets Manager, KMS envelope keys, SQS queues"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-cloud = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+tokio = { workspace = true }
+aws-sdk-s3 = { workspace = true }
+aws-sdk-sqs = { workspace = true }
+aws-sdk-secretsmanager = { workspace = true }
+aws-sdk-kms = { workspace = true }
+
+[dev-dependencies]
+axiom-evidence = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
