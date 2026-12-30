@@ -8,3 +8,7 @@
 !.env.example
 *.pem
 *.key
+
+# web
+apps/web/node_modules/
+apps/web/dist/

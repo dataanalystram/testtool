@@ -1,0 +1,26 @@
+body { margin: 0; font-family: system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }
+.app { max-width: 1400px; margin: 0 auto; padding: 0 16px 32px; }
+.synthetic-banner { background: #fff3cd; border: 1px solid #e0b100; padding: 6px 12px; font-weight: 600; font-size: 13px; }
+header { display: flex; align-items: center; gap: 16px; justify-content: space-between; }
+nav { display: flex; gap: 4px; margin: 8px 0 16px; flex-wrap: wrap; }
+button { cursor: pointer; border: 1px solid #c9d1d9; background: #fff; border-radius: 6px; padding: 4px 10px; }
+button.active, li.active { background: #ddf4ff; border-color: #54aeff; }
+button.small { font-size: 11px; padding: 1px 6px; margin: 2px; }
+table { border-collapse: collapse; width: 100%; background: #fff; font-size: 13px; }
+td, th { border: 1px solid #d0d7de; padding: 4px 6px; text-align: left; vertical-align: top; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.error { background: #ffebe9; border: 1px solid #ff8182; padding: 6px; margin: 6px 0; }
+.note { background: #ddf4ff; border: 1px solid #54aeff; padding: 6px; margin: 6px 0; }
+.hint { color: #57606a; font-size: 12px; }
+.mono { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; }
+.list { list-style: none; padding: 0; } .list li { padding: 4px; cursor: pointer; border-bottom: 1px solid #eee; }
+.tag { background: #eaeef2; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+.syn { color: #9a6700; font-size: 11px; border: 1px solid #e0b100; border-radius: 4px; padding: 0 3px; }
+.redacted td { color: #8c959f; font-style: italic; }
+.assert { border-radius: 4px; padding: 0 4px; font-size: 11px; color: #fff; }
+.assert.fact { background: #1a7f37; } .assert.inferred { background: #0969da; } .assert.predicted { background: #8250df; }
+.card { background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
+.link { cursor: pointer; color: #0969da; }
+.cy { height: 600px; background: #fff; border: 1px solid #d0d7de; }
+textarea { width: 100%; font-family: ui-monospace, monospace; }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }

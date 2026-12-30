@@ -120,6 +120,30 @@ jobs:
             target/nextest/ci/junit.xml
           if-no-files-found: warn
 
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: "22.24.0"
+      - name: Install (lockfile, no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npx vite build
+      - name: npm audit (high and critical fail)
+        run: npm audit --audit-level=high
+
   supply-chain:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
