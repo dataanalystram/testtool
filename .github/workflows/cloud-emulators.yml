@@ -1,4 +1,5 @@
 # Stage B: provider adapters against cloud EMULATORS (Floci AWS / GCP / Azure + Azurite).
+# The SAME shared contract suite (crates/cloud/src/contract.rs) runs against every provider.
 # Emulator results are evidence of functional behaviour only, never of authentication,
 # authorisation, key custody or tenant isolation (docs/adr/MULTICLOUD_TESTING.md).
 #
@@ -11,7 +12,8 @@ name: ci-stage-b-emulators
 
 on:
   push:
-    branches: ["main", "build/**"]
+    # Every push on every branch (owner instruction, 30 Dec 2026).
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -68,6 +70,9 @@ jobs:
           exit 1
       - name: Shared cloud contract suite against Floci AWS (S3, Secrets Manager, KMS, SQS)
         run: cargo nextest run -p axiom-cloud-aws --locked --profile ci
+      - name: Contract summary (passed / failed / skipped are counted separately)
+        if: always()
+        run: python3 .github/scripts/contract_summary.py evidence-out >> "$GITHUB_STEP_SUMMARY"
       - name: Floci logs on failure
         if: failure()
         run: docker logs floci-aws | tail -200
@@ -80,39 +85,137 @@ jobs:
             target/nextest/ci/junit.xml
           if-no-files-found: warn
 
-  gcp-azure-emulator-smoke:
-    # Adapters for GCP / Azure are not written yet (docs/BUILD_ROADMAP.md). This job proves the
-    # pinned emulators start under the hardened flags and answer on loopback, so the adapter
-    # work can plug straight in. It is NOT contract evidence.
+  gcp-floci-contract:
+    # Shared contract suite + BYOC project-separation checks against floci-gcp 0.16.0 with the
+    # official google-cloud-rust clients pointed at loopback (anonymous credentials, no metadata
+    # server). floci-gcp runs with auth OFF: functional evidence only.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
+    env:
+      AXIOM_TEST_GCP_ENDPOINT: http://127.0.0.1:4588
+      AXIOM_REQUIRE_EMULATORS: "1"
+      AXIOM_EVIDENCE_DIR: ${{ github.workspace }}/evidence-out
+      AXIOM_CONTRACT_SUMMARY: ${{ github.workspace }}/evidence-out/contract-summary.jsonl
+      # Belt and braces: even if some code path asked for ADC it must not find any.
+      GOOGLE_APPLICATION_CREDENTIALS: /nonexistent
+      NO_GCE_CHECK: "true"
     steps:
-      - name: Start floci-gcp 0.16.0, floci-az 0.20.0, Azurite 3.38.0 (loopback only)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start floci-gcp 0.16.0 (loopback, no Docker socket, resource-limited)
         run: |
+          mkdir -p evidence-out
+          docker run -d --name floci-gcp -p 127.0.0.1:4588:4588 \
+            --security-opt no-new-privileges:true --memory 2g --cpus 1.5 --pids-limit 512 \
+            "$FLOCI_GCP_IMAGE"
+      - name: Toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: cargo-nextest@0.9.155
+      - name: Build GCP adapter tests
+        run: cargo nextest run -p axiom-cloud-gcp --locked --no-run
+      - name: Wait for floci-gcp
+        run: |
+          for i in $(seq 1 90); do
+            curl -fsS http://127.0.0.1:4588/_floci/health >/dev/null 2>&1 && { echo ready; exit 0; }
+            sleep 2
+          done
+          docker logs floci-gcp | tail -100; exit 1
+      - name: Shared cloud contract suite against floci-gcp (GCS, Secret Manager, Cloud KMS, Pub/Sub) + BYOC
+        run: cargo nextest run -p axiom-cloud-gcp --locked --profile ci
+      - name: Contract summary (passed / failed / skipped are counted separately)
+        if: always()
+        run: python3 .github/scripts/contract_summary.py evidence-out >> "$GITHUB_STEP_SUMMARY"
+      - name: floci-gcp logs on failure
+        if: failure()
+        run: docker logs floci-gcp | tail -200
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-stage-b-gcp
+          path: |
+            evidence-out/
+            target/nextest/ci/junit.xml
+          if-no-files-found: warn
+
+  azure-emulators-contract:
+    # Shared contract suite against floci-az 0.20.0 (Blob, Key Vault secrets + keys, Storage
+    # Queues) and Azurite 3.38.0 (Blob incl. versioning probe, Queues, BYOC account separation).
+    # Azurite account keys are random per run; nothing secret is stored in the repository.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      AXIOM_TEST_AZURE_ENDPOINT: http://127.0.0.1:4577
+      AXIOM_TEST_AZURITE_BLOB: http://127.0.0.1:10000
+      AXIOM_TEST_AZURITE_QUEUE: http://127.0.0.1:10001
+      AXIOM_REQUIRE_EMULATORS: "1"
+      AXIOM_EVIDENCE_DIR: ${{ github.workspace }}/evidence-out
+      AXIOM_CONTRACT_SUMMARY: ${{ github.workspace }}/evidence-out/contract-summary.jsonl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Per-run random Azurite account keys (masked)
+        run: |
+          ka=$(openssl rand -base64 64 | tr -d '\n'); kb=$(openssl rand -base64 64 | tr -d '\n')
+          echo "::add-mask::$ka"; echo "::add-mask::$kb"
+          { echo "AXIOM_TEST_AZURITE_KEY=$ka"; echo "AXIOM_TEST_AZURITE_KEY_B=$kb"; } >> "$GITHUB_ENV"
+      - name: Start floci-az 0.20.0 and Azurite 3.38.0 (loopback only, no Docker socket)
+        run: |
+          mkdir -p evidence-out
           common="--security-opt no-new-privileges:true --memory 1500m --cpus 1 --pids-limit 512"
-          docker run -d --name floci-gcp -p 127.0.0.1:4588:4588 $common "$FLOCI_GCP_IMAGE"
           docker run -d --name floci-az -p 127.0.0.1:4577:4577 $common "$FLOCI_AZ_IMAGE"
-          docker run -d --name azurite -p 127.0.0.1:10000:10000 --read-only --tmpfs /data:rw,size=256m $common \
-            "$AZURITE_IMAGE" azurite-blob --blobHost 0.0.0.0 --location /data --skipApiVersionCheck --disableTelemetry
-      - name: Wait for readiness
+          docker run -d --name azurite -p 127.0.0.1:10000:10000 -p 127.0.0.1:10001:10001 \
+            --read-only --tmpfs /data:rw,size=256m $common \
+            -e AZURITE_ACCOUNTS="axiomci:${AXIOM_TEST_AZURITE_KEY};axiomtenantb:${AXIOM_TEST_AZURITE_KEY_B}" \
+            "$AZURITE_IMAGE" azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --location /data \
+            --skipApiVersionCheck --disableTelemetry
+      - name: Toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: cargo-nextest@0.9.155
+      - name: Build Azure adapter tests
+        run: cargo nextest run -p axiom-cloud-azure --locked --no-run
+      - name: Wait for emulators
         run: |
-          wait_for() { name=$1; shift
+          wait_for() { name=$1; url=$2
             for i in $(seq 1 90); do
-              for u in "$@"; do
-                code=$(curl -s -o /dev/null -w '%{http_code}' "$u" || true)
-                if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then echo "$name ready: $u -> $code"; return 0; fi
-              done
+              code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || true)
+              if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then echo "$name ready ($code)"; return 0; fi
               sleep 2
             done
-            echo "$name NOT ready"; docker logs "$name" | tail -80; return 1
+            docker logs "$name" | tail -80; return 1
           }
-          wait_for floci-gcp http://127.0.0.1:4588/_floci/health http://127.0.0.1:4588/health
-          wait_for floci-az http://127.0.0.1:4577/_floci/health http://127.0.0.1:4577/health
-          wait_for azurite "http://127.0.0.1:10000/devstoreaccount1?comp=list"
+          wait_for floci-az http://127.0.0.1:4577/_floci/health
+          wait_for azurite http://127.0.0.1:10000/
+          wait_for azurite http://127.0.0.1:10001/
       - name: Ports are loopback-only
         run: |
-          ss -ltnH | awk '{print $4}' | grep -E ':(4588|4577|10000)$' | tee ports.txt
+          ss -ltnH | awk '{print $4}' | grep -E ':(4577|10000|10001)$' | tee ports.txt
           if grep -vE '^127\.0\.0\.1:' ports.txt; then echo "emulator port exposed beyond loopback"; exit 1; fi
+      - name: Shared cloud contract suite against floci-az + Azurite + BYOC
+        run: cargo nextest run -p axiom-cloud-azure --locked --profile ci
+      - name: Contract summary (passed / failed / skipped are counted separately)
+        if: always()
+        run: python3 .github/scripts/contract_summary.py evidence-out >> "$GITHUB_STEP_SUMMARY"
+      - name: Emulator logs on failure
+        if: failure()
+        run: |
+          docker logs floci-az | tail -150
+          docker logs azurite | tail -100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-stage-b-azure
+          path: |
+            evidence-out/
+            target/nextest/ci/junit.xml
+          if-no-files-found: warn
 
   compose-make-smoke:
     # Proves the developer entry points work on a real Docker host: `make dev-aws` brings up the
