@@ -15,6 +15,7 @@ members = [
     "crates/cloud-gcp",
     "crates/cloud-azure",
     "tests/recovery",
+    "tests/cloud-e2e",
 ]
 
 [workspace.package]
