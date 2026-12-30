@@ -23,6 +23,8 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+pub mod ontology_routes;
+
 use axiom_audit::{AuditEvent, Decision as AuditDecision, Outcome, append, append_standalone};
 use axiom_authorization::{
     Action, Channel, Classification, Denied, Enforcer, POLICY_RESOURCE, RequestContext, Resource, Subject, SubjectKind, Verb,
@@ -60,7 +62,7 @@ impl ApiError {
     pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>, rid: &RequestId) -> Self {
         Self { status, code, message: message.into(), correlation_id: rid.0.clone() }
     }
-    fn internal(rid: &RequestId, what: &str) -> Self {
+    pub(crate) fn internal(rid: &RequestId, what: &str) -> Self {
         tracing::error!(correlation_id = %rid.0, error = %what, "internal error");
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error", rid)
     }
@@ -124,7 +126,7 @@ impl RateLimiter {
     }
 }
 
-struct Inner {
+pub(crate) struct Inner {
     validator: TokenValidator,
     enforcer: Enforcer,
     tdb: TenantDb,
@@ -133,7 +135,7 @@ struct Inner {
 
 #[derive(Clone)]
 pub struct AppState {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -158,6 +160,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities", post(create_entity))
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
+        .merge(ontology_routes::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
@@ -268,11 +271,11 @@ pub fn subject_for(p: &Principal) -> Subject {
     }
 }
 
-fn bound_principal(p: &Principal) -> BoundPrincipal {
+pub(crate) fn bound_principal(p: &Principal) -> BoundPrincipal {
     BoundPrincipal::new(p.subject.clone(), p.kind.actor_type(), p.mfa)
 }
 
-fn req_ctx() -> RequestContext {
+pub(crate) fn req_ctx() -> RequestContext {
     RequestContext { now: Utc::now(), channel: Channel::Rest, approval_ref: None }
 }
 
@@ -285,7 +288,14 @@ fn check_tenant_header(p: &Principal, headers: &HeaderMap, rid: &RequestId) -> R
 }
 
 /// Record a denial in its own transaction (survives the business rollback). Never masks the 403.
-async fn audit_denial(st: &AppState, ctx: &TenantContext, resource_type: &str, resource_id: Option<String>, action: &str, policy: String) {
+pub(crate) async fn audit_denial(
+    st: &AppState,
+    ctx: &TenantContext,
+    resource_type: &str,
+    resource_id: Option<String>,
+    action: &str,
+    policy: String,
+) {
     let ev = AuditEvent::new(resource_type, resource_id, action, AuditDecision::Deny, Outcome::Denied).policy(policy);
     if let Err(e) = append_standalone(&st.inner.tdb, ctx, &ev).await {
         tracing::error!(correlation_id = %ctx.correlation_id(), error = %e, "failed to record denial audit event");

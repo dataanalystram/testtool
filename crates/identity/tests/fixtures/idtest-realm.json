@@ -30,6 +30,9 @@
       },
       {
         "name": "axiom-ontology-admin"
+      },
+      {
+        "name": "axiom-marking-finance"
       }
     ]
   },
@@ -335,6 +338,28 @@
         {
           "type": "password",
           "value": "Olga-local-only-pass-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "fiona",
+      "enabled": true,
+      "email": "fiona@axiom.test",
+      "emailVerified": true,
+      "firstName": "Fiona",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-analyst",
+        "axiom-marking-finance"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Fiona-local-only-pass-1",
           "temporary": false
         }
       ]
