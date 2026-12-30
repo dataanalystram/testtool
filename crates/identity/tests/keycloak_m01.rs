@@ -429,6 +429,77 @@ async fn keycloak_identity_lifecycle() {
         ),
     );
 
+    // KCM-003b Axiom-visible MFA: a client-bound copy of the direct-grant flow carries
+    // authentication references (pwd, otp) so the token's amr claim states the methods used.
+    let harness_id = {
+        let (_, v) = kc.admin(Method::GET, &format!("/{REALM}/clients?clientId={}", HARNESS.0), None).await;
+        v[0]["id"].as_str().unwrap_or_default().to_string()
+    };
+    let copy = kc
+        .admin(
+            Method::POST,
+            &format!("/{REALM}/authentication/flows/direct%20grant/copy"),
+            Some(json!({"newName": "axiom-direct-grant-mfa"})),
+        )
+        .await
+        .0;
+    let (_, execs) = kc.admin(Method::GET, &format!("/{REALM}/authentication/flows/axiom-direct-grant-mfa/executions"), None).await;
+    let mut refs = Vec::new();
+    for e in execs.as_array().cloned().unwrap_or_default() {
+        let reference = match e["providerId"].as_str() {
+            Some("direct-grant-validate-password") => "pwd",
+            Some("direct-grant-validate-otp") => "otp",
+            _ => continue,
+        };
+        let id = e["id"].as_str().unwrap_or_default().to_string();
+        let st = kc
+            .admin(
+                Method::POST,
+                &format!("/{REALM}/authentication/executions/{id}/config"),
+                Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference}})),
+            )
+            .await
+            .0;
+        refs.push(format!("{reference}:{st}"));
+    }
+    let (_, flows) = kc.admin(Method::GET, &format!("/{REALM}/authentication/flows"), None).await;
+    let flow_id = flows
+        .as_array()
+        .and_then(|a| a.iter().find(|f| f["alias"] == "axiom-direct-grant-mfa"))
+        .and_then(|f| f["id"].as_str())
+        .unwrap_or_default()
+        .to_string();
+    let (_, mut client_rep) = kc.admin(Method::GET, &format!("/{REALM}/clients/{harness_id}"), None).await;
+    client_rep["authenticationFlowBindingOverrides"] = json!({"direct_grant": flow_id});
+    let bind = kc.admin(Method::PUT, &format!("/{REALM}/clients/{harness_id}"), Some(client_rep)).await.0;
+    let mapper = kc
+        .admin(
+            Method::POST,
+            &format!("/{REALM}/clients/{harness_id}/protocol-mappers/models"),
+            Some(json!({"name": "amr", "protocol": "openid-connect", "protocolMapper": "oidc-amr-mapper", "config": {"access.token.claim": "true", "introspection.token.claim": "true"}})),
+        )
+        .await
+        .0;
+    tokio::time::sleep(std::time::Duration::from_secs(61)).await; // let the quick-login lockout from KCM-003 expire
+    let (s_mfa, t_mfa) = kc.password(HARNESS, "bob", "Bob-local-only-pass-1", Some(&totp(BOB_TOTP_SECRET))).await;
+    let mfa_token = t_mfa["access_token"].as_str().unwrap_or_default().to_string();
+    let amr = if mfa_token.is_empty() { Value::Null } else { jwt_claims(&mfa_token)["amr"].clone() };
+    let p_mfa = validator.validate(&mfa_token).await;
+    let (s_pw, t_pw) = kc.password(HARNESS, "alice", "Alice-local-only-pass-1", None).await;
+    let p_pw = validator.validate(t_pw["access_token"].as_str().unwrap_or_default()).await;
+    let ok =
+        s_mfa == StatusCode::OK && p_mfa.as_ref().is_ok_and(|p| p.mfa) && s_pw == StatusCode::OK && p_pw.as_ref().is_ok_and(|p| !p.mfa);
+    record(
+        "KCM-003b-mfa-claim-visible-to-axiom",
+        "bob (password+TOTP) token carries amr with otp -> principal.mfa=true; alice (password only) -> mfa=false",
+        ok,
+        format!(
+            "copy={copy} refs={refs:?} bind={bind} mapper={mapper} bob={s_mfa} amr={amr} err={} alice={s_pw} p_mfa={:?}",
+            t_mfa.get("error_description").cloned().unwrap_or_default(),
+            p_mfa.as_ref().map(|p| p.mfa)
+        ),
+    );
+
     // KCM-004 customer identity federation: carol signs in at the customer IdP (second realm) and
     // arrives in Axiom as a brokered human whose tenant comes from the IdP mapping, not from input.
     let mut cb = Browser::new();
