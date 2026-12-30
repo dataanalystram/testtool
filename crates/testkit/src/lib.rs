@@ -18,11 +18,14 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
-use axiom_tenancy::{TenancyError, TenantBinder, TenantContext, TenantDb, TenantTx};
+use axiom_tenancy::{BindingScope, Isolation, TenancyError, TenantBinder, TenantContext, TenantDb, TenantTx};
 use hmac::{Hmac, Mac};
 use rand::RngCore;
 
 pub const BOOTSTRAP_SQL: &str = include_str!("../../../deployment/postgres/bootstrap.sql");
+
+/// Deployment id every test database is configured with (`axiom.configure_deployment`).
+pub const TEST_DEPLOYMENT: &str = "axiom-test";
 
 /// Advisory-lock key serialising cluster-wide role setup across concurrent test processes.
 const ROLE_SETUP_LOCK: i64 = 0x6178_696f_6d5f_726f; // "axiom_ro"
@@ -106,7 +109,8 @@ impl TestDb {
 
         let mut key = vec![0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut key);
-        let binder = TenantBinder::new("test-key", key.clone()).expect("binder");
+        let scope = BindingScope::new(TEST_DEPLOYMENT, Isolation::Pooled, &name, "axiom_app").expect("scope");
+        let binder = TenantBinder::new("test-key", key.clone(), scope).expect("binder");
         let lazy = PgPool::connect_lazy_with(base.clone());
         let db = TestDb {
             binding_key: key.clone(),
@@ -128,6 +132,11 @@ impl TestDb {
             .execute(&migrator)
             .await
             .expect("install binding key");
+        sqlx::query("SELECT axiom.configure_deployment($1, 'pooled', 300)")
+            .bind(TEST_DEPLOYMENT)
+            .execute(&migrator)
+            .await
+            .expect("configure deployment identity");
         migrator.close().await;
 
         let app = db.pool_for("axiom_app", 8, None).await;
@@ -181,8 +190,35 @@ impl TestDb {
         for s in stmts {
             sqlx::raw_sql(sqlx::AssertSqlSafe(s)).execute(&self.admin).await.expect("silo setup");
         }
+        sqlx::query("SELECT axiom.configure_deployment($1, 'silo', 300)")
+            .bind(TEST_DEPLOYMENT)
+            .execute(&self.admin)
+            .await
+            .expect("configure silo deployment identity");
         let pool = self.pool_for(&login, 4, None).await;
         (login, pool)
+    }
+
+    /// The binder for a silo login created by [`TestDb::make_silo`] (same key, silo scope).
+    pub fn silo_binder(&self, login: &str) -> TenantBinder {
+        self.binder.with_scope(BindingScope::new(TEST_DEPLOYMENT, Isolation::Silo, &self.name, login).expect("silo scope"))
+    }
+
+    /// A token spec for `tenant` and transaction `xact` with this database's valid defaults
+    /// (pooled scope, `axiom_app`, key `test-key`, 60 s expiry, fresh nonce). Tests mutate fields.
+    pub fn token(&self, tenant: Uuid, xact: i64) -> TokenSpec {
+        TokenSpec {
+            key: self.binding_key.clone(),
+            tenant: tenant.to_string(),
+            exp_unix: now_unix() + 60,
+            nonce: nonce(),
+            xact,
+            deployment: TEST_DEPLOYMENT.into(),
+            isolation: "pooled".into(),
+            database: self.name.clone(),
+            role: "axiom_app".into(),
+            key_id: "test-key".into(),
+        }
     }
 
     /// Try to open a single connection as `role` to database `database` (for negative tests).
@@ -205,13 +241,43 @@ impl TestDb {
     }
 }
 
-/// Craft a binding token from explicit parts, signed with `key` (attack tests only).
-/// Mirrors the `v1.<tenant>.<exp>.<nonce>.<key id>.<hmac>` format verified by `axiom.bind_tenant`.
-pub fn craft_token(key: &[u8], tenant: &str, exp_unix: i64, nonce: &str, key_id: &str) -> String {
-    let signed = format!("v1|{tenant}|{exp_unix}|{nonce}|{key_id}");
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("hmac key");
-    m.update(signed.as_bytes());
-    format!("v1.{tenant}.{exp_unix}.{nonce}.{key_id}.{}", hex::encode(m.finalize().into_bytes()))
+/// Explicit parts of a v2 binding token (attack tests only).
+/// Mirrors `v2.<tenant>.<exp>.<nonce>.<xact>.<deployment>.<isolation>.<database>.<role>.<key id>.<hmac>`.
+#[derive(Debug, Clone)]
+pub struct TokenSpec {
+    pub key: Vec<u8>,
+    pub tenant: String,
+    pub exp_unix: i64,
+    pub nonce: String,
+    pub xact: i64,
+    pub deployment: String,
+    pub isolation: String,
+    pub database: String,
+    pub role: String,
+    pub key_id: String,
+}
+
+impl TokenSpec {
+    /// Sign the spec with `self.key`.
+    pub fn craft(&self) -> String {
+        let body = format!(
+            "v2|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            self.tenant, self.exp_unix, self.nonce, self.xact, self.deployment, self.isolation, self.database, self.role, self.key_id
+        );
+        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("hmac key");
+        m.update(body.as_bytes());
+        format!("{}.{}", body.replace('|', "."), hex::encode(m.finalize().into_bytes()))
+    }
+}
+
+/// The current transaction id on `conn` (assigns one if needed).
+pub async fn current_xact(conn: &mut sqlx::PgConnection) -> i64 {
+    sqlx::query_scalar("SELECT pg_current_xact_id()::text::bigint").fetch_one(conn).await.expect("pg_current_xact_id")
+}
+
+/// Is `AXIOM_REQUIRE_INTEGRATION=1` set (CI)? Then a missing dependency is a failure, not a skip.
+pub fn integration_required() -> bool {
+    std::env::var("AXIOM_REQUIRE_INTEGRATION").as_deref() == Ok("1")
 }
 
 /// Current unix time in seconds.

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use axiom_evidence::Evidence;
 use axiom_tenancy::{ActorType, SiloTarget, TenancyError, TenantContext, TenantDb, TenantId, TenantTx};
-use axiom_testkit::{TestDb, craft_token, nonce, now_unix};
+use axiom_testkit::{TestDb, TokenSpec};
 use uuid::Uuid;
 
 const SUITE: &str = "tenant-silo-mode";
@@ -60,8 +60,8 @@ async fn pooled_and_silo_modes() {
     let (login_b, pool_b) = silo_b.make_silo().await;
 
     let silo = TenantDb::silo(HashMap::from([
-        (TenantId::from_uuid(ta), SiloTarget { pool: pool_a.clone(), binder: silo_a.binder.clone() }),
-        (TenantId::from_uuid(tb), SiloTarget { pool: pool_b.clone(), binder: silo_b.binder.clone() }),
+        (TenantId::from_uuid(ta), SiloTarget { pool: pool_a.clone(), binder: silo_a.silo_binder(&login_a) }),
+        (TenantId::from_uuid(tb), SiloTarget { pool: pool_b.clone(), binder: silo_b.silo_binder(&login_b) }),
     ]));
 
     // SM-001 identical application code in both modes; each tenant sees only its own rows.
@@ -113,11 +113,17 @@ async fn pooled_and_silo_modes() {
     );
 
     // SM-004 tokens do not travel between silos: B's tenant/key are meaningless in A.
-    let tok_b_key_b = craft_token(&silo_b.binding_key, &tb.to_string(), now_unix() + 60, &nonce(), "test-key");
-    let tok_b_key_a = craft_token(&silo_a.binding_key, &tb.to_string(), now_unix() + 60, &nonce(), "test-key");
-    let r1 = TenantTx::begin_with_token(&pool_a, &tok_b_key_b, &ctx(tb)).await;
-    let r2 = TenantTx::begin_with_token(&pool_a, &tok_b_key_a, &ctx(tb)).await;
-    let misrouted = TenantTx::begin(&pool_a, &silo_b.binder, &ctx(tb)).await;
+    // B's key and B's scope, presented to A's pool.
+    let r1 = TenantTx::begin_with(&pool_a, &ctx(tb), |x| {
+        TokenSpec { isolation: "silo".into(), role: login_b.clone(), ..silo_b.token(tb, x) }.craft()
+    })
+    .await;
+    // A's key and A's scope, for B's tenant (unknown in A).
+    let r2 = TenantTx::begin_with(&pool_a, &ctx(tb), |x| {
+        TokenSpec { isolation: "silo".into(), role: login_a.clone(), ..silo_a.token(tb, x) }.craft()
+    })
+    .await;
+    let misrouted = TenantTx::begin(&pool_a, &silo_b.silo_binder(&login_b), &ctx(tb)).await;
     let ok = [&r1, &r2, &misrouted].iter().all(|r| matches!(r, Err(TenancyError::TenantRejected)));
     record(
         "SM-004-cross-silo-tokens-rejected",

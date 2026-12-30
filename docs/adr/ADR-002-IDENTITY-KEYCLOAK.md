@@ -1,6 +1,6 @@
 # ADR-002: Identity — Keycloak as OIDC broker, tenant from the token only
 
-- Status: Accepted (M0) · Date: 2026-12-30
+- Status: Accepted — confirmed by owner 2026-12-30 · Date: 2026-12-30
 
 ## Context
 Directive §6.2 requires Keycloak, SSO with customer identity providers, MFA, and distinct
@@ -32,3 +32,12 @@ revoked session, principal kinds, oversized token, tenant from body) and `keyclo
 ## Open
 Realm export is validated only by importing it into Keycloak in CI; a production realm needs
 SMTP, real IdP metadata, admin-console hardening and HA — M1/M8.
+
+## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+Confirmed: **Keycloak is the identity broker**, including customer SSO federation. M0.1 adds:
+- separate realm configurations for development (`deployment/keycloak/axiom-realm.json`, imported
+  in CI, test-only secrets) and production (`deployment/keycloak/prod/axiom-realm.prod.json`: no
+  direct-access grants, no static client secrets, MFA required, brute-force protection, no test users);
+- live tests for human login, MFA (TOTP) enforcement, customer IdP federation (a second realm acts
+  as the customer IdP), session revocation, membership change, offboarding, signing-key rotation and
+  service-account restrictions (`crates/identity/tests/keycloak_m01.rs`).

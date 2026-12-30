@@ -97,50 +97,131 @@ pub enum TenancyError {
     UnknownTenant,
     #[error("binding key must be at least 32 bytes")]
     WeakKey,
+    #[error("invalid binding scope value: {0}")]
+    InvalidScope(String),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 }
 
+/// Isolation mode named in a binding token and in `axiom.deployment_identity`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Isolation {
+    Pooled,
+    Silo,
+    Byoc,
+}
+
+impl Isolation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Isolation::Pooled => "pooled",
+            Isolation::Silo => "silo",
+            Isolation::Byoc => "byoc",
+        }
+    }
+}
+
+/// The deployment and database security context a token is valid for (R1 / M0.1).
+/// `axiom.bind_tenant()` rejects a token whose scope differs from the database's own
+/// `axiom.deployment_identity`, `current_database()` or `session_user`, so a token minted for one
+/// deployment, silo, database or login is useless anywhere else.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BindingScope {
+    pub deployment_id: String,
+    pub isolation: Isolation,
+    pub database: String,
+    pub db_role: String,
+}
+
+impl BindingScope {
+    pub fn new(deployment_id: &str, isolation: Isolation, database: &str, db_role: &str) -> Result<Self, TenancyError> {
+        for v in [deployment_id, database, db_role] {
+            if !scope_value_ok(v) {
+                return Err(TenancyError::InvalidScope(v.to_string()));
+            }
+        }
+        Ok(Self { deployment_id: deployment_id.into(), isolation, database: database.into(), db_role: db_role.into() })
+    }
+}
+
+/// Scope values travel inside the dot-separated token: lowercase `[a-z0-9_-]{1,63}` only.
+pub fn scope_value_ok(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 63 && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 /// Mints tenant-binding tokens. Holds the HMAC key (from the secret manager); never logged.
+///
+/// Token format v2 (R1 fix, ADR-005 addendum / ADR-007):
+/// `v2.<tenant>.<exp>.<nonce>.<xact>.<deployment>.<isolation>.<database>.<role>.<key id>.<hmac>`
+/// signed over the first ten fields joined by `|`. `<xact>` is the full 64-bit id of the
+/// transaction the token may bind (`pg_current_xact_id()`); transaction ids are never reused, so
+/// a token cannot bind again after its transaction rolls back, commits or its backend dies.
 #[derive(Clone)]
 pub struct TenantBinder {
     key_id: String,
     secret: Vec<u8>,
     ttl: Duration,
+    scope: BindingScope,
 }
 
 impl fmt::Debug for TenantBinder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TenantBinder").field("key_id", &self.key_id).field("secret", &"<redacted>").field("ttl", &self.ttl).finish()
+        f.debug_struct("TenantBinder")
+            .field("key_id", &self.key_id)
+            .field("secret", &"<redacted>")
+            .field("ttl", &self.ttl)
+            .field("scope", &self.scope)
+            .finish()
     }
 }
 
 impl TenantBinder {
-    pub fn new(key_id: &str, secret: Vec<u8>) -> Result<Self, TenancyError> {
+    pub fn new(key_id: &str, secret: Vec<u8>, scope: BindingScope) -> Result<Self, TenancyError> {
         if secret.len() < 32 {
             return Err(TenancyError::WeakKey);
         }
-        Ok(Self { key_id: key_id.to_string(), secret, ttl: Duration::from_secs(60) })
+        if key_id.is_empty() || key_id.len() > 64 || !key_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+            return Err(TenancyError::InvalidScope(key_id.to_string()));
+        }
+        Ok(Self { key_id: key_id.to_string(), secret, ttl: Duration::from_secs(60), scope })
+    }
+
+    /// The same key with another scope (for example a silo login).
+    pub fn with_scope(&self, scope: BindingScope) -> Self {
+        Self { scope, ..self.clone() }
     }
 
     pub fn key_id(&self) -> &str {
         &self.key_id
     }
 
-    /// Produce a single-use token for `tenant`, valid for the binder TTL (default 60 s).
-    pub fn mint(&self, tenant: TenantId) -> String {
-        self.mint_at(tenant, SystemTime::now() + self.ttl)
+    pub fn scope(&self) -> &BindingScope {
+        &self.scope
+    }
+
+    /// Produce a single-use token for `tenant` and transaction `xact`, valid for the binder TTL.
+    pub fn mint_for(&self, tenant: TenantId, xact: i64) -> String {
+        self.mint_for_at(tenant, xact, SystemTime::now() + self.ttl)
     }
 
     /// Mint with an explicit expiry (used by tests to prove expiry enforcement).
-    pub fn mint_at(&self, tenant: TenantId, expires: SystemTime) -> String {
+    pub fn mint_for_at(&self, tenant: TenantId, xact: i64, expires: SystemTime) -> String {
         let exp = expires.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
         let mut nonce = [0u8; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
         let nonce = hex::encode(nonce);
-        let signed = format!("v1|{tenant}|{exp}|{nonce}|{}", self.key_id);
-        let mac = self.sign(signed.as_bytes());
-        format!("v1.{tenant}.{exp}.{nonce}.{}.{mac}", self.key_id)
+        let s = &self.scope;
+        let body = format!(
+            "v2|{tenant}|{exp}|{nonce}|{xact}|{}|{}|{}|{}|{}",
+            s.deployment_id,
+            s.isolation.as_str(),
+            s.database,
+            s.db_role,
+            self.key_id
+        );
+        let mac = self.sign(body.as_bytes());
+        format!("{}.{mac}", body.replace('|', "."))
     }
 
     fn sign(&self, msg: &[u8]) -> String {
@@ -159,14 +240,27 @@ pub struct TenantTx {
 }
 
 impl TenantTx {
+    /// Begin a transaction, read its transaction id, mint a token for exactly that transaction
+    /// and bind it. Works unchanged behind PgBouncer transaction pooling (one transaction).
     pub async fn begin(pool: &PgPool, binder: &TenantBinder, ctx: &TenantContext) -> Result<Self, TenancyError> {
-        let token = binder.mint(ctx.tenant_id);
-        Self::begin_with_token(pool, &token, ctx).await
+        Self::begin_with(pool, ctx, |xact| binder.mint_for(ctx.tenant_id, xact)).await
     }
 
-    /// Lower-level entry used by tests to submit crafted tokens.
-    pub async fn begin_with_token(pool: &PgPool, token: &str, ctx: &TenantContext) -> Result<Self, TenancyError> {
+    /// Lower-level entry used by tests: `make_token` receives this transaction's id.
+    pub async fn begin_with(pool: &PgPool, ctx: &TenantContext, make_token: impl FnOnce(i64) -> String) -> Result<Self, TenancyError> {
         let mut tx = pool.begin().await?;
+        let xact: i64 = sqlx::query_scalar("SELECT pg_current_xact_id()::text::bigint").fetch_one(&mut *tx).await?;
+        let token = make_token(xact);
+        Self::bind_in(tx, &token, ctx).await
+    }
+
+    /// Submit a fixed (pre-crafted) token in a fresh transaction (negative tests).
+    pub async fn begin_with_token(pool: &PgPool, token: &str, ctx: &TenantContext) -> Result<Self, TenancyError> {
+        let tx = pool.begin().await?;
+        Self::bind_in(tx, token, ctx).await
+    }
+
+    async fn bind_in(mut tx: Transaction<'static, Postgres>, token: &str, ctx: &TenantContext) -> Result<Self, TenancyError> {
         let bound: Result<Uuid, sqlx::Error> = sqlx::query_scalar("SELECT axiom.bind_tenant($1)").bind(token).fetch_one(&mut *tx).await;
         match bound {
             Ok(t) if t == ctx.tenant_id.as_uuid() => Ok(Self { tx, ctx: ctx.clone() }),
@@ -254,22 +348,43 @@ impl TenantDb {
 mod tests {
     use super::*;
 
+    fn scope() -> BindingScope {
+        BindingScope::new("dep-1", Isolation::Pooled, "axiom_db", "axiom_app").unwrap()
+    }
+
     #[test]
     fn token_format_and_uniqueness() {
-        let b = TenantBinder::new("k1", vec![7u8; 32]).unwrap();
+        let b = TenantBinder::new("k1", vec![7u8; 32], scope()).unwrap();
         let t = TenantId::from_uuid(Uuid::nil());
-        let a = b.mint(t);
-        let c = b.mint(t);
+        let a = b.mint_for(t, 42);
+        let c = b.mint_for(t, 42);
         assert_ne!(a, c, "nonces make every token unique");
         let parts: Vec<&str> = a.split('.').collect();
-        assert_eq!(parts.len(), 6);
-        assert_eq!(parts[0], "v1");
-        assert_eq!(parts[5].len(), 64);
+        assert_eq!(parts.len(), 11);
+        assert_eq!(parts[0], "v2");
+        assert_eq!(parts[4], "42");
+        assert_eq!(&parts[5..10], &["dep-1", "pooled", "axiom_db", "axiom_app", "k1"]);
+        assert_eq!(parts[10].len(), 64);
         assert!(!format!("{b:?}").contains("7, 7"));
     }
 
     #[test]
-    fn weak_keys_rejected() {
-        assert!(matches!(TenantBinder::new("k1", vec![1u8; 16]), Err(TenancyError::WeakKey)));
+    fn weak_keys_and_bad_scopes_rejected() {
+        assert!(matches!(TenantBinder::new("k1", vec![1u8; 16], scope()), Err(TenancyError::WeakKey)));
+        assert!(matches!(TenantBinder::new("k.1", vec![1u8; 32], scope()), Err(TenancyError::InvalidScope(_))));
+        for bad in ["", "Has-Upper", "dot.ted", "pipe|d", &"x".repeat(64)] {
+            assert!(BindingScope::new(bad, Isolation::Silo, "db", "r").is_err(), "{bad}");
+            assert!(BindingScope::new("d", Isolation::Silo, bad, "r").is_err(), "{bad}");
+            assert!(BindingScope::new("d", Isolation::Silo, "db", bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn scope_is_part_of_the_signature() {
+        let b = TenantBinder::new("k1", vec![7u8; 32], scope()).unwrap();
+        let other = b.with_scope(BindingScope::new("dep-1", Isolation::Silo, "axiom_db", "axiom_app").unwrap());
+        let t = TenantId::from_uuid(Uuid::nil());
+        let mac = |tok: &str| tok.rsplit('.').next().unwrap().to_string();
+        assert_ne!(mac(&b.mint_for(t, 1)), mac(&other.mint_for(t, 1)));
     }
 }
