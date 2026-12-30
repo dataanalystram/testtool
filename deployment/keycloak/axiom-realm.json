@@ -188,7 +188,6 @@
       "storeToken": false,
       "linkOnly": false,
       "firstBrokerLoginFlowAlias": "first broker login",
-      "syncMode": "FORCE",
       "config": {
         "issuer": "https://idp.customer.example/realms/customer",
         "authorizationUrl": "https://idp.customer.example/auth",

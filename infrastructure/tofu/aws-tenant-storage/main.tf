@@ -25,6 +25,16 @@ variable "access_log_bucket" {
   type        = string
 }
 
+variable "key_admin_role_arn" {
+  description = "IAM role that administers the tenant key (never the data-plane role)."
+  type        = string
+}
+
+variable "data_plane_role_arn" {
+  description = "IAM role of this tenant's data plane (the only principal allowed to use the key)."
+  type        = string
+}
+
 variable "noncurrent_version_days" {
   description = "Days to keep noncurrent object versions."
   type        = number
@@ -38,16 +48,31 @@ resource "aws_kms_key" "tenant" {
   policy                  = data.aws_iam_policy_document.kms.json
 }
 
-data "aws_caller_identity" "current" {}
-
 data "aws_iam_policy_document" "kms" {
+  # In a KMS key policy, Resource "*" means "this key" (AWS requirement), not every resource.
+  #checkov:skip=CKV_AWS_356:Key policy resource must be "*" and refers only to this key.
+  #checkov:skip=CKV_AWS_109:Key administration is limited to the named admin role, not the account.
+  #checkov:skip=CKV_AWS_111:Write actions are limited to the named admin role, not the account.
   statement {
-    sid       = "AccountAdministration"
-    actions   = ["kms:*"]
+    sid = "KeyAdministration"
+    actions = [
+      "kms:Create*", "kms:Describe*", "kms:Enable*", "kms:List*", "kms:Put*", "kms:Update*",
+      "kms:Revoke*", "kms:Disable*", "kms:Get*", "kms:Delete*", "kms:TagResource",
+      "kms:UntagResource", "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion",
+    ]
     resources = ["*"]
     principals {
       type        = "AWS"
-      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+      identifiers = [var.key_admin_role_arn]
+    }
+  }
+  statement {
+    sid       = "TenantDataPlaneUse"
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = [var.data_plane_role_arn]
     }
   }
 }

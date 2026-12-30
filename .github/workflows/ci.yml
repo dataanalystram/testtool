@@ -12,10 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -71,6 +67,8 @@ jobs:
       - name: Build tests
         run: cargo nextest run --workspace --locked --no-run
       - name: Wait for Keycloak realm
+        # Database suites must still run if Keycloak fails; keycloak_live.rs then fails visibly.
+        continue-on-error: true
         run: |
           for i in $(seq 1 90); do
             curl -fsS http://127.0.0.1:8080/realms/axiom/.well-known/openid-configuration >/dev/null && exit 0

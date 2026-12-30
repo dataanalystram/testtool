@@ -161,11 +161,12 @@ impl ObjectStorageProvider for FsObjectStore {
                 let ft = entry.file_type().await.map_err(|e| io_err(e, prefix))?;
                 if ft.is_dir() {
                     stack.push(p);
-                } else if let Some(key) = rel_key(&base, &p) {
-                    if key.starts_with(prefix) && !key.contains(".tmp-") {
-                        let len = entry.metadata().await.map_err(|e| io_err(e, prefix))?.len();
-                        out.push(ObjectMeta { key, size: len, etag: None });
-                    }
+                } else if let Some(key) = rel_key(&base, &p)
+                    && key.starts_with(prefix)
+                    && !key.contains(".tmp-")
+                {
+                    let len = entry.metadata().await.map_err(|e| io_err(e, prefix))?.len();
+                    out.push(ObjectMeta { key, size: len, etag: None });
                 }
             }
         }
@@ -331,9 +332,12 @@ impl MessageQueueProvider for MemoryQueue {
     }
 }
 
+/// (topic, payload) of an event published to the in-memory bus.
+pub type PublishedEvent = (String, Vec<u8>);
+
 #[derive(Debug, Default, Clone)]
 pub struct MemoryEventBus {
-    pub published: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    pub published: Arc<Mutex<Vec<PublishedEvent>>>,
 }
 
 #[async_trait]

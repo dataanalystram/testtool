@@ -358,10 +358,10 @@ fn authorize_depth(p: &PolicySet, s: &Subject, a: &Action, r: &Resource, ctx: &R
         if profile.suspended {
             return Decision::deny(Reason::AgentSuspended);
         }
-        if let Some(tool) = a.resource_type.strip_prefix("tool:") {
-            if !profile.allowed_tools.contains(tool) {
-                return Decision::deny(Reason::AgentToolNotAllowed);
-            }
+        if let Some(tool) = a.resource_type.strip_prefix("tool:")
+            && !profile.allowed_tools.contains(tool)
+        {
+            return Decision::deny(Reason::AgentToolNotAllowed);
         }
         if !profile.allowed_actions.contains(&(a.resource_type.clone(), a.verb)) {
             return Decision::deny(Reason::AgentActionNotAllowed);

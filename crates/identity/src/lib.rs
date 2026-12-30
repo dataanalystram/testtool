@@ -201,10 +201,11 @@ impl RemoteJwks {
 
     async fn refresh(&self) -> Result<(), AuthError> {
         let mut guard = self.cache.write().await;
-        if let Some(at) = guard.1 {
-            if at.elapsed() < self.min_refresh_interval && guard.0.is_some() {
-                return Ok(());
-            }
+        if let Some(at) = guard.1
+            && at.elapsed() < self.min_refresh_interval
+            && guard.0.is_some()
+        {
+            return Ok(());
         }
         let resp = self.http.get(&self.url).send().await.map_err(|_| AuthError::KeySourceUnavailable)?;
         if !resp.status().is_success() {
@@ -219,10 +220,10 @@ impl RemoteJwks {
 #[async_trait]
 impl KeySource for RemoteJwks {
     async fn key(&self, kid: &str) -> Result<Jwk, AuthError> {
-        if let Some(set) = &self.cache.read().await.0 {
-            if let Some(k) = set.find(kid) {
-                return Ok(k.clone());
-            }
+        if let Some(set) = &self.cache.read().await.0
+            && let Some(k) = set.find(kid)
+        {
+            return Ok(k.clone());
         }
         self.refresh().await?;
         self.cache.read().await.0.as_ref().and_then(|s| s.find(kid).cloned()).ok_or(AuthError::UnknownKey)
@@ -336,10 +337,10 @@ impl TokenValidator {
         }
         let kid = header.kid.as_deref().ok_or(AuthError::MissingClaim("kid"))?;
         let jwk = self.keys.key(kid).await?;
-        if let Some(jwk_alg) = jwk_algorithm(&jwk) {
-            if jwk_alg != header.alg {
-                return Err(AuthError::KeyMismatch);
-            }
+        if let Some(jwk_alg) = jwk_algorithm(&jwk)
+            && jwk_alg != header.alg
+        {
+            return Err(AuthError::KeyMismatch);
         }
         if !kty_matches(&jwk, header.alg) {
             return Err(AuthError::KeyMismatch);
