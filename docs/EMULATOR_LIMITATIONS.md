@@ -21,8 +21,9 @@ references below are to the commits reviewed in `docs/CLOUD_COMPATIBILITY_MATRIX
   container-backed emulator services (Cloud SQL, RDS, PG Flexible Server, GKE/EKS/AKS) are
   deliberately unavailable; `no-new-privileges`, memory, CPU and PID limits; Floci UI disabled.
 - Adapters refuse non-loopback emulator endpoints by **parsing** the URL (userinfo tricks such as
-  `http://127.0.0.1:1@evil.example` are rejected; unit-tested in `axiom-cloud-gcp` and
-  `axiom-cloud-azure`). Emulator HTTP clients ignore ambient proxies.
+  `http://127.0.0.1:1@evil.example` are rejected; unit-tested in `axiom-cloud-gcp`,
+  `axiom-cloud-azure` and, since 30 Dec 2026, `axiom-cloud-aws`, which previously used a string-prefix
+  check). Emulator HTTP clients ignore ambient proxies.
 - No credential discovery in emulator mode: GCP clients use anonymous credentials (no ADC, no
   metadata server); AWS clients use static dummy keys with no credential chain; Azure emulator
   auth (`Auth::EmulatorNone` / `Auth::AccountSas`) is refused for non-loopback endpoints.
@@ -76,7 +77,8 @@ references below are to the commits reviewed in `docs/CLOUD_COMPATIBILITY_MATRIX
 
 | Gap | Closed by | Status |
 |---|---|---|
-| Real IAM / WIF / Managed Identity negative tests | Stage C sandbox suite (`docs/GCP_SANDBOX_PLAN.md` §Validation) | pending owner authorisation |
+| Real IAM / WIF / Managed Identity negative tests | Stage C sandbox suite (`docs/GCP_SANDBOX_PLAN.md` §8, C-GCP-01..13) | pending owner authorisation |
 | CMEK, rotation, HSM | Stage C: apply `gcp-tenant-data` with `enable_cmek = true` | pending |
-| Residency, org policy, budgets, quotas, TTL cleanup | Stage C sandbox (`infrastructure/tofu/gcp-sandbox`) | validate-only today |
+| Residency, org policy, budgets, quotas, TTL cleanup | Stage C sandbox (`infrastructure/tofu/gcp-sandbox`) | validate-only today; bootstrap/workload stack split (GSP-1) needed before first apply |
+| Azure blob versioning / immutability (AZ-VER-01 skipped on Azurite) | Stage C on a real storage account | not started |
 | AWS / Azure real-cloud equivalents | Later stages (GCP first per directive) | not started |

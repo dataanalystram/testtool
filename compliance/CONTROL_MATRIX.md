@@ -1,6 +1,6 @@
 # Wigmore Axiom — Unified Control Matrix
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control below is **Not tested**. Nothing in this document asserts compliance, certification or attestation. Readiness (designing controls) ≠ internal control testing (Wigmore tests its own controls and records evidence) ≠ independent certification/attestation (SOC 2 report by a licensed CPA firm; ISO certificates by an accredited certification body; AIUC-1 certificate by an accredited AIUC-1 auditor).
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control below is **Not tested**, except four cloud controls (AX-CLD-001, -002, -007, -008) that carry **partial, emulator/static-scan-only** CI results (30 Dec 2026, `docs/CLOUD_EVIDENCE.md`); those results are CI evidence artifacts (JSONL records with `target`), not yet loaded into `test_runs`/`evidence_items`, and none is real-cloud evidence. Nothing in this document asserts compliance, certification or attestation. Readiness (designing controls) ≠ internal control testing (Wigmore tests its own controls and records evidence) ≠ independent certification/attestation (SOC 2 report by a licensed CPA firm; ISO certificates by an accredited certification body; AIUC-1 certificate by an accredited AIUC-1 auditor).
 
 Framework references are clause/criterion identifiers only; requirement text is paraphrased (no ISO/AICPA text reproduced). Sources and review dates: `docs/research/COMPLIANCE_SOURCES.md`. Machine-readable copy: `compliance/control_matrix.csv`.
 
@@ -2108,14 +2108,14 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 | ID | Control | SOC 2 | ISO 27001 | ISO 42001 | GDPR | AI Act | AIUC-1 | OWASP | NIST AI RMF | DORA | Result |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| AX-CLD-001 | Provider-neutral core (trait abstraction) | — | A.5.23; A.8.27 | — | — | — | — | — | — | Art.28(8) | Not tested |
-| AX-CLD-002 | Cloud contract tests (emulator + real) | — | A.8.29 | — | — | — | — | — | — | Art.25 | Not tested |
+| AX-CLD-001 | Provider-neutral core (trait abstraction) | — | A.5.23; A.8.27 | — | — | — | — | — | — | Art.28(8) | Partially tested |
+| AX-CLD-002 | Cloud contract tests (emulator + real) | — | A.8.29 | — | — | — | — | — | — | Art.25 | Emulator only (functional) |
 | AX-CLD-003 | Control/data plane separation | CC6.7; C1.1 | A.5.14; A.8.22 | — | Art.28; Art.44 | — | E011 | — | — | — | Not tested |
 | AX-CLD-004 | Control-plane disconnect resilience | A1.2 | — | — | — | — | — | — | — | Art.11; Art.28(8) | Not tested |
 | AX-CLD-005 | Configurable telemetry | P4.1 | — | — | Art.5(1)(c); Art.25 | — | — | — | — | — | Not tested |
 | AX-CLD-006 | Regional deployment and data residency | — | — | — | Art.44 | — | E011 | — | — | Art.30(2)(b) | Not tested |
-| AX-CLD-007 | Test environment security | — | A.8.31; A.8.33 | — | — | — | — | — | — | — | Not tested |
-| AX-CLD-008 | Cloud security posture baselines | CC6.6; CC7.1 | A.8.9; A.5.23 | — | — | — | — | — | — | — | Not tested |
+| AX-CLD-007 | Test environment security | — | A.8.31; A.8.33 | — | — | — | — | — | — | — | Partially tested |
+| AX-CLD-008 | Cloud security posture baselines | CC6.6; CC7.1 | A.8.9; A.5.23 | — | — | — | — | — | — | — | Partially tested (static only) |
 | AX-CLD-009 | Customer-managed secrets in BYOC | CC6.1 | A.5.17 | — | — | — | — | — | — | Art.30(2)(c) | Not tested |
 | AX-CLD-010 | EU data residency: Google Cloud europe-west1 (St. Ghislain, Belgium) | C1.1 | A.5.23; A.5.34 | — | Art.44-46; Art.28(3) | — | E011 | — | — | Art.30(2)(b) | Not tested |
 | AX-CLD-011 | EU Data Act cloud switching and exit | C1.2 | A.5.23; A.8.10 | — | Art.20; Art.28(3)(g) | — | — | — | — | Art.28(8); Art.30(3)(f) | Not tested |
@@ -2123,20 +2123,20 @@ Framework references are clause/criterion identifiers only; requirement text is 
 ### AX-CLD-001 — Provider-neutral core (trait abstraction)
 
 - **Requirement (paraphrased):** Core business logic depends only on provider traits (ObjectStorage, Secret, EncryptionKey, MessageQueue, Event, WorkloadIdentity, AuditSink, Compute, Deployment), not proprietary APIs.
-- **Technical implementation (Axiom):** Rust crates per provider adapter; dependency lint forbids cloud SDKs in core crates.
+- **Technical implementation (Axiom):** Provider traits in crates/cloud; adapters crates/cloud-local, cloud-aws, cloud-gcp, cloud-azure; one shared contract suite (crates/cloud/src/contract.rs) runs unchanged against every adapter. Planned: dependency lint forbidding cloud SDKs in core crates.
 - **Evidence collection:** cargo-deny/dependency graph check.
 - **Test procedure:** Add cloud SDK import to core crate (expect CI fail).
-- **Test result:** Not tested
-- **Gaps:** Not implemented.
+- **Test result:** Partially tested: shared contract suite passes unchanged against local (Stage A run 52847158292) and AWS/GCP/Azure emulator adapters (Stage B run 52847158326), see docs/CLOUD_EVIDENCE.md. Negative test (cloud SDK import in a core crate fails CI) not implemented.
+- **Gaps:** Dependency-graph check that forbids cloud SDKs in core crates not implemented.
 
 ### AX-CLD-002 — Cloud contract tests (emulator + real)
 
 - **Requirement (paraphrased):** Contract tests per provider service; results designated emulator|real|local.
-- **Technical implementation (Axiom):** tests/cloud-contracts against Floci/Azurite-style emulators; real-cloud runs gated by approval.
-- **Evidence collection:** Evidence records with emulator/real flag.
+- **Technical implementation (Axiom):** Shared suite crates/cloud/src/contract.rs (OS-01..07, SE-01..05, KM-01..04, MQ-01..03) plus BYOC and probe checks; Stage B .github/workflows/cloud-emulators.yml runs it against Floci AWS 2.7.0, floci-gcp 0.16.0, floci-az 0.20.0 and Azurite 3.38.0; real-cloud runs gated by .github/workflows/gcp-sandbox.yml (owner approval, gate closed).
+- **Evidence collection:** Evidence JSONL records tagged target=local|emulator|real (crates/evidence); CI artifacts evidence-stage-b-{aws,gcp,azure,e2e}; summary docs/CLOUD_EVIDENCE.md.
 - **Test procedure:** Run contract suite per provider; compare emulator vs real results where available.
-- **Test result:** Not tested
-- **Gaps:** Emulator-only results are not evidence of real-cloud behaviour.
+- **Test result:** Emulator only (functional), Stage B run 52847158326 (PR #2 head 7be046f): GCP 24 passed/0 failed/0 skipped; Azure 31/0/1 (AZ-VER-01 blob versioning skipped: Azurite returned no version id); AWS 19/0/0. Real cloud: not run.
+- **Gaps:** Emulator-only results are not evidence of real-cloud behaviour (docs/EMULATOR_LIMITATIONS.md). Stage C real-cloud run pending owner authorisation (docs/GCP_SANDBOX_PLAN.md).
 
 ### AX-CLD-003 — Control/data plane separation
 
@@ -2180,8 +2180,8 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Technical implementation (Axiom):** Compose/k3d networks internal; egress blocked; startup guard.
 - **Evidence collection:** Test env config evidence.
 - **Test procedure:** From test container attempt cloud metadata endpoint and internet egress (expect blocked).
-- **Test result:** Not tested
-- **Gaps:** Not implemented.
+- **Test result:** Partially tested (local/emulator): adapters refuse non-loopback emulator endpoints by URL parsing, unit-tested in axiom-cloud-aws, axiom-cloud-gcp and axiom-cloud-azure (Stage A run 52847158292); Stage B binds emulators to 127.0.0.1, mounts no Docker socket, uses dummy or per-run credentials and disables AWS instance metadata. Metadata-endpoint and egress-block test from containers not written.
+- **Gaps:** No test yet that a test container cannot reach a cloud metadata endpoint or the internet; Floci containers not read-only (OI-5).
 
 ### AX-CLD-008 — Cloud security posture baselines
 
@@ -2189,8 +2189,8 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Technical implementation (Axiom):** OpenTofu modules with secure defaults; Checkov policies; Org Policy / SCP / Azure Policy.
 - **Evidence collection:** Posture scan results.
 - **Test procedure:** Run posture scan on staging accounts.
-- **Test result:** Not tested
-- **Gaps:** Real-cloud scans pending account approval.
+- **Test result:** Partially tested (static only): checkov 3.4.20 and trivy 0.77.0 config scans pass on infrastructure/tofu/* in Stage A run 52847158292 (0 failed checks; only justified inline skips). Real-cloud posture scan not run.
+- **Gaps:** Real-cloud scans pending account approval; GCP sandbox stack needs bootstrap/workload split before first apply (GSP-1 in docs/GCP_SANDBOX_PLAN.md).
 
 ### AX-CLD-009 — Customer-managed secrets in BYOC
 

@@ -1,6 +1,6 @@
 # Cloud Control Matrix — tests → AX controls
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** This matrix defines planned tests and the controls they will provide evidence for. **No test listed here has produced evidence yet; every control remains Not tested.** A test "exists" only when its code is merged and it has run in CI with an `evidence_items` record (see `EVIDENCE_MODEL.md`).
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** This matrix defines planned tests and the controls they will provide evidence for. **Update 30 Dec 2026:** the provider contract tests marked below are written and pass on emulators (functional evidence only, `docs/CLOUD_EVIDENCE.md`); no `real`-environment test has run, so every control whose minimum evidence is `real` remains Not tested. A test "exists" only when its code is merged and it has run in CI with an `evidence_items` record (see `EVIDENCE_MODEL.md`).
 
 Sources: `USER_MULTICLOUD_SPEC.md` (Ram, 30 Dec 2026), directive "(2)" §6, §9, §27–28, branch `research/floci` (`docs/research/FLOCI_EVALUATION.md`, `docs/CLOUD_COMPATIBILITY_MATRIX.md`, `infrastructure/emulators/versions.lock.yaml`, commit 7ba3e64). Control IDs: `compliance/control_matrix.csv`.
 
@@ -26,14 +26,14 @@ Same test body runs against each adapter (AWS/GCP/Azure) through the Rust traits
 
 | Test ID | Checks | Envs | AX controls | Counts as authz evidence? | Status |
 |---|---|---|---|---|---|
-| CC-OBJ-001 | put/get/delete/list round trip, content hash preserved | emulator, real | AX-CLD-001, AX-CLD-002 | No | Not written |
+| CC-OBJ-001 | put/get/delete/list round trip, content hash preserved | emulator, real | AX-CLD-001, AX-CLD-002 | No | Written (OS-01..07); emulator pass on AWS, GCP, Azure (Floci + Azurite), Stage B 52847158326 |
 | CC-OBJ-002 | Object keys always tenant-prefixed; adapter rejects un-prefixed keys | local, emulator, real | AX-TEN-006, AX-CLD-001 | Only in `real` | Not written |
-| CC-OBJ-003 | Versioning/immutability for evidence bucket (Azurite for Azure) | emulator, real | AX-LOG-003 | No | Not written |
-| CC-MSG-001 | At-least-once delivery, visibility timeout, redelivery | emulator, real | AX-CLD-002, AX-BCDR-007 | No | Not written |
+| CC-OBJ-003 | Versioning/immutability for evidence bucket (Azurite for Azure) | emulator, real | AX-LOG-003 | No | Probe written for Azure (AZ-VER-01); **skipped** on Azurite (no version id returned) |
+| CC-MSG-001 | At-least-once delivery, visibility timeout, redelivery | emulator, real | AX-CLD-002, AX-BCDR-007 | No | Written (MQ-01..03, MQ-02b/03b for Pub/Sub); emulator pass on SQS, Pub/Sub, Storage Queues |
 | CC-MSG-002 | Dead-letter after N attempts; poison message isolated | emulator, real | AX-CLD-002 | No | Not written |
 | CC-EVT-001 | Event envelope carries tenant_id, correlation_id; consumer rejects missing tenant | local, emulator | AX-TEN-001, AX-LOG-001 | No | Not written |
-| CC-SEC-001 | Secret create/read/rotate/version; no secret value in logs | emulator, real | AX-SEC-001, AX-SEC-004, AX-SEC-005 | No (custody needs real) | Not written |
-| CC-KMS-001 | Envelope encrypt/decrypt; key version recorded; decrypt fails with wrong key | emulator, real | AX-CRY-002, AX-CRY-004 | No | Not written |
+| CC-SEC-001 | Secret create/read/rotate/version; no secret value in logs | emulator, real | AX-SEC-001, AX-SEC-004, AX-SEC-005 | No (custody needs real) | Written (SE-01..05: round trip, rotation/latest version, Debug redaction, not-found, delete); emulator pass on all three |
+| CC-KMS-001 | Envelope encrypt/decrypt; key version recorded; decrypt fails with wrong key | emulator, real | AX-CRY-002, AX-CRY-004 | No | Written (KM-01..04: round trip, AAD binding, tamper detected, envelope data key); emulator pass on all three; key-version recording not asserted |
 | CC-DB-001 | Migrations apply on PostgreSQL 18 + managed PG flavours; RLS policies present after migration | local, real | AX-TEN-002, AX-CHG-001 | `local`/`real` only | Not written |
 | CC-AUD-001 | AuditSink append-only; hash chain verifies; update/delete rejected | local, real | AX-LOG-002, AX-LOG-003 | No | Not written |
 | CC-CFG-001 | Production mode refuses to start with emulator endpoint or dummy credentials | local | AX-CLD-007, AX-SDLC-010 | No | Not written |
@@ -51,7 +51,7 @@ Same test body runs against each adapter (AWS/GCP/Azure) through the Rust traits
 | CS-KMS-001 | CMEK in place on Cloud SQL/GCS; key IAM limited; disabling key makes data unreadable | **real** | AX-CRY-002, AX-CRY-003 | Not written |
 | CS-SEC-002 | Every read of a connector secret raises an alert | **real** | AX-SEC-003, AX-LOG-004 | Not written |
 | CS-RES-001 | Every resource, backup and log bucket in approved EU location (europe-west1 + approved DR region) | **real** | AX-CLD-006, AX-CLD-010 | Not written |
-| CS-POS-001 | Checkov/Trivy IaC scan passes baseline; drift detection vs OpenTofu state | local (scan), **real** (drift) | AX-VUL-004, AX-CHG-002, AX-CLD-008 | Not written |
+| CS-POS-001 | Checkov/Trivy IaC scan passes baseline; drift detection vs OpenTofu state | local (scan), **real** (drift) | AX-VUL-004, AX-CHG-002, AX-CLD-008 | Scan part passing (checkov + trivy in Stage A 52847158292); drift (real) not written |
 | CS-TEN-001 | Two-tenant suite across REST, SQL, graph, search, vector, files, exports, jobs, caches, audit (directive §27) | local (PostgreSQL parts), **real** (full) | AX-TEN-007, AX-AUTHZ-004, AX-AUTHZ-006 | Not written |
 
 ## 4. tests/byoc
