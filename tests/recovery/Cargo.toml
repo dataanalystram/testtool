@@ -1,0 +1,26 @@
+[package]
+name = "axiom-recovery-tests"
+description = "Recovery and failure-injection tests: outbox crash windows, retries, dead-lettering, idempotency"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+axiom-events = { workspace = true }
+axiom-tenancy = { workspace = true }
+axiom-testkit = { workspace = true }
+axiom-evidence = { workspace = true }
+axiom-cloud = { workspace = true }
+axiom-cloud-local = { workspace = true }
+tokio = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+serde_json = { workspace = true }
+async-trait = { workspace = true }
+
+[lints]
+workspace = true

@@ -155,7 +155,7 @@ GRANT EXECUTE ON FUNCTION axiom.verify_audit_chain() TO axiom_app;
 -- Policy documents, approvals and acknowledgements with effective dates (§7).
 CREATE TABLE axiom.policy_documents (
     tenant_id      uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id             uuid NOT NULL DEFAULT uuidv7(),
+    id             uuid NOT NULL DEFAULT axiom.new_id(),
     policy_key     text NOT NULL CHECK (policy_key ~ '^[a-z0-9][a-z0-9-]{1,80}$'),
     version        text NOT NULL,
     title          text NOT NULL,
@@ -174,7 +174,7 @@ CREATE TABLE axiom.policy_documents (
 
 CREATE TABLE axiom.policy_acknowledgements (
     tenant_id          uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id                 uuid NOT NULL DEFAULT uuidv7(),
+    id                 uuid NOT NULL DEFAULT axiom.new_id(),
     policy_document_id uuid NOT NULL,
     principal_id       text NOT NULL,
     acknowledged_at    timestamptz NOT NULL DEFAULT now(),

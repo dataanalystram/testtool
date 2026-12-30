@@ -12,6 +12,10 @@ sqlx = { workspace = true }
 uuid = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+hmac = "0.12"
+sha2 = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
 
 [dev-dependencies]
 axiom-testkit = { workspace = true }

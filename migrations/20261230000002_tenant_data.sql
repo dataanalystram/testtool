@@ -7,7 +7,7 @@
 
 CREATE TABLE axiom.object_types (
     tenant_id    uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id           uuid NOT NULL DEFAULT uuidv7(),
+    id           uuid NOT NULL DEFAULT axiom.new_id(),
     api_name     text NOT NULL CHECK (api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
     display_name text NOT NULL,
     version      integer NOT NULL DEFAULT 1 CHECK (version > 0),
@@ -18,7 +18,7 @@ CREATE TABLE axiom.object_types (
 
 CREATE TABLE axiom.relationship_types (
     tenant_id             uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id                    uuid NOT NULL DEFAULT uuidv7(),
+    id                    uuid NOT NULL DEFAULT axiom.new_id(),
     api_name              text NOT NULL CHECK (api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
     source_object_type_id uuid NOT NULL,
     target_object_type_id uuid NOT NULL,
@@ -32,7 +32,7 @@ CREATE TABLE axiom.relationship_types (
 
 CREATE TABLE axiom.entities (
     tenant_id       uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id              uuid NOT NULL DEFAULT uuidv7(),
+    id              uuid NOT NULL DEFAULT axiom.new_id(),
     object_type_id  uuid NOT NULL,
     owner_id        text,
     classification  text NOT NULL DEFAULT 'internal' CHECK (classification IN ('public', 'internal', 'confidential', 'restricted')),
@@ -51,7 +51,7 @@ CREATE INDEX entities_type_idx ON axiom.entities (tenant_id, object_type_id);
 
 CREATE TABLE axiom.relationships (
     tenant_id            uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id                   uuid NOT NULL DEFAULT uuidv7(),
+    id                   uuid NOT NULL DEFAULT axiom.new_id(),
     relationship_type_id uuid NOT NULL,
     source_entity_id     uuid NOT NULL,
     target_entity_id     uuid NOT NULL,
@@ -68,7 +68,7 @@ CREATE INDEX relationships_target_idx ON axiom.relationships (tenant_id, target_
 
 CREATE TABLE axiom.documents (
     tenant_id      uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id             uuid NOT NULL DEFAULT uuidv7(),
+    id             uuid NOT NULL DEFAULT axiom.new_id(),
     entity_id      uuid,
     storage_key    text NOT NULL,
     sha256         bytea NOT NULL CHECK (octet_length(sha256) = 32),
@@ -84,7 +84,7 @@ CREATE TABLE axiom.documents (
 -- Embedding dimensionality is per model; the CHECK keeps rows self-consistent.
 CREATE TABLE axiom.embeddings (
     tenant_id   uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id          uuid NOT NULL DEFAULT uuidv7(),
+    id          uuid NOT NULL DEFAULT axiom.new_id(),
     document_id uuid NOT NULL,
     model       text NOT NULL,
     dims        integer NOT NULL CHECK (dims BETWEEN 1 AND 16000),
@@ -98,7 +98,7 @@ CREATE INDEX embeddings_doc_idx ON axiom.embeddings (tenant_id, document_id);
 
 CREATE TABLE axiom.jobs (
     tenant_id    uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id           uuid NOT NULL DEFAULT uuidv7(),
+    id           uuid NOT NULL DEFAULT axiom.new_id(),
     kind         text NOT NULL,
     payload      jsonb NOT NULL DEFAULT '{}'::jsonb,
     status       text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'dead', 'cancelled')),
@@ -114,7 +114,7 @@ CREATE INDEX jobs_ready_idx ON axiom.jobs (tenant_id, run_at) WHERE status = 'qu
 
 CREATE TABLE axiom.agent_memory (
     tenant_id  uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id         uuid NOT NULL DEFAULT uuidv7(),
+    id         uuid NOT NULL DEFAULT axiom.new_id(),
     agent_id   text NOT NULL,
     scope      text NOT NULL CHECK (scope IN ('session', 'agent', 'tenant')),
     content    text NOT NULL CHECK (length(content) <= 32768),

@@ -51,6 +51,7 @@ CREATE SCHEMA IF NOT EXISTS extensions;
 REVOKE ALL ON SCHEMA extensions FROM PUBLIC;
 GRANT USAGE ON SCHEMA extensions TO axiom_migrator, axiom_app;
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
 -- The application schema is owned by the migration role.
 CREATE SCHEMA IF NOT EXISTS axiom AUTHORIZATION axiom_migrator;

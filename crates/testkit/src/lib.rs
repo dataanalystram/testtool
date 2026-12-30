@@ -18,6 +18,9 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use axiom_tenancy::{TenancyError, TenantBinder, TenantContext, TenantDb, TenantTx};
+use rand::RngCore;
+
 pub const BOOTSTRAP_SQL: &str = include_str!("../../../deployment/postgres/bootstrap.sql");
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
@@ -33,6 +36,10 @@ pub struct TestDb {
     pub relay: PgPool,
     /// `axiom_provisioner`: tenant provisioning role.
     pub provisioner: PgPool,
+    /// Binder whose key is installed in this database.
+    pub binder: TenantBinder,
+    /// Pooled-mode handle over `app`.
+    pub tdb: TenantDb,
     base: PgConnectOptions,
     role_password: String,
 }
@@ -74,7 +81,13 @@ impl TestDb {
             sqlx::raw_sql(sqlx::AssertSqlSafe(stmt)).execute(&admin).await.expect("set role password");
         }
 
+        let mut key = vec![0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key);
+        let binder = TenantBinder::new("test-key", key.clone()).expect("binder");
+        let lazy = PgPool::connect_lazy_with(base.clone());
         let db = TestDb {
+            binder: binder.clone(),
+            tdb: TenantDb::pooled(lazy, binder.clone()),
             name: name.clone(),
             admin,
             app: PgPool::connect_lazy_with(base.clone()),
@@ -85,10 +98,13 @@ impl TestDb {
         };
         let migrator = db.pool_for("axiom_migrator", 2, Some("axiom")).await;
         MIGRATOR.run(&migrator).await.expect("migrations as axiom_migrator");
+        sqlx::query("SELECT axiom.install_binding_key($1, $2)").bind("test-key").bind(&key).execute(&migrator).await.expect("install binding key");
         migrator.close().await;
 
+        let app = db.pool_for("axiom_app", 8, None).await;
         TestDb {
-            app: db.pool_for("axiom_app", 8, None).await,
+            tdb: TenantDb::pooled(app.clone(), db.binder.clone()),
+            app,
             relay: db.pool_for("axiom_relay", 2, None).await,
             provisioner: db.pool_for("axiom_provisioner", 1, None).await,
             ..db
@@ -111,6 +127,27 @@ impl TestDb {
             .connect_with(opts)
             .await
             .unwrap_or_else(|e| panic!("connect as {role}: {e}"))
+    }
+
+    /// Begin a tenant-bound transaction on the pooled app pool.
+    pub async fn begin(&self, ctx: &TenantContext) -> Result<TenantTx, TenancyError> {
+        self.tdb.begin(ctx).await
+    }
+
+    /// Turn this database into a silo: only a dedicated login (member of axiom_app) may connect.
+    /// Returns a pool for that login.
+    pub async fn make_silo(&self, login: &str) -> PgPool {
+        let stmts = [
+            format!("REVOKE CONNECT ON DATABASE {} FROM axiom_app", self.name),
+            format!("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{login}') THEN CREATE ROLE {login} LOGIN INHERIT NOSUPERUSER NOBYPASSRLS; END IF; END $$"),
+            format!("GRANT axiom_app TO {login}"),
+            format!("ALTER ROLE {login} PASSWORD '{}'", self.role_password),
+            format!("GRANT CONNECT ON DATABASE {} TO {login}", self.name),
+        ];
+        for s in stmts {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(s)).execute(&self.admin).await.expect("silo setup");
+        }
+        self.pool_for(login, 4, None).await
     }
 
     /// Provision a synthetic tenant through the control-plane function.

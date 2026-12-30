@@ -4,7 +4,7 @@
 
 CREATE TABLE axiom.outbox_events (
     tenant_id        uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
-    id               uuid NOT NULL DEFAULT uuidv7(),
+    id               uuid NOT NULL DEFAULT axiom.new_id(),
     seq              bigint GENERATED ALWAYS AS IDENTITY,
     aggregate_type   text NOT NULL,
     aggregate_id     uuid NOT NULL,

@@ -80,8 +80,8 @@ async fn rejects_tampered_payload_and_foreign_key() {
     let parts: Vec<&str> = token.split('.').collect();
     let mut c = iss.claims("u", TENANT, &["axiom_admin"]);
     c["exp"] = json!(now() + 300);
-    use base64_dev::Engine;
-    let forged_payload = base64_dev::engine::general_purpose::URL_SAFE_NO_PAD.encode(c.to_string());
+    use base64::Engine;
+    let forged_payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(c.to_string());
     let tampered = format!("{}.{}.{}", parts[0], forged_payload, parts[2]);
     expect_err("ID-008-tampered-payload", &v, &tampered, AuthError::InvalidSignature).await;
     // Token signed by a different key that claims the trusted kid.
