@@ -50,20 +50,26 @@ jobs:
           git diff --exit-code package-lock.json
       - name: npm audit (high and critical fail)
         run: npm audit --audit-level=high
-      - name: ESLint (incl. jsx-a11y strict)
+      - if: ${{ !cancelled() }}
+        name: ESLint (incl. jsx-a11y strict)
         run: npm run lint
-      - name: TypeScript strict (tsc --noEmit)
+      - if: ${{ !cancelled() }}
+        name: TypeScript strict (tsc --noEmit)
         run: npm run typecheck
-      - name: Vitest unit tests
+      - if: ${{ !cancelled() }}
+        name: Vitest unit tests
         run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/unit-junit.xml
-      - name: Production build
+      - if: ${{ !cancelled() }}
+        name: Production build
         run: npm run build
         env:
           VITE_OIDC_AUTHORITY: http://127.0.0.1:8080/realms/axiom
           VITE_API_BASE: http://127.0.0.1:8900/api/v1
-      - name: Built output has no mock code, no inline scripts, CSP present
+      - if: ${{ !cancelled() }}
+        name: Built output has no mock code, no inline scripts, CSP present
         run: npm run check:dist
-      - name: Guard — production build MUST fail with VITE_AXIOM_MOCKS=1
+      - if: ${{ !cancelled() }}
+        name: Guard — production build MUST fail with VITE_AXIOM_MOCKS=1
         run: |
           if VITE_AXIOM_MOCKS=1 npx vite build --outDir /tmp/mock-build-must-fail > /tmp/mock-build.log 2>&1; then
             echo "::error::vite build succeeded with VITE_AXIOM_MOCKS=1 — mock guard is broken"; exit 1
