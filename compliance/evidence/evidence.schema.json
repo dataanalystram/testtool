@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dataanalystram/testtool/compliance/evidence/evidence.schema.json",
+  "title": "Wigmore Axiom compliance evidence record",
+  "description": "One record per test run (or other evidence event) emitted by CI or an evidence collector and loaded into compliance.test_runs / compliance.evidence_items / compliance.evidence_control_links (see compliance/evidence_schema.sql). DRAFT 2026-12-30. A record is evidence of what happened in one run; it never states that a control is compliant.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "org_id", "evidence_id", "kind", "control_ids", "environment", "commit_sha", "collected_at", "artefact", "collector"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "org_id": { "type": "string", "format": "uuid" },
+    "evidence_id": { "type": "string", "format": "uuid" },
+    "kind": {
+      "enum": ["test_result", "security_scan", "access_review", "offboarding", "deployment_approval", "backup_verification",
+               "recovery_exercise", "incident_record", "ai_evaluation", "infrastructure_config", "policy_approval",
+               "policy_acknowledgement", "supplier_assessment", "pen_test_report", "training_record", "other"]
+    },
+    "title": { "type": "string", "maxLength": 300 },
+    "control_ids": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^AX-[A-Z]+-[0-9]{3}$" }
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["test_id", "suite", "expected", "actual", "status", "started_at", "finished_at"],
+      "properties": {
+        "test_id": { "type": "string", "pattern": "^[A-Z]{2,4}(-[A-Z0-9]+)+$" },
+        "suite": { "type": "string", "examples": ["tests/cloud-contracts", "tests/cloud-security", "tests/byoc", "tests/recovery", "tests/agent-security"] },
+        "expected": { "type": "string" },
+        "actual": { "type": "string" },
+        "status": { "enum": ["passed", "failed", "error", "skipped"] },
+        "started_at": { "type": "string", "format": "date-time" },
+        "finished_at": { "type": "string", "format": "date-time" },
+        "ci_run_url": { "type": "string", "format": "uri" },
+        "limitations": { "type": "string" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "profile", "provider"],
+      "properties": {
+        "kind": { "enum": ["emulator", "local", "real"], "description": "emulator evidence never supports authn/authz/IAM, tenant isolation beyond PostgreSQL, key custody, network or residency controls" },
+        "profile": {
+          "enum": ["local-core", "local-gcp", "local-aws", "local-azure", "staging-gcp", "staging-aws", "staging-azure",
+                   "production-gcp", "byoc-gcp", "byoc-aws", "byoc-azure"]
+        },
+        "provider": { "enum": ["gcp", "aws", "azure", "none"] },
+        "emulator_image": { "type": "string", "pattern": "^[a-z0-9./_-]+:[A-Za-z0-9._-]+$", "not": { "pattern": ":latest$" } },
+        "emulator_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "region": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "emulator" } } },
+          "then": { "required": ["emulator_image", "emulator_digest"] } },
+        { "if": { "properties": { "kind": { "const": "real" } } },
+          "then": { "not": { "required": ["emulator_image"] } } }
+      ]
+    },
+    "commit_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "collected_at": { "type": "string", "format": "date-time" },
+    "collector": { "type": "string", "description": "pipeline name or role; never a credential" },
+    "artefact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uri", "sha256"],
+      "properties": {
+        "uri": { "type": "string", "description": "location in the immutable (object-lock / retention-locked) evidence bucket" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size_bytes": { "type": "integer", "minimum": 0 },
+        "media_type": { "type": "string" }
+      }
+    },
+    "ai_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ai_system_id", "trigger", "model_version", "prompt_version", "scenarios_total", "scenarios_failed"],
+      "properties": {
+        "ai_system_id": { "type": "string", "pattern": "^AI-[0-9]{3}$" },
+        "trigger": { "enum": ["model_change", "prompt_change", "workflow_change", "tool_change", "permission_change", "retrieval_change",
+                              "memory_change", "connector_change", "infrastructure_change", "scheduled", "third_party"] },
+        "aiuc1_refs": { "type": "array", "items": { "type": "string", "pattern": "^[A-F][0-9]{3}$" } },
+        "model_version": { "type": "string" },
+        "prompt_version": { "type": "string" },
+        "scenarios_total": { "type": "integer", "minimum": 0 },
+        "scenarios_failed": { "type": "integer", "minimum": 0 },
+        "third_party_assessor": { "type": "string" }
+      }
+    },
+    "supersedes": { "type": "string", "format": "uuid" },
+    "retain_until": { "type": "string", "format": "date" },
+    "metadata": { "type": "object" }
+  },
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "test_result" } } }, "then": { "required": ["test"] } },
+    { "if": { "properties": { "kind": { "const": "ai_evaluation" } } }, "then": { "required": ["ai_evaluation"] } }
+  ]
+}
