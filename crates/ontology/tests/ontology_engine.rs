@@ -286,7 +286,7 @@ async fn ontology_store_security_and_use_case() {
         "ON-013-exposure-questions-finance-analyst",
         "exposed: Fabrikam (R2), Northwind (R1 EUR 4,800,000 + R3 via delayed go-live and its at-risk dependency), Tailspin (R1 GBP 1,250,000); Adatum only as a labelled prediction (0.72); evidence ids present",
         ok,
-        format!("{}", serde_json::to_string(&rep_fin).unwrap()),
+        serde_json::to_string(&rep_fin).unwrap(),
     );
 
     // ON-014 the same questions for an analyst WITHOUT the finance marking: invoices invisible,
