@@ -267,7 +267,7 @@ impl TenantBinder {
             hex::encode(p.id.as_bytes()),
             p.kind.as_str(),
             if p.mfa { 1 } else { 0 },
-            p.capabilities.join(","),
+            hex::encode(p.capabilities.join(",").as_bytes()),
             self.key_id
         );
         let mac = self.sign(body.as_bytes());

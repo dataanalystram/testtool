@@ -20,8 +20,8 @@ ALTER TABLE axiom.tenant_bindings
     ADD COLUMN principal_mfa boolean,
     ADD COLUMN principal_caps text[];
 
--- Principal token: p1.<xact>.<tenant>.<principal id, hex>.<kind>.<mfa 0|1>.<caps>.<exp>.<key id>.<hmac>
--- HMAC-SHA256 over the first nine fields joined by '|'. caps: comma-separated [a-z0-9_.-] or empty.
+-- Principal token: p1.<xact>.<tenant>.<principal id, hex>.<kind>.<mfa 0|1>.<caps, hex>.<exp>.<key id>.<hmac>
+-- HMAC-SHA256 over the first nine fields joined by '|'. caps (hex-decoded): comma-separated [a-z0-9_.-] or empty.
 CREATE FUNCTION axiom.bind_principal(p_token text) RETURNS text
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER
     SET search_path = pg_catalog, pg_temp
@@ -34,6 +34,7 @@ DECLARE
     v_secret  bytea;
     v_mac     text;
     v_pid     text;
+    v_caps    text;
     v_bound   record;
 BEGIN
     IF p_token IS NULL OR length(p_token) > 1200 OR coalesce(array_length(v_parts, 1), 0) <> 10
@@ -42,7 +43,7 @@ BEGIN
        OR coalesce(v_parts[4], '') !~ '^([0-9a-f]{2}){1,256}$'
        OR coalesce(v_parts[5], '') !~ '^(human|service|agent|workload|system)$'
        OR coalesce(v_parts[6], '') !~ '^[01]$'
-       OR coalesce(v_parts[7], 'x!') !~ '^[a-z0-9_,.-]{0,256}$'
+       OR coalesce(v_parts[7], 'x!') !~ '^([0-9a-f]{2}){0,256}$'
        OR coalesce(v_parts[8], '') !~ '^[0-9]{1,12}$'
        OR coalesce(v_parts[9], '') !~ '^[A-Za-z0-9_-]{1,64}$'
        OR coalesce(v_parts[10], '') !~ '^[0-9a-f]{64}$' THEN
@@ -53,9 +54,13 @@ BEGIN
         v_tenant := v_parts[3]::uuid;
         v_exp := to_timestamp(v_parts[8]::bigint);
         v_pid := convert_from(decode(v_parts[4], 'hex'), 'UTF8');
+        v_caps := convert_from(decode(v_parts[7], 'hex'), 'UTF8');
     EXCEPTION WHEN others THEN
         RAISE EXCEPTION 'principal binding rejected: malformed token' USING ERRCODE = '42501';
     END;
+    IF v_caps !~ '^[a-z0-9_,.-]{0,256}$' THEN
+        RAISE EXCEPTION 'principal binding rejected: malformed token' USING ERRCODE = '42501';
+    END IF;
     IF v_exp <= clock_timestamp() OR v_exp > clock_timestamp() + interval '5 minutes' THEN
         RAISE EXCEPTION 'principal binding rejected: expired or over-long token' USING ERRCODE = '42501';
     END IF;
@@ -82,7 +87,7 @@ BEGIN
     END IF;
     UPDATE axiom.tenant_bindings
        SET principal_id = v_pid, principal_kind = v_parts[5], principal_mfa = (v_parts[6] = '1'),
-           principal_caps = CASE WHEN v_parts[7] = '' THEN ARRAY[]::text[] ELSE string_to_array(v_parts[7], ',') END
+           principal_caps = CASE WHEN v_caps = '' THEN ARRAY[]::text[] ELSE string_to_array(v_caps, ',') END
      WHERE xact = v_xact;
     RETURN v_pid;
 END
