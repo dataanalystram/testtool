@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use crate::ConnectorError;
-use crate::contract_shim::ConnectorManifest;
+use axiom_contracts::ConnectorManifest;
 
 /// What kind of HTTP call a connector is about to make. Some vendors use `POST` for reads
 /// (Gainsight `/v1/data/objects/query/{object}`, HubSpot `/crm/v3/objects/{type}/search`), so the
@@ -19,6 +19,19 @@ use crate::contract_shim::ConnectorManifest;
 pub enum Access {
     Read,
     Write,
+}
+
+/// Whether the manifest documents `op` (`create`/`update`/`delete`) as supported for `object`
+/// (vendor API name, case-sensitive).
+pub fn documents_operation(manifest: &ConnectorManifest, object: &str, op: &str) -> bool {
+    let Some(o) = manifest.objects.iter().find(|o| o.api_name == object) else { return false };
+    let spec = match op {
+        "create" => &o.create,
+        "update" => &o.update,
+        "delete" => &o.delete,
+        _ => return false,
+    };
+    spec.as_ref().is_some_and(|s| s.supported)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,11 +66,11 @@ impl WriteGate {
         if !Self::compiled() {
             return Err(ConnectorError::WriteDisabled("write-capability feature is not compiled in".into()));
         }
-        if !manifest.documents_operation(object, operation) {
+        if !documents_operation(manifest, object, operation) {
             return Err(ConnectorError::WriteDisabled(format!("manifest does not document {operation} on {object}")));
         }
         let wanted =
-            WriteGrant { connector: manifest.connector.as_str().to_owned(), object: object.to_owned(), operation: operation.to_owned() };
+            WriteGrant { connector: manifest.connector.clone(), object: object.to_owned(), operation: operation.to_owned() };
         if self.grants.contains(&wanted) {
             Ok(())
         } else {
@@ -78,27 +91,41 @@ impl WriteGate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract_shim::ConnectorId;
 
     fn manifest() -> ConnectorManifest {
-        ConnectorManifest {
-            connector: ConnectorId::new("gainsight").unwrap(),
-            manifest_version: "0.1.0".into(),
-            vendor: "Gainsight".into(),
-            default_mode: "read_only".into(),
-            document: serde_json::json!({"objects": [{"api_name": "Company", "create": {"supported": true, "verification": "verified"}}]}),
-        }
+        let doc = r#"
+manifest_version: 0.1.0
+connector: gainsight
+vendor: Gainsight
+reviewed: 2026-12-30
+default_mode: read_only
+api_versions: [{version: "v1", verification: verified}]
+auth: [{method: api_key_header, verification: verified}]
+objects: [{api_name: Company, display_name: Company, kind: standard, verification: verified, create: {supported: true, verification: verified}}]
+pagination: []
+rate_limits: []
+incremental_sync: {strategy: unknown, verification: unverified}
+deletion_handling: {strategy: unknown, verification: unverified}
+retry_policy: {retry_on: [], max_attempts: 0, backoff: fixed}
+idempotency: {native: false, strategy: none, verification: unverified}
+known_limitations: []
+sources: [{url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-30}]
+"#;
+        crate::manifest::ManifestValidator::new().unwrap().validate_str(doc).unwrap().manifest
     }
 
     #[test]
     fn writes_refused_by_default_even_with_grant_and_manifest_support() {
+        let m = manifest();
+        assert!(documents_operation(&m, "Company", "create"));
+        assert!(!documents_operation(&m, "company", "create"), "api names are case-sensitive");
         let gate = WriteGate::read_only().with_grant(WriteGrant {
             connector: "gainsight".into(),
             object: "Company".into(),
             operation: "create".into(),
         });
         assert!(!WriteGate::compiled(), "CI must never compile the write path");
-        assert!(matches!(gate.check(&manifest(), "Company", "create"), Err(ConnectorError::WriteDisabled(_))));
+        assert!(matches!(gate.check(&m, "Company", "create"), Err(ConnectorError::WriteDisabled(_))));
         assert!(matches!(gate.guard(Access::Write), Err(ConnectorError::WriteDisabled(_))));
         assert!(gate.guard(Access::Read).is_ok());
     }

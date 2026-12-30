@@ -4,14 +4,15 @@
 //! (`type`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `enum`,
 //! `const`, `pattern`, `minimum`, `format: uri|date`, local `$ref`). Any other keyword is
 //! rejected rather than silently ignored, so a schema change cannot weaken validation unnoticed.
-//! On top of the schema, [`ManifestValidator`] enforces Axiom rules: read-only default and
+//! The document is then deserialized into `axiom_contracts::ConnectorManifest` and passed
+//! through its `validate()`. On top of both, [`ManifestValidator`] enforces Axiom rules: read-only default and
 //! every write operation gated by `requires_write_grant`.
 
 use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::ConnectorError;
-use crate::contract_shim::{ConnectorId, ConnectorManifest};
+use axiom_contracts::ConnectorManifest;
 
 /// The schema shipped in the repository, compiled into the binary.
 pub const MANIFEST_SCHEMA: &str = include_str!("../../../schemas/connectors/manifest.schema.json");
@@ -24,11 +25,12 @@ pub struct ManifestValidator {
     schema: Value,
 }
 
-/// A validated manifest plus non-fatal review findings (e.g. a verified endpoint without its
-/// own source link).
+/// A validated manifest (the shared `axiom_contracts::ConnectorManifest`), the original
+/// document, and non-fatal review findings (e.g. a verified endpoint without its own source).
 #[derive(Debug, Clone)]
 pub struct ValidatedManifest {
     pub manifest: ConnectorManifest,
+    pub document: Value,
     pub warnings: Vec<String>,
 }
 
@@ -58,15 +60,12 @@ impl ManifestValidator {
         if !errors.is_empty() {
             return Err(ConnectorError::Manifest(errors.join("; ")));
         }
-        let s = |k: &str| doc.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let manifest = ConnectorManifest {
-            connector: ConnectorId::new(s("connector"))?,
-            manifest_version: s("manifest_version"),
-            vendor: s("vendor"),
-            default_mode: s("default_mode"),
-            document: doc,
-        };
-        Ok(ValidatedManifest { manifest, warnings })
+        // Second, independent check: the shared contract type (unknown fields rejected,
+        // default_mode read_only only) and its own structural rules.
+        let manifest: ConnectorManifest =
+            serde_json::from_value(doc.clone()).map_err(|e| ConnectorError::Manifest(format!("does not match axiom-contracts ConnectorManifest: {e}")))?;
+        manifest.validate().map_err(|errs| ConnectorError::Manifest(errs.join("; ")))?;
+        Ok(ValidatedManifest { manifest, document: doc, warnings })
     }
 }
 
@@ -262,7 +261,8 @@ sources: [{url: "https://www.rfc-editor.org/rfc/rfc4180", reviewed: 2026-12-30}]
     fn minimal_manifest_is_valid() {
         let v = ManifestValidator::new().unwrap();
         let m = v.validate_str(MINIMAL).unwrap();
-        assert_eq!(m.manifest.connector.as_str(), "example_csv");
+        assert_eq!(m.manifest.connector, "example_csv");
+        assert_eq!(m.manifest.default_mode, axiom_contracts::connectors::DefaultMode::ReadOnly);
     }
 
     #[test]

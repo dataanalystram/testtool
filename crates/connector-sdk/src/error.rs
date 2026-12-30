@@ -62,9 +62,31 @@ impl From<serde_json::Error> for ConnectorError {
     }
 }
 
-impl From<axiom_cloud::CloudError> for ConnectorError {
-    fn from(e: axiom_cloud::CloudError) -> Self {
+impl From<axiom_contracts::cloud::CloudError> for ConnectorError {
+    fn from(e: axiom_contracts::cloud::CloudError) -> Self {
         // CloudError messages carry the secret *name* at most, never its value.
         ConnectorError::Secret(e.to_string())
+    }
+}
+
+impl ConnectorError {
+    /// Shared API error shape (`axiom_contracts::ErrorResponse`, RFC 9457 problem details).
+    /// Detail strings never contain secrets or record payloads (see variant messages).
+    pub fn to_error_response(&self) -> axiom_contracts::ErrorResponse {
+        use axiom_contracts::error::codes;
+        let (status, code) = match self {
+            ConnectorError::Config(_) | ConnectorError::Manifest(_) => (400, codes::VALIDATION_FAILED),
+            ConnectorError::Webhook(_) | ConnectorError::Auth(_) => (401, codes::UNAUTHENTICATED),
+            ConnectorError::WriteDisabled(_) => (403, codes::FORBIDDEN),
+            ConnectorError::RateLimited { .. } => (429, codes::RATE_LIMITED),
+            ConnectorError::Drift(_) => (409, codes::CONFLICT),
+            ConnectorError::Http { .. } | ConnectorError::Transport(_) | ConnectorError::Source(_) | ConnectorError::Secret(_) => {
+                (503, codes::DEPENDENCY_UNAVAILABLE)
+            }
+            _ => (500, codes::INTERNAL),
+        };
+        let mut r = axiom_contracts::ErrorResponse::new(status, code, "connector error");
+        r.detail = Some(self.to_string());
+        r
     }
 }

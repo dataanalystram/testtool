@@ -16,7 +16,7 @@ use serde_json::json;
 
 use crate::ConnectorError;
 use crate::connector::{Connector, ReadRequest};
-use crate::contract_shim::ConnectionId;
+use crate::ids::ConnectionId;
 use crate::idempotency::{RecordKey, content_hash, run_event_key};
 use crate::incremental::{SyncState, SyncStateStore, Watermark};
 use crate::pagination::PageGuard;
@@ -149,7 +149,7 @@ pub async fn sync_object(
     opts: &SyncOptions,
     object: &str,
 ) -> Result<SyncReport, ConnectorError> {
-    let cid = connector.connector_id().as_str().to_owned();
+    let cid = connector.connector_id().to_owned();
     let conn = opts.connection.as_str();
     let mut state = store.load(&cid, conn, object).await?.unwrap_or_else(|| SyncState::initial(&cid, conn, object));
 
@@ -204,6 +204,7 @@ pub async fn sync_object(
                 "connection": conn,
                 "object": object,
                 "record_id": rec.id,
+                "source": axiom_contracts::SourceSystemRef { system: cid.clone(), object_type: object.to_owned(), external_id: rec.id.clone(), api_version: None },
                 "content_hash": hash,
                 "schema_fingerprint": fingerprint,
                 "modified_at": rec.modified_at,

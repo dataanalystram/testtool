@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::ConnectorError;
-use crate::contract_shim::{ConnectorId, ConnectorManifest};
+use axiom_contracts::ConnectorManifest;
 use crate::incremental::Watermark;
 use crate::pagination::{Page, PageToken};
 use crate::schema::{ObjectKind, ObjectSchema};
@@ -46,7 +46,8 @@ pub struct Record {
 pub trait Connector: Send + Sync + std::fmt::Debug {
     fn manifest(&self) -> &ConnectorManifest;
 
-    fn connector_id(&self) -> &ConnectorId {
+    /// Manifest `connector` id (`^[a-z][a-z0-9_]*$`, enforced by `ConnectorManifest::validate`).
+    fn connector_id(&self) -> &str {
         &self.manifest().connector
     }
 

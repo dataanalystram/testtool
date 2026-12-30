@@ -19,7 +19,7 @@ test-impls = []
 [dependencies]
 axiom-tenancy = { workspace = true }
 axiom-events = { workspace = true }
-axiom-cloud = { workspace = true }
+axiom-contracts = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }
 http = { workspace = true }

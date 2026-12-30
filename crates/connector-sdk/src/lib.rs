@@ -4,7 +4,7 @@
 //!
 //! * [`auth`]: API-key header, HTTP Basic, bearer token, OAuth 2.0 client credentials and
 //!   OAuth 2.0 JWT bearer (RFC 7523). Configuration holds only **secret names**; secret values
-//!   come from an [`axiom_cloud::SecretProvider`] at call time and are never logged.
+//!   come from an [`axiom_contracts::cloud::SecretProvider`] at call time and are never logged.
 //! * [`http`]: one HTTP client per connection with authentication, a token-bucket
 //!   [`ratelimit`] limiter, `Retry-After` handling, jittered exponential [`retry`] and a
 //!   read-only guard ([`write_gate`]).
@@ -26,9 +26,9 @@
 
 pub mod auth;
 pub mod connector;
-pub mod contract_shim;
 pub mod error;
 pub mod http;
+pub mod ids;
 pub mod idempotency;
 pub mod incremental;
 pub mod manifest;
@@ -43,6 +43,10 @@ pub mod write_gate;
 
 pub use connector::{Connector, ObjectRef, ReadRequest, Record};
 pub use error::ConnectorError;
+pub use ids::ConnectionId;
+
+/// Shared contracts this SDK speaks (owner: axiom-int).
+pub use axiom_contracts::{ConnectorManifest, ErrorResponse, EventEnvelope, SourceSystemRef, TenantId};
 
 /// True when the in-memory test doubles are compiled in. The config crate must refuse to start
 /// a staging or production process when this is true.
