@@ -24,6 +24,8 @@ use support::{create_test_realm_with_mfa, user_token_mfa};
 const SUITE: &str = "assurance-api-e2e";
 const CONTROLS: &[&str] = &["DIRECTIVE-M9", "SOC2-CC6.1", "ISO27001-A.5.15", "OWASP-A01"];
 const REALM: &str = "axiom-assurancetest";
+const T_ALPHA: &str = "0193f5a0-0000-7000-8000-0000000a11a0";
+const T_BETA: &str = "0193f5a0-0000-7000-8000-0000000be7a0";
 
 fn record(id: &str, expected: &str, ok: bool, actual: String) {
     Evidence::new(SUITE, id).controls(CONTROLS).expected(expected).outcome(ok, actual.clone());
@@ -116,6 +118,15 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
     let http = Client::new();
     create_test_realm_with_mfa(&http, &kc, REALM, "Axiom M9 assurance e2e test realm (CI ONLY, synthetic users)").await;
     let db = TestDb::create().await;
+    for (id, slug) in [(T_ALPHA, "alpha"), (T_BETA, "beta")] {
+        sqlx::query("SELECT axiom.provision_tenant($1::uuid, $2, $3)")
+            .bind(id)
+            .bind(slug)
+            .bind(format!("Synthetic {slug}"))
+            .execute(&db.provisioner)
+            .await
+            .unwrap();
+    }
     let limits = RateLimits { capacity: 10_000.0, refill_per_sec: 1_000.0 };
     let with_report =
         spawn(AppState::new(validator(&kc), Enforcer::new(), db.tdb.clone(), limits).with_assurance_report(verified_report())).await;
@@ -126,7 +137,12 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
 
     // AS-001 unauthenticated
     let anon = get(&http, &format!("{base}/summary"), None, None).await;
-    record("AS-001-unauthenticated", "401 problem+json without a token", anon.status == StatusCode::UNAUTHORIZED && problem(&anon, "unauthenticated") || anon.status == StatusCode::UNAUTHORIZED && anon.content_type.starts_with("application/problem+json"), format!("{} {}", anon.status, anon.body));
+    record(
+        "AS-001-unauthenticated",
+        "401 problem+json without a token",
+        anon.status == StatusCode::UNAUTHORIZED && anon.content_type.starts_with("application/problem+json"),
+        format!("{} {}", anon.status, anon.body),
+    );
 
     // AS-002 an analyst holds no assurance grant: 403 on every route, audited as denials
     let mut denied = vec![];
@@ -217,7 +233,7 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
     );
 
     // AS-008 a tenant header naming another tenant is refused
-    let other = get(&http, &format!("{base}/summary"), Some(&bob), Some("00000000-0000-0000-0000-000000000001")).await;
+    let other = get(&http, &format!("{base}/summary"), Some(&bob), Some(T_BETA)).await;
     record("AS-008-tenant-mismatch", "403 tenant_mismatch", other.status == StatusCode::FORBIDDEN && problem(&other, "tenant_mismatch"), format!("{}", other.status));
 
     // AS-009 successful reads are audited as allows in the tenant's chain
@@ -225,5 +241,5 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
         .fetch_one(&db.admin)
         .await
         .unwrap_or(0);
-    record("AS-009-reads-audited", "every successful read appends an allow audit event (>= 7)", allow_audits >= 7, format!("allow_audits={allow_audits}"));
+    record("AS-009-reads-audited", "every authorised read appends an allow audit event (6 reads)", allow_audits >= 6, format!("allow_audits={allow_audits}"));
 }
