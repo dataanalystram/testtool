@@ -997,6 +997,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-outcomes-store-pg"
+version = "0.1.0"
+dependencies = [
+ "axiom-authorization",
+ "axiom-evidence",
+ "axiom-intelligence",
+ "axiom-intelligence-store-pg",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
+ "axiom-outcomes",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-recovery-tests"
 version = "0.1.0"
 dependencies = [
