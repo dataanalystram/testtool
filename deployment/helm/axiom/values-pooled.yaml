@@ -1,0 +1,4 @@
+# Pooled multi-tenant deployment (one database, RLS + transaction-bound tenant binding).
+profile: production-gcp
+isolation: pooled
+server: { replicas: 3 }

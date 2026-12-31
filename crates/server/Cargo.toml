@@ -1,0 +1,46 @@
+[package]
+name = "axiom-server"
+description = "Deployable Axiom process entrypoints: the API server (axiom-server) and the background worker (axiom-worker)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "axiom-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "axiom-worker"
+path = "src/bin/axiom-worker.rs"
+
+[dependencies]
+axiom-config = { workspace = true }
+axiom-api = { workspace = true }
+axiom-identity = { workspace = true }
+axiom-authorization = { workspace = true, features = ["pg"] }
+axiom-tenancy = { workspace = true }
+axiom-events = { workspace = true }
+axiom-automation-store-pg = { workspace = true }
+axiom-cloud = { workspace = true }
+axiom-cloud-gcp = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+sqlx = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[features]
+# SB-5: never enabled by a deployable image. Forwarding keeps the config guard honest if a
+# local-only build ever turns it on (the binary then refuses every non-local profile).
+test-impls = ["axiom-config/test-impls"]
+
+[lints]
+workspace = true

@@ -203,3 +203,12 @@ module "tenant" {
 output "tenants" {
   value = { for k, m in module.tenant : k => { bucket = m.bucket, kms_key = m.kms_key, topic = m.topic } }
 }
+
+# Inputs for infrastructure/tofu/axiom-helm-values (M8 chart wiring).
+output "workload_subnet_cidr" {
+  value = google_compute_subnetwork.workloads.ip_cidr_range
+}
+
+output "google_apis_vip_cidr" {
+  value = one(google_compute_firewall.allow_restricted_google_apis.destination_ranges)
+}

@@ -9,5 +9,6 @@
 *.pem
 *.key
 
+.secrets/
 __pycache__/
 *.pyc

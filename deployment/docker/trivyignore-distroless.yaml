@@ -1,0 +1,25 @@
+# Time-boxed risk acceptance for the distroless runtime base (server + worker images ONLY; the web
+# image is scanned without this file). Each entry expires: after expired_at trivy reports the
+# finding again and the deploy-m8 image scan fails, forcing a base-image bump or a fresh review.
+#
+# Context (31 Dec 2026): trivy flags packages in gcr.io/distroless/cc-debian12:nonroot whose Debian
+# fix exists, but the newest published distroless digest (sha256:9dac0a79...d182f, re-checked on
+# gcr.io the same day) still ships the old versions, so there is no image to pin yet.
+# Remove each entry as soon as distroless publishes a digest with the fixed package.
+# Format: https://trivy.dev/docs/v0.77/guide/configuration/filtering/#trivyignoreyaml
+vulnerabilities:
+  - id: CVE-2026-136270
+    statement: >-
+      glibc (libc6 2.36-9+deb12u14, fixed in deb12u15) privilege escalation in AT_SECURE
+      (setuid/setgid/file-capability) programs via OUTPUT_CHARSET. Not reachable here: the
+      distroless runtime contains no setuid/setgid or file-capability binaries (no shell, no
+      package manager), processes run as uid 65532 with allowPrivilegeEscalation=false,
+      capabilities drop ALL and a read-only root filesystem (Helm chart + compose).
+    expired_at: 2027-01-31
+  - id: CVE-2026-84782
+    statement: >-
+      OpenSSL libssl3 (3.0.20, fixed in 3.0.22) information disclosure via DTLS handshake
+      retransmission. Not reachable: axiom-server/axiom-worker do not link OpenSSL (TLS is rustls;
+      Cargo.lock has no openssl/openssl-sys/native-tls crate) and nothing in the image speaks DTLS.
+      The library is present only because the distroless cc base bundles it.
+    expired_at: 2027-01-31
