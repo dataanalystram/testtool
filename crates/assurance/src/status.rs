@@ -98,9 +98,10 @@ pub struct ControlAssessment {
     pub domain: String,
     pub owner_role: String,
     pub status: ControlStatus,
-    /// `partial` when every evidence-map row naming this control is marked partial.
+    /// Strongest evidence-map coverage of the rows naming this control: `partial` when every such
+    /// row is marked partial; `None` when no row maps it.
     #[serde(default)]
-    pub coverage: Coverage,
+    pub coverage: Option<Coverage>,
     pub declared: Declared,
     pub min_target: EvidenceTarget,
     pub basis: String,
@@ -175,7 +176,7 @@ pub fn assess(matrix: &Matrix, overlay: &Overlay, map: &EvidenceMap, entries: &[
                 domain: c.domain.clone(),
                 owner_role: c.owner_role.clone(),
                 status,
-                coverage: map.control_coverage(&c.id).unwrap_or_default(),
+                coverage: map.control_coverage(&c.id),
                 declared: d.declared,
                 min_target: d.min_target,
                 basis: d.basis,
