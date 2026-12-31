@@ -1,0 +1,32 @@
+[package]
+name = "axiom-model-gateway"
+description = "Axiom provider-independent model gateway: provider trait, routing policy, per-tenant budgets and rate limits, marking redaction, hash-only request audit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Deterministic fake provider for tests. Forwards to axiom-config, which then refuses to start
+# outside local profiles. Never enable from a normal dependency.
+test-impls = ["dep:axiom-config", "axiom-config/test-impls"]
+
+[dependencies]
+axiom-config = { workspace = true, optional = true }
+axiom-authorization = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

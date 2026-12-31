@@ -530,9 +530,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-agents"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-catalog",
+ "axiom-contracts",
+ "axiom-model-gateway",
+ "axiom-ontology",
+ "chrono",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-agents-store-pg"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-agents",
+ "axiom-audit",
+ "axiom-authorization",
+ "axiom-catalog",
+ "axiom-catalog-store-pg",
+ "axiom-events",
+ "axiom-evidence",
+ "axiom-model-gateway",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-api"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "axiom-agents",
+ "axiom-agents-store-pg",
  "axiom-api",
  "axiom-audit",
  "axiom-authorization",
@@ -540,10 +593,12 @@ dependencies = [
  "axiom-catalog-store-pg",
  "axiom-config",
  "axiom-contracts",
+ "axiom-events",
  "axiom-evidence",
  "axiom-identity",
  "axiom-intelligence",
  "axiom-intelligence-store-pg",
+ "axiom-model-gateway",
  "axiom-ontology",
  "axiom-ontology-store-pg",
  "axiom-tenancy",
@@ -929,6 +984,24 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-model-gateway"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-config",
+ "chrono",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "tokio",
  "uuid",
