@@ -33,6 +33,7 @@ pub mod ids;
 pub mod incremental;
 pub mod manifest;
 pub mod pagination;
+pub mod pg_state;
 pub mod ratelimit;
 pub mod reconcile;
 pub mod retry;

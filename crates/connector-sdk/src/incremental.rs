@@ -60,10 +60,9 @@ impl SyncState {
     }
 }
 
-/// Persistence for [`SyncState`]. The durable PostgreSQL implementation needs a tenant table
-/// (migration block 20270103…); it is deferred until the catalog-conformance test stops
-/// hard-coding the table count (request to Workstream A in the PR). Every checkpoint is also
-/// emitted as a `connector.sync.checkpoint` outbox event, so state can be rebuilt from events.
+/// Persistence for [`SyncState`]. Production: [`crate::pg_state::PgSyncStateStore`] (tenant
+/// table `axiom.connector_sync_state`, RLS forced). Every checkpoint is also emitted as a
+/// `connector.sync.completed` outbox event, so state can be rebuilt from events.
 #[async_trait]
 pub trait SyncStateStore: Send + Sync {
     async fn load(&self, connector: &str, connection: &str, object: &str) -> Result<Option<SyncState>, ConnectorError>;

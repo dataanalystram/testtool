@@ -37,6 +37,7 @@ base64 = { workspace = true }
 rand = { workspace = true }
 jsonwebtoken = { workspace = true }
 tracing = { workspace = true }
+sqlx = { workspace = true }
 hmac = "0.12"
 serde_norway = "0.9.42"
 regex = "1"
