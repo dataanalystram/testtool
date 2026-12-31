@@ -20,6 +20,15 @@ on:
 permissions:
   contents: read
 
+# Dedupe. `workflow_run` fires once per completed ci-stage-a run on ANY branch or PR and always
+# runs in the default-branch context, so it showed up as many runs "on main". One group per
+# triggering commit (push and pull_request runs of ci-stage-a on the same sha collapse into one
+# skip-report; a newer completion supersedes an older one), and one group per PR / branch for the
+# structural guards. Pushes to main are never cancelled, so every main commit keeps a full record.
+concurrency:
+  group: integration-guards-${{ github.event_name == 'workflow_run' && format('wr-{0}', github.event.workflow_run.head_sha) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('ref-{0}', github.ref) }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -219,7 +228,12 @@ jobs:
   skip-report:
     # Runs after ci-stage-a finishes, on its JUnit + evidence artifact (treated as untrusted data:
     # parsed only, never executed). No checkout of PR code, read-only token.
-    if: github.event_name == 'workflow_run'
+    # Only for ci-stage-a runs that actually finished (a cancelled/superseded or skipped run has
+    # no complete artifact to judge; its replacement run triggers its own skip-report).
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
