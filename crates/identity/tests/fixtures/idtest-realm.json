@@ -66,10 +66,14 @@
     {
       "clientId": "axiom-api",
       "enabled": true,
-      "bearerOnly": true,
+      "bearerOnly": false,
       "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "axiom-api-local-only",
       "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
       "protocol": "openid-connect"
     },
     {

@@ -53,7 +53,7 @@ pub use workflow::{StepStatus, WorkflowExecution, WorkflowExecutionId, WorkflowS
 
 /// Semver of the contract set. Bump MINOR for additive changes and MAJOR for breaking changes
 /// (while 0.x, a breaking change bumps MINOR). Must equal the crate version.
-pub const CONTRACTS_VERSION: &str = "0.1.0";
+pub const CONTRACTS_VERSION: &str = "0.2.0";
 
 #[cfg(test)]
 mod tests {

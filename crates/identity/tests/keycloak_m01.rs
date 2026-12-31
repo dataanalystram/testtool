@@ -40,6 +40,9 @@ const T_BETA: &str = "0193f5a0-0000-7000-8000-0000000be7a0";
 const T_CUST: &str = "0193f5a0-0000-7000-8000-0000000c0570";
 const HARNESS: (&str, &str) = ("axiom-test-harness", "axiom-harness-local-only");
 const SVC: (&str, &str) = ("axiom-test-svc", "axiom-svc-local-only");
+/// The resource server introspects (KC >= 26.6.2 answers active=false unless the introspecting
+/// client is in the token's aud; tokens are issued for aud axiom-api). No login flows enabled.
+const API_CLIENT: (&str, &str) = ("axiom-api", "axiom-api-local-only");
 const BOB_TOTP_SECRET: &[u8] = b"axiomcitotpsecret0123456789abcdef";
 const REDIRECT: &str = "http://127.0.0.1:9999/callback";
 
@@ -170,7 +173,7 @@ impl Kc {
             .http
             .post(format!("{}/realms/{REALM}/protocol/openid-connect/token/introspect", self.base))
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(form_body(&[("client_id", HARNESS.0), ("client_secret", HARNESS.1), ("token", token)]))
+            .body(form_body(&[("client_id", API_CLIENT.0), ("client_secret", API_CLIENT.1), ("token", token)]))
             .send()
             .await
             .unwrap();
@@ -553,15 +556,17 @@ async fn keycloak_identity_lifecycle() {
     let sid = jwt_claims(&at)["sid"].as_str().unwrap_or_default().to_string();
     rev.revoke(&sid);
     let axiom_side = v_rev.validate(&at).await;
-    // Introspection-before is recorded, not gated: in this CI realm it reported active=false even
-    // before logout (open item OI-M01-2). Refresh failure + Axiom revocation are the gate.
-    let ok = logout == StatusCode::NO_CONTENT
+    // OI-M01-2 resolved (M0.2): introspection-before was false because Keycloak >= 26.6.2 requires
+    // the introspecting client in the token's aud and the harness client was not; the resource
+    // server (aud axiom-api) now introspects, so active-before is gated too.
+    let ok = active_before
+        && logout == StatusCode::NO_CONTENT
         && refresh_after == StatusCode::BAD_REQUEST
         && !active_after
         && axiom_side == Err(AuthError::Revoked);
     record(
         "KCM-005-session-revocation",
-        "admin logout (204) -> refresh 400, introspection inactive, Axiom validator Revoked (introspection-before recorded only)",
+        "introspection active before; admin logout (204) -> refresh 400, introspection inactive, Axiom validator Revoked",
         ok,
         format!(
             "active_before={active_before} logout={logout} refresh={refresh_after} active_after={active_after} axiom={axiom_side:?} sid_present={}",

@@ -17,10 +17,21 @@ hmac = "0.12"
 sha2 = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
+sqlx = { workspace = true, optional = true }
+axiom-tenancy = { workspace = true, optional = true }
+
+[features]
+# PostgreSQL permit ledger + approval store (module `durable`). The API enables it; pure
+# consumers (contracts) do not, so they carry no database dependency.
+pg = ["dep:sqlx", "dep:axiom-tenancy"]
 
 [dev-dependencies]
 proptest = { workspace = true }
 axiom-evidence = { workspace = true }
+axiom-authorization = { path = ".", features = ["pg"] }
+axiom-testkit = { workspace = true }
+tokio = { workspace = true }
+futures = "0.3"
 
 [lints]
 workspace = true

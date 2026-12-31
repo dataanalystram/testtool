@@ -17,6 +17,18 @@
 //!
 //! Client-supplied tenant ids (header `x-axiom-tenant`) must equal the token's tenant or the
 //! request is refused; client-supplied roles are never read.
+//!
+//! API surface (M0.2): every route is served under the stable prefix `/api/v1` (see
+//! `axiom_contracts::api`); the original `/v1/...` paths stay as aliases and answer with a
+//! `Link: <...>; rel="successor-version"` header. `x-axiom-api-version` is optional; an
+//! unsupported value is a 400 `unsupported_api_version`. **Every** error, including unmatched
+//! routes, wrong methods and errors produced by extractors or layers, is an RFC 9457
+//! `application/problem+json` body ([`axiom_contracts::ErrorResponse`]) with a stable `code` and
+//! the request's `correlation_id`. No CORS headers are emitted: the browser app is served
+//! same-origin behind a reverse proxy (security/API_VERSIONING_AND_CORS.md).
+
+pub mod revocation;
+pub use revocation::RevocationHub;
 
 mod ontology;
 
@@ -30,11 +42,13 @@ use axiom_authorization::{
     Action, Channel, Classification, Denied, Enforcer, POLICY_RESOURCE, RequestContext, Resource, Subject, SubjectKind, Verb,
     default_policy,
 };
+use axiom_contracts::api::{API_VERSION_HEADER, ApiVersion};
+use axiom_contracts::error::{ErrorResponse, PROBLEM_JSON_CONTENT_TYPE, codes};
 use axiom_identity::{Principal, PrincipalKind, TokenValidator};
 use axiom_tenancy::{BoundPrincipal, TenancyError, TenantContext, TenantDb};
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -49,7 +63,24 @@ pub const REQUEST_ID: &str = "x-request-id";
 /// Optional client statement of the tenant; must match the token.
 pub const TENANT_HEADER: &str = "x-axiom-tenant";
 
-/// Structured error body: `{"error": {"code", "message", "correlation_id"}}`.
+/// Stable error codes emitted by this API (extension member `code` of the problem body).
+/// Codes shared across workstreams live in `axiom_contracts::error::codes`; the API-specific
+/// ones are listed here so the registry in security/API_VERSIONING_AND_CORS.md stays complete.
+pub mod error_codes {
+    pub use axiom_contracts::error::codes::*;
+    pub const INVALID_ID: &str = "invalid_id";
+    pub const INVALID_BODY: &str = "invalid_body";
+    pub const UNKNOWN_OBJECT_TYPE: &str = "unknown_object_type";
+    pub const METHOD_NOT_ALLOWED: &str = "method_not_allowed";
+    pub const BODY_TOO_LARGE: &str = "body_too_large";
+    pub const UNSUPPORTED_MEDIA_TYPE: &str = "unsupported_media_type";
+    pub const CLIENT_ERROR: &str = "client_error";
+    pub const INVALID_LOGOUT_TOKEN: &str = "invalid_logout_token";
+}
+
+/// An API error, rendered as RFC 9457 `application/problem+json`
+/// (`{"type","title","status","detail","code","correlation_id"}`). `message` becomes `detail`;
+/// it must never carry SQL, rule ids, stack traces or another tenant's identifiers.
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
@@ -68,13 +99,28 @@ impl ApiError {
     }
 }
 
+impl ApiError {
+    /// The problem body this error renders as.
+    pub fn problem(&self) -> ErrorResponse {
+        let title = self.status.canonical_reason().unwrap_or("Error");
+        ErrorResponse::new(self.status.as_u16(), self.code, title)
+            .with_detail(self.message.clone())
+            .with_correlation_id(self.correlation_id.clone())
+    }
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut r =
-            (self.status, Json(json!({"error": {"code": self.code, "message": self.message, "correlation_id": self.correlation_id}})))
-                .into_response();
+        let body = serde_json::to_vec(&self.problem()).unwrap_or_else(|_| b"{}".to_vec());
+        let mut r = (self.status, [(header::CONTENT_TYPE, HeaderValue::from_static(PROBLEM_JSON_CONTENT_TYPE))], body).into_response();
         if self.status == StatusCode::UNAUTHORIZED {
-            r.headers_mut().insert("www-authenticate", HeaderValue::from_static("Bearer"));
+            r.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         }
         r
     }
@@ -136,6 +182,8 @@ pub(crate) struct Inner {
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) inner: Arc<Inner>,
+    /// Keycloak back-channel logout receiver (absent: the logout route answers 404).
+    revocation: Option<Arc<RevocationHub>>,
     /// Deployment profile. `None` (the default) counts as non-local: profile-gated routes such
     /// as the synthetic demo seed are not mounted.
     profile: Option<axiom_config::Profile>,
@@ -151,8 +199,15 @@ impl AppState {
     pub fn new(validator: TokenValidator, enforcer: Enforcer, tdb: TenantDb, limits: RateLimits) -> Self {
         Self {
             inner: Arc::new(Inner { validator, enforcer, tdb, limiter: RateLimiter { limits, buckets: Mutex::new(HashMap::new()) } }),
+            revocation: None,
             profile: None,
         }
+    }
+    /// Accept Keycloak back-channel logout tokens. The hub's [`axiom_identity::RevocationSet`]
+    /// must be the revocation list the [`TokenValidator`] was built with.
+    pub fn with_revocation_hub(mut self, hub: Arc<RevocationHub>) -> Self {
+        self.revocation = Some(hub);
+        self
     }
     /// Declare the deployment profile (from `axiom_config::Config`). Only local profiles mount the
     /// synthetic demo routes; staging, production and BYOC never do.
@@ -178,12 +233,139 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/policy", put(install_policy))
         .merge(ontology::routes(state.demo_routes_enabled()))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
+    // Merged AFTER the authentication layer was applied, so that layer does not wrap it.
+    let v1 = protected.route("/v1/auth/backchannel-logout", post(backchannel_logout));
+    // Stable prefix `/api/v1/...` plus the original `/v1/...` aliases (same handlers and layers).
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
-        .merge(protected)
+        .nest("/api", v1.clone())
+        .merge(v1)
+        .fallback(route_not_found)
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_by_address))
+        .layer(middleware::from_fn(api_version))
+        .layer(middleware::from_fn(problem_guard))
+        .layer(middleware::from_fn(successor_link))
         .layer(middleware::from_fn(correlation))
         .with_state(state)
+}
+
+/// OIDC Back-Channel Logout 1.0 §2.8: 200 on success, 400 on an invalid token; `no-store`.
+async fn backchannel_logout(State(st): State<AppState>, req: Request) -> Response {
+    let rid = rid_of(&req);
+    let Some(hub) = st.revocation.clone() else {
+        return ApiError::new(StatusCode::NOT_FOUND, codes::NOT_FOUND, "no such resource", &rid).into_response();
+    };
+    let body = match axum::body::to_bytes(req.into_body(), 32 * 1024).await {
+        Ok(b) => b,
+        Err(_) => {
+            return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, error_codes::BODY_TOO_LARGE, "logout request too large", &rid)
+                .into_response();
+        }
+    };
+    let invalid = |why: &str| {
+        tracing::warn!(correlation_id = %rid.0, reason = %why, "back-channel logout rejected");
+        let mut r = ApiError::new(StatusCode::BAD_REQUEST, error_codes::INVALID_LOGOUT_TOKEN, "invalid logout token", &rid).into_response();
+        r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        r
+    };
+    let Some(token) = revocation::form_value(&body, "logout_token") else { return invalid("missing logout_token") };
+    let ev = match st.inner.validator.validate_logout_token(&token, hub.audiences()).await {
+        Ok(ev) => ev,
+        Err(e) => return invalid(&e.to_string()),
+    };
+    if let Err(e) = hub.record(&ev).await {
+        // Applied locally already. The cluster record failed: answer 5xx so the IdP retries
+        // (revocation is idempotent, so a retried token is simply applied again).
+        tracing::error!(correlation_id = %rid.0, error = %e, "failed to record session revocation");
+        return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, codes::DEPENDENCY_UNAVAILABLE, "revocation store unavailable", &rid)
+            .into_response();
+    }
+    tracing::info!(correlation_id = %rid.0, has_sid = ev.session_id.is_some(), has_sub = ev.subject.is_some(), "session revoked by back-channel logout");
+    let mut r = StatusCode::OK.into_response();
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+async fn route_not_found(req: Request) -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, codes::NOT_FOUND, "no such resource", &rid_of(&req))
+}
+
+/// `x-axiom-api-version`: absent = current; anything else unsupported = 400. Echoed on responses.
+async fn api_version(req: Request, next: Next) -> Response {
+    if let Some(v) = req.headers().get(API_VERSION_HEADER) {
+        let supported = v.to_str().ok().and_then(ApiVersion::parse).is_some();
+        if !supported {
+            return ApiError::new(
+                StatusCode::BAD_REQUEST,
+                codes::UNSUPPORTED_API_VERSION,
+                format!("supported {API_VERSION_HEADER} values: {}", ApiVersion::CURRENT.as_str()),
+                &rid_of(&req),
+            )
+            .into_response();
+        }
+    }
+    let mut resp = next.run(req).await;
+    resp.headers_mut().insert(API_VERSION_HEADER, HeaderValue::from_static(ApiVersion::CURRENT.as_str()));
+    resp
+}
+
+/// Status -> stable code for errors that did not come from an [`ApiError`] (axum's 405, extractor
+/// rejections, body limits, a panic converted to 500 by a layer).
+fn code_for_status(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => codes::VALIDATION_FAILED,
+        StatusCode::UNAUTHORIZED => codes::UNAUTHENTICATED,
+        StatusCode::FORBIDDEN => codes::FORBIDDEN,
+        StatusCode::NOT_FOUND => codes::NOT_FOUND,
+        StatusCode::METHOD_NOT_ALLOWED => error_codes::METHOD_NOT_ALLOWED,
+        StatusCode::CONFLICT => codes::CONFLICT,
+        StatusCode::PAYLOAD_TOO_LARGE => error_codes::BODY_TOO_LARGE,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => error_codes::UNSUPPORTED_MEDIA_TYPE,
+        StatusCode::TOO_MANY_REQUESTS => codes::RATE_LIMITED,
+        StatusCode::SERVICE_UNAVAILABLE | StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT => codes::DEPENDENCY_UNAVAILABLE,
+        s if s.is_server_error() => codes::INTERNAL,
+        _ => error_codes::CLIENT_ERROR,
+    }
+}
+
+fn is_problem(resp: &Response) -> bool {
+    resp.headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with(PROBLEM_JSON_CONTENT_TYPE))
+}
+
+/// Every 4xx/5xx leaves as problem+json. A non-problem error body (from axum or a layer) is
+/// DISCARDED, never forwarded: it may hold parser messages that echo client input.
+async fn problem_guard(req: Request, next: Next) -> Response {
+    let rid = rid_of(&req);
+    let resp = next.run(req).await;
+    let status = resp.status();
+    if !(status.is_client_error() || status.is_server_error()) || is_problem(&resp) {
+        return resp;
+    }
+    let message = match status {
+        StatusCode::METHOD_NOT_ALLOWED => "method not allowed for this resource",
+        StatusCode::NOT_FOUND => "no such resource",
+        s if s.is_server_error() => "internal error",
+        _ => "the request could not be processed",
+    };
+    let mut out = ApiError::new(status, code_for_status(status), message, &rid).into_response();
+    if let Some(allow) = resp.headers().get(header::ALLOW) {
+        out.headers_mut().insert(header::ALLOW, allow.clone());
+    }
+    out
+}
+
+/// `/v1/...` is an alias of `/api/v1/...`: point clients at the stable path.
+async fn successor_link(req: Request, next: Next) -> Response {
+    let successor = req.uri().path().strip_prefix("/v1/").map(|rest| format!("</api/v1/{rest}>; rel=\"successor-version\""));
+    let mut resp = next.run(req).await;
+    if let Some(v) = successor.and_then(|l| HeaderValue::from_str(&l).ok()) {
+        resp.headers_mut().insert(header::LINK, v);
+    }
+    resp
 }
 
 /// Serve on `listener` (client addresses are needed for pre-auth rate limiting).
@@ -254,6 +436,7 @@ fn map_role(r: &str) -> Option<&'static str> {
         "axiom-viewer" => "viewer",
         "axiom-editor" => "editor",
         "axiom-auditor" => "auditor",
+        "axiom-access-admin" => "access_admin",
         _ => return None,
     })
 }
@@ -285,6 +468,20 @@ pub fn subject_for(p: &Principal) -> Subject {
         agent_id: p.agent_id.clone(),
         on_behalf_of: None,
     }
+    .with_markings(markings_from_groups(&p.groups))
+}
+
+/// Keycloak group path prefix that confers a marking (`/axiom-markings/<label>`). Only groups
+/// in the validated token count; labels outside `[a-z0-9_-]{1,64}` are ignored (fail closed).
+pub const MARKING_GROUP_PREFIX: &str = "/axiom-markings/";
+
+fn markings_from_groups(groups: &BTreeSet<String>) -> BTreeSet<String> {
+    groups
+        .iter()
+        .filter_map(|g| g.strip_prefix(MARKING_GROUP_PREFIX))
+        .filter(|m| axiom_authorization::valid_marking(m))
+        .map(str::to_string)
+        .collect()
 }
 
 pub(crate) fn bound_principal(p: &Principal) -> BoundPrincipal {
@@ -430,14 +627,23 @@ async fn create_entity(
         }
     };
     let policy_ref = permit.decision().policy_ref();
-    let auth = st.inner.enforcer.redeem(permit, &subject, &action, &resource, &c).map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
+    // Mutations consume their permit in the durable ledger inside the business transaction
+    // (single use across API instances; spent only if the write commits).
+    let mut tx = st.inner.tdb.begin_as(&ctx, &bound_principal(&p)).await.map_err(|e| tenancy_err(&rid, e))?;
+    let auth = match st.inner.enforcer.redeem_durable(permit, &subject, &action, &resource, &c, &mut tx).await {
+        Ok(auth) => auth,
+        Err(e) => {
+            let _ = tx.rollback().await;
+            return Err(ApiError::internal(&rid, &e.to_string()));
+        }
+    };
     if auth.ensure_may_commit().is_err() {
+        let _ = tx.rollback().await;
         return Ok((
             StatusCode::OK,
             Json(json!({"dry_run": true, "would_create": {"object_type": object_type, "classification": class_s}})),
         ));
     }
-    let mut tx = st.inner.tdb.begin_as(&ctx, &bound_principal(&p)).await.map_err(|e| tenancy_err(&rid, e))?;
     let type_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM axiom.object_types WHERE api_name = $1 ORDER BY version DESC LIMIT 1")
         .bind(object_type)
         .fetch_optional(tx.conn())
@@ -518,6 +724,16 @@ mod tests {
         assert!((0..3).all(|_| l.allow("k")));
         assert!(!l.allow("k"));
         assert!(l.allow("other"));
+    }
+
+    #[test]
+    fn markings_come_only_from_marking_groups() {
+        let groups: BTreeSet<String> =
+            ["/axiom-markings/finance", "/axiom-markings/Bad Label", "/other/hr", "/axiom-markings/", "axiom-markings/legal"]
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        assert_eq!(markings_from_groups(&groups), ["finance".to_string()].into_iter().collect());
     }
 
     #[test]
