@@ -47,6 +47,10 @@ pub enum OntologyError {
     Forbidden(String),
     #[error("conflict: {0}")]
     Conflict(String),
+    /// The read would examine more rows than the engine allows; it fails instead of returning a
+    /// partial (and therefore wrong) total. Narrow the query.
+    #[error("query too large: {0}")]
+    TooLarge(String),
     #[error("stored ontology is corrupt: {0}")]
     Corrupt(String),
     #[error("database error: {0}")]
