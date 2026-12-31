@@ -161,9 +161,16 @@ jobs:
           curl -fsSLo trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
           echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
           tar -xzf trivy.tgz trivy
-          for i in axiom-server:local axiom-worker:local axiom-web:local; do
-            ./trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$i"
+          # Every image is scanned (no stop at the first finding). The distroless runtime images use a
+          # time-boxed, per-CVE ignore file with reachability statements (expired entries fail again);
+          # the web image is scanned with no exceptions.
+          rc=0
+          for i in axiom-server:local axiom-worker:local; do
+            ./trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
+              --ignorefile deployment/docker/trivyignore-distroless.yaml --show-suppressed --exit-code 1 "$i" || rc=1
           done
+          ./trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 axiom-web:local || rc=1
+          exit $rc
       - name: SBOM axiom-server (syft)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
