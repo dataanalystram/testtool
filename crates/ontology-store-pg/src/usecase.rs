@@ -1,10 +1,11 @@
 //! First business use case: customer financial exposure across multiple (synthetic) systems.
 //!
 //! Systems represented (all data SYNTHETIC, flagged `synthetic = true` and named "(synthetic)"):
-//! Salesforce (Account, Contact, Contract, Opportunity), HubSpot (companies, contacts),
-//! Gainsight (Company, Person, CTA), a billing system (invoices), a delivery tool (projects),
-//! a support desk (tickets) and product telemetry (usage). Field mappings follow the manifests in
-//! `schemas/connectors/manifests/{salesforce,hubspot,gainsight}.yaml`.
+//! "CRM A" (Account, Contact, Contract, Opportunity), "Marketing C" (companies, contacts),
+//! "CS platform B" (Company, Person, CTA), a billing system (invoices), a delivery tool (projects),
+//! a support desk (tickets) and product telemetry (usage). Field mappings are modelled
+//! on the publicly documented object and field names of common CRM, customer-success and marketing
+//! platforms (see the connector manifests); system identifiers here are generic.
 //!
 //! Deterministic rules (no model involved), evaluated ONLY over objects the caller may see:
 //! * R1 overdue exposure (FACT): unpaid invoices with `days_overdue > 0`, summed per currency.
@@ -85,8 +86,8 @@ pub fn definition() -> OntologyDefinition {
                 "internal",
                 &[],
                 vec![
-                    map("salesforce", "Account", &[("name", "Name"), ("industry", "Industry")]),
-                    map("hubspot", "companies", &[("name", "name"), ("domain", "domain")]),
+                    map("crm_a", "Account", &[("name", "Name"), ("industry", "Industry")]),
+                    map("marketing_c", "companies", &[("name", "name"), ("domain", "domain")]),
                 ],
             ),
             ot(
@@ -101,7 +102,7 @@ pub fn definition() -> OntologyDefinition {
                 "internal",
                 &[],
                 vec![map(
-                    "gainsight",
+                    "cs_platform_b",
                     "Company",
                     &[("name", "Name"), ("arr", "ARR"), ("health_score", "Overall_Score__gc"), ("renewal_date", "RenewalDate")],
                 )],
@@ -112,8 +113,8 @@ pub fn definition() -> OntologyDefinition {
                 "internal",
                 &[],
                 vec![
-                    map("hubspot", "contacts", &[("name", "firstname"), ("email", "email")]),
-                    map("gainsight", "Person", &[("email", "Email")]),
+                    map("marketing_c", "contacts", &[("name", "firstname"), ("email", "email")]),
+                    map("cs_platform_b", "Person", &[("email", "Email")]),
                 ],
             ),
             ot(
@@ -128,7 +129,7 @@ pub fn definition() -> OntologyDefinition {
                 "internal",
                 &[],
                 vec![map(
-                    "salesforce",
+                    "crm_a",
                     "Contract",
                     &[("name", "ContractNumber"), ("start_date", "StartDate"), ("end_date", "EndDate"), ("status", "Status")],
                 )],
@@ -157,7 +158,7 @@ pub fn definition() -> OntologyDefinition {
                 "internal",
                 &[],
                 vec![map(
-                    "salesforce",
+                    "crm_a",
                     "Opportunity",
                     &[("name", "Name"), ("stage", "StageName"), ("amount", "Amount"), ("close_date", "CloseDate")],
                 )],
@@ -189,7 +190,7 @@ pub fn definition() -> OntologyDefinition {
                 ],
                 "internal",
                 &[],
-                vec![map("gainsight", "CTA", &[("name", "Name")])],
+                vec![map("cs_platform_b", "CTA", &[("name", "Name")])],
             ),
             ot(
                 "risk",
@@ -358,11 +359,11 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
     use Assertion::*;
     // (key, name, segment, arr, currency, health, region)
     let customers = [
-        ("nw", "Northwind Logistics (synthetic)", "enterprise", 48_000_000, "EUR", 42, "emea"),
-        ("ct", "Contoso Health (synthetic)", "enterprise", 61_000_000, "USD", 81, "amer"),
-        ("fb", "Fabrikam Retail (synthetic)", "mid_market", 9_500_000, "GBP", 55, "emea"),
-        ("ts", "Tailspin Air (synthetic)", "mid_market", 12_000_000, "GBP", 70, "emea"),
-        ("ad", "Adatum Energy (synthetic)", "smb", 3_200_000, "EUR", 66, "emea"),
+        ("n", "Customer N Logistics (synthetic)", "enterprise", 48_000_000, "EUR", 42, "emea"),
+        ("c", "Customer C Health (synthetic)", "enterprise", 61_000_000, "USD", 81, "amer"),
+        ("f", "Customer F Retail (synthetic)", "mid_market", 9_500_000, "GBP", 55, "emea"),
+        ("t", "Customer T Air (synthetic)", "mid_market", 12_000_000, "GBP", 70, "emea"),
+        ("a", "Customer A Energy (synthetic)", "smb", 3_200_000, "EUR", 66, "emea"),
     ];
     let mut cust = BTreeMap::new();
     let mut contracts = BTreeMap::new();
@@ -370,37 +371,37 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
         let org = s
             .obj(
                 "organisation",
-                "salesforce",
+                "crm_a",
                 "Account",
                 &format!("001SYN{i:012}"),
                 json!({"name": name, "industry": "Synthetic", "region": region, "domain": format!("{k}.example")}),
-                Some(("hubspot", "companies", &format!("hs-co-{}", 9000 + i))),
+                Some(("marketing_c", "companies", &format!("mc-co-{}", 9000 + i))),
             )
             .await?;
-        let c = s.obj("customer", "gainsight", "Company", &format!("gs-co-{k}"), json!({"name": name, "segment": seg, "arr": arr, "currency": cur, "health_score": health, "renewal_date": day(60 + 30 * i as i64)}), None).await?;
+        let c = s.obj("customer", "cs_platform_b", "Company", &format!("cs-co-{k}"), json!({"name": name, "segment": seg, "arr": arr, "currency": cur, "health_score": health, "renewal_date": day(60 + 30 * i as i64)}), None).await?;
         s.link("customer_of", c, org, Fact, None, None).await?;
         let person = s
             .obj(
                 "contact",
-                "hubspot",
+                "marketing_c",
                 "contacts",
                 &format!("hs-ct-{}", 500 + i),
                 json!({"name": format!("Sam Example {i} (synthetic)"), "email": format!("sam{i}@{k}.example"), "role": "Sponsor"}),
-                Some(("gainsight", "Person", &format!("gs-p-{k}"))),
+                Some(("cs_platform_b", "Person", &format!("cs-p-{k}"))),
             )
             .await?;
         s.link("contact_at", person, org, Fact, None, None).await?;
         let end = match *k {
-            "nw" => 60,
-            "fb" => 90,
+            "n" => 60,
+            "f" => 90,
             _ => 300,
         };
-        let k_id = s.obj("contract", "salesforce", "Contract", &format!("800SYN{i:012}"), json!({"name": format!("C-{k}-2026 (synthetic)"), "contract_value": arr, "currency": cur, "start_date": day(-300), "end_date": day(end), "status": "active"}), None).await?;
+        let k_id = s.obj("contract", "crm_a", "Contract", &format!("800SYN{i:012}"), json!({"name": format!("C-{k}-2026 (synthetic)"), "contract_value": arr, "currency": cur, "start_date": day(-300), "end_date": day(end), "status": "active"}), None).await?;
         s.link("contract_with", k_id, c, Fact, None, None).await?;
         let opp = s
             .obj(
                 "opportunity",
-                "salesforce",
+                "crm_a",
                 "Opportunity",
                 &format!("006SYN{i:012}"),
                 json!({"name": format!("Renewal {name}"), "stage": "negotiation", "amount": arr, "currency": cur, "close_date": day(end)}),
@@ -413,26 +414,26 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
         cust.insert(*k, c);
         contracts.insert(*k, (k_id, *cur));
     }
-    // Invoices (billing system): overdue for Northwind and Tailspin.
+    // Invoices (billing system): overdue for Customer N and Customer T.
     for (k, n, amount, overdue, paid) in [
-        ("nw", 1, 4_800_000, 45, false),
-        ("nw", 2, 1_200_000, 0, true),
-        ("ct", 1, 6_100_000, 0, true),
-        ("ts", 1, 1_250_000, 10, false),
-        ("fb", 1, 900_000, 0, true),
+        ("n", 1, 4_800_000, 45, false),
+        ("n", 2, 1_200_000, 0, true),
+        ("c", 1, 6_100_000, 0, true),
+        ("t", 1, 1_250_000, 10, false),
+        ("f", 1, 900_000, 0, true),
     ] {
         let (contract, cur) = contracts[k];
         let inv = s.obj("invoice", "billing", "invoice", &format!("INV-{k}-{n}"), json!({"name": format!("INV-{k}-{n} (synthetic)"), "amount": amount, "currency": cur, "due_date": day(-overdue), "paid": paid, "days_overdue": if paid { 0 } else { overdue }}), None).await?;
         s.link("invoice_for", inv, contract, Fact, None, None).await?;
     }
-    // Projects (delivery tool): Northwind go-live delayed, depending on an at-risk migration.
+    // Projects (delivery tool): Customer N go-live delayed, depending on an at-risk migration.
     let migration = s
         .obj(
             "project",
             "delivery",
             "project",
-            "PRJ-nw-mig",
-            json!({"name": "Northwind data migration (synthetic)", "status": "at_risk", "contractual_milestone": false}),
+            "PRJ-n-mig",
+            json!({"name": "Customer N data migration (synthetic)", "status": "at_risk", "contractual_milestone": false}),
             None,
         )
         .await?;
@@ -441,13 +442,13 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
             "project",
             "delivery",
             "project",
-            "PRJ-nw-live",
-            json!({"name": "Northwind go-live (synthetic)", "status": "delayed", "go_live_date": day(30), "contractual_milestone": true}),
+            "PRJ-n-live",
+            json!({"name": "Customer N go-live (synthetic)", "status": "delayed", "go_live_date": day(30), "contractual_milestone": true}),
             None,
         )
         .await?;
-    s.link("delivers", golive, contracts["nw"].0, Fact, None, None).await?;
-    s.link("delivers", migration, contracts["nw"].0, Fact, None, None).await?;
+    s.link("delivers", golive, contracts["n"].0, Fact, None, None).await?;
+    s.link("delivers", migration, contracts["n"].0, Fact, None, None).await?;
     s.link("depends_on", golive, migration, Fact, None, None).await?;
     let ct_proj = s
         .obj(
@@ -455,12 +456,12 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
             "delivery",
             "project",
             "PRJ-ct-1",
-            json!({"name": "Contoso rollout (synthetic)", "status": "on_track", "contractual_milestone": true}),
+            json!({"name": "Customer C rollout (synthetic)", "status": "on_track", "contractual_milestone": true}),
             None,
         )
         .await?;
-    s.link("delivers", ct_proj, contracts["ct"].0, Fact, None, None).await?;
-    // Support: a sev1 ticket at Northwind, inferred to affect the migration.
+    s.link("delivers", ct_proj, contracts["c"].0, Fact, None, None).await?;
+    // Support: a sev1 ticket at Customer N, inferred to affect the migration.
     let t1 = s
         .obj(
             "support_ticket",
@@ -471,9 +472,9 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
             None,
         )
         .await?;
-    s.link("ticket_for", t1, cust["nw"], Fact, None, None).await?;
+    s.link("ticket_for", t1, cust["n"], Fact, None, None).await?;
     s.link("ticket_affects", t1, migration, Inferred, Some(0.8), Some("ticket text mentions migration job ids (rule TA-1)")).await?;
-    // A model prediction: Adatum churn risk (never counted as exposure).
+    // A model prediction: Customer A churn risk (never counted as exposure).
     let r = s
         .obj(
             "risk",
@@ -484,7 +485,7 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
             None,
         )
         .await?;
-    s.link("risk_on", r, cust["ad"], Predicted, Some(0.72), Some("synthetic churn model v0 (illustrative)")).await?;
+    s.link("risk_on", r, cust["a"], Predicted, Some(0.72), Some("synthetic churn model v0 (illustrative)")).await?;
     Ok(SeedReport { ontology_version: version, objects: s.objects, links: s.links, already_seeded: false })
 }
 

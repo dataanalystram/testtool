@@ -268,9 +268,9 @@ async fn ontology_store_security_and_use_case() {
     let rep_fin = exposure(tx.conn(), &finance, as_of).await.unwrap();
     tx.rollback().await.unwrap();
     let names: Vec<&str> = rep_fin.exposed_customers.iter().map(|c| c.customer.as_str()).collect();
-    let nw = rep_fin.exposed_customers.iter().find(|c| c.customer.starts_with("Northwind"));
-    let ts = rep_fin.exposed_customers.iter().find(|c| c.customer.starts_with("Tailspin"));
-    let ok = names == vec!["Fabrikam Retail (synthetic)", "Northwind Logistics (synthetic)", "Tailspin Air (synthetic)"]
+    let nw = rep_fin.exposed_customers.iter().find(|c| c.customer.starts_with("Customer N"));
+    let ts = rep_fin.exposed_customers.iter().find(|c| c.customer.starts_with("Customer T"));
+    let ok = names == vec!["Customer F Retail (synthetic)", "Customer N Logistics (synthetic)", "Customer T Air (synthetic)"]
         && nw.is_some_and(|c| {
             c.overdue_by_currency.get("EUR") == Some(&4_800_000)
                 && c.contributing_projects.len() == 2
@@ -279,18 +279,21 @@ async fn ontology_store_security_and_use_case() {
                 && c.findings.iter().any(|f| f.label == "inferred")
         })
         && ts.is_some_and(|c| c.overdue_by_currency.get("GBP") == Some(&1_250_000) && c.contract_value_at_risk_by_currency.is_empty())
-        && rep_fin.predictions.iter().any(|p| p.label == "predicted" && p.statement.starts_with("Adatum") && p.confidence == Some(0.72))
-        && !names.iter().any(|n| n.starts_with("Adatum") || n.starts_with("Contoso"))
+        && rep_fin
+            .predictions
+            .iter()
+            .any(|p| p.label == "predicted" && p.statement.starts_with("Customer A") && p.confidence == Some(0.72))
+        && !names.iter().any(|n| n.starts_with("Customer A") || n.starts_with("Customer C"))
         && rep_fin.not_visible_types.is_empty();
     record(
         "ON-013-exposure-questions-finance-analyst",
-        "exposed: Fabrikam (R2), Northwind (R1 EUR 4,800,000 + R3 via delayed go-live and its at-risk dependency), Tailspin (R1 GBP 1,250,000); Adatum only as a labelled prediction (0.72); evidence ids present",
+        "exposed: Customer F (R2), Customer N (R1 EUR 4,800,000 + R3 via delayed go-live and its at-risk dependency), Customer T (R1 GBP 1,250,000); Customer A only as a labelled prediction (0.72); evidence ids present",
         ok,
         serde_json::to_string(&rep_fin).unwrap(),
     );
 
     // ON-014 the same questions for an analyst WITHOUT the finance marking: invoices invisible,
-    // so no overdue amounts, Tailspin (R1-only) disappears, Northwind/Fabrikam remain via R2/R3.
+    // so no overdue amounts, Customer T (R1-only) disappears, Customer N/Customer F remain via R2/R3.
     let analyst = sec(t, &["analyst"], Classification::Confidential, &[]);
     let mut tx = db.begin(&ctx(t)).await.unwrap();
     let rep_an = exposure(tx.conn(), &analyst, as_of).await.unwrap();
@@ -306,7 +309,7 @@ async fn ontology_store_security_and_use_case() {
     tx.rollback().await.unwrap();
     let names_an: Vec<&str> = rep_an.exposed_customers.iter().map(|c| c.customer.as_str()).collect();
     let leaks_invoice = g.nodes.iter().any(|n| n.object.object_type == "invoice") || g.edges.iter().any(|e| e.link_type == "invoice_for");
-    let ok = names_an == vec!["Fabrikam Retail (synthetic)", "Northwind Logistics (synthetic)"]
+    let ok = names_an == vec!["Customer F Retail (synthetic)", "Customer N Logistics (synthetic)"]
         && rep_an.exposed_customers.iter().all(|c| c.overdue_by_currency.is_empty())
         && rep_an.not_visible_types == vec!["invoice".to_string()]
         && !counts_an.contains_key("invoice")
@@ -362,9 +365,9 @@ async fn ontology_store_security_and_use_case() {
     let expired = store::secure_get(tx.conn(), &finance, Some(&def), second_customer).await.unwrap();
     tx.rollback().await.unwrap();
     let systems: BTreeSet<String> = sources.iter().map(|s| s.source_system.clone()).collect();
-    let ok = systems == BTreeSet::from(["hubspot".to_string(), "salesforce".to_string()])
+    let ok = systems == BTreeSet::from(["marketing_c".to_string(), "crm_a".to_string()])
         && sources.iter().any(|s| s.evidence.as_ref().is_some_and(|e| e.synthetic && e.content_sha256.len() == 64))
-        && got.object.provenance["source_system"] == "salesforce"
+        && got.object.provenance["source_system"] == "crm_a"
         && got.object.synthetic
         && expired.is_none();
     record(
