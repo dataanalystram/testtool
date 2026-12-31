@@ -542,7 +542,7 @@ async fn reconcile_api_end_to_end() {
     let f0 = &run.body["findings"][0];
     record(
         "RE-004-golden-findings",
-        "201; findings c-002 total mismatch, c-003 currency mismatch, c-005 missing in billing, c-007 missing in CRM; 3 matched (tolerance 0.05); FACT with evidence from both sides; markings include finance (union)",
+        "201; findings c-002 total mismatch, c-003 currency mismatch, c-005 missing in billing, c-007 missing in CRM; 2 matched (C-004 within tolerance 0.05); FACT with evidence from both sides; markings include finance (union)",
         run.status == StatusCode::CREATED
             && kinds(&run.body["findings"]) == golden
             && run.body["counts"]["matched"] == 2
