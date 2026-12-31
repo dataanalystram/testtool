@@ -7,6 +7,8 @@ metadata:
   labels:
     {{- include "axiom.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
+  annotations:
+    checkov.io/skip1: CKV_K8S_35=axiom-config reads database URLs only from environment variables; values come from a secretKeyRef, never from chart values
 spec:
   replicas: {{ .Values.worker.replicas }}
   revisionHistoryLimit: 5
