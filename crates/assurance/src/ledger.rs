@@ -263,7 +263,8 @@ impl Ledger {
                     return Err(LedgerError::KeyId { found: s.key_id.clone(), expected: k.key_id.clone() });
                 }
                 let mac = hex::decode(&s.mac).map_err(|_| LedgerError::Mac)?;
-                hmac::verify(&k.key, &seal_message(&hh, &self.seal.head, self.seal.count, self.seal.report_sha256.as_deref()), &mac).map_err(|_| LedgerError::Mac)?;
+                let msg = seal_message(&hh, &self.seal.head, self.seal.count, self.seal.report_sha256.as_deref());
+                hmac::verify(&k.key, &msg, &mac).map_err(|_| LedgerError::Mac)?;
                 Ok(SignatureCheck::Verified)
             }
         }
