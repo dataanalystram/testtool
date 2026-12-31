@@ -1,7 +1,7 @@
 import { Badge, Card, DataTable, Spinner, type BadgeTone } from "@axiom/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useApi } from "@/api/ApiContext";
-import type { ApprovalRequest, CatalogAsset, ConnectorSummary, GraphEdge } from "@/api/contract_shim";
+import type { ApprovalRequestView as ApprovalRequest, CatalogAssetView as CatalogAsset, ConnectorSummaryView as ConnectorSummary, GraphEdgeView as GraphEdge, ObjectTypeDef } from "@/api/contracts";
 import { GraphView } from "@/graph/GraphView";
 import type { MockView } from "@/modules/registry";
 import { OntologyCanvas } from "@/ontology/OntologyCanvas";
@@ -134,15 +134,16 @@ function OntologyView() {
       <Card title="Object types and links">
         <OntologyCanvas schema={q.data} dark={resolved === "dark"} />
       </Card>
-      <DataTable
+      <DataTable<ObjectTypeDef>
         caption="Object types (table view)"
         rows={q.data.object_types}
         rowKey={(r) => r.api_name}
         columns={[
           { key: "name", header: "Object type", render: (r) => r.display_name },
           { key: "api", header: "API name", render: (r) => <code>{r.api_name}</code> },
-          { key: "status", header: "Status", render: (r) => r.status },
-          { key: "props", header: "Properties", render: (r) => r.property_count },
+          { key: "class", header: "Classification", render: (r) => r.classification ?? "internal" },
+          { key: "props", header: "Properties", render: (r) => r.properties.length },
+          { key: "pk", header: "Primary key", render: (r) => <code>{r.primary_key}</code> },
         ]}
       />
     </div>

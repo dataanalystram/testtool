@@ -1,9 +1,9 @@
 import type { ApiClient } from "./client";
-import type { ApprovalRequest, CatalogAsset, ConnectorSummary, GraphNeighbourhood, OntologySchema, Page } from "./contract_shim";
+import type { ApprovalRequestView, CatalogAssetView, ConnectorSummaryView, GraphNeighbourhoodView, OntologySchemaView, Paged } from "./contracts";
 
 /**
- * PLANNED endpoint paths (provisional, pending INT's versioned contracts). In this PR they are served
- * only by the dev-only MSW mock server; no Axiom backend implements them yet.
+ * PLANNED endpoint paths under API_BASE_PATH (/api/v1). Contracts v0.1.0 define the shared types but
+ * not these routes; in this PR they are served only by the dev-only MSW mock server.
  */
 export const PLANNED = {
   connectors: "/connectors",
@@ -14,11 +14,11 @@ export const PLANNED = {
 } as const;
 
 export interface AxiomApi {
-  listConnectors(signal?: AbortSignal): Promise<Page<ConnectorSummary>>;
-  listApprovals(signal?: AbortSignal): Promise<Page<ApprovalRequest>>;
-  listCatalogAssets(signal?: AbortSignal): Promise<Page<CatalogAsset>>;
-  getOntologySchema(signal?: AbortSignal): Promise<OntologySchema>;
-  getNeighbourhood(entityId: string, signal?: AbortSignal): Promise<GraphNeighbourhood>;
+  listConnectors(signal?: AbortSignal): Promise<Paged<ConnectorSummaryView>>;
+  listApprovals(signal?: AbortSignal): Promise<Paged<ApprovalRequestView>>;
+  listCatalogAssets(signal?: AbortSignal): Promise<Paged<CatalogAssetView>>;
+  getOntologySchema(signal?: AbortSignal): Promise<OntologySchemaView>;
+  getNeighbourhood(entityId: string, signal?: AbortSignal): Promise<GraphNeighbourhoodView>;
 }
 
 export function axiomApi(client: ApiClient): AxiomApi {

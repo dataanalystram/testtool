@@ -1,6 +1,6 @@
 import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
 import { useEffect, useRef } from "react";
-import type { GraphNeighbourhood } from "@/api/contract_shim";
+import type { GraphNeighbourhoodView as GraphNeighbourhood } from "@/api/contracts";
 
 export function toElements(g: GraphNeighbourhood): ElementDefinition[] {
   return [
