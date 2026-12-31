@@ -18,6 +18,7 @@
 //! Client-supplied tenant ids (header `x-axiom-tenant`) must equal the token's tenant or the
 //! request is refused; client-supplied roles are never read.
 
+mod intelligence;
 mod ontology;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -177,6 +178,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
         .merge(ontology::routes(state.demo_routes_enabled()))
+        .merge(intelligence::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))

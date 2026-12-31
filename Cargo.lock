@@ -519,6 +519,8 @@ dependencies = [
  "axiom-config",
  "axiom-evidence",
  "axiom-identity",
+ "axiom-intelligence",
+ "axiom-intelligence-store-pg",
  "axiom-ontology",
  "axiom-ontology-store-pg",
  "axiom-tenancy",
