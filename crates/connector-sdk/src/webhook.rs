@@ -5,12 +5,18 @@
 //! (<https://developers.hubspot.com/docs/api/webhooks/validating-requests>): base64 of
 //! HMAC-SHA256(app secret, method + decoded URI + body + timestamp); reject timestamps older
 //! than five minutes. A generic `timestamp.body` layout covers providers configured by the
-//! tenant. Verified deliveries are additionally de-duplicated durably by the outbox
-//! (idempotency key derived from the delivery), so replay protection survives restarts and
-//! multiple replicas; the in-process [`ReplayGuard`] only short-circuits obvious replays early.
+//! tenant; its tolerance is capped at [`MAX_TIMESTAMP_TOLERANCE`] (five minutes).
+//!
+//! Replay protection is durable: [`crate::pg_replay::PgReplayGuard`] records every accepted
+//! delivery key in `axiom.connector_webhook_deliveries` (tenant-scoped, RLS forced) inside a
+//! tenant-bound transaction, so a replay is refused across restarts and replicas. The retention
+//! window is always longer than twice the tolerance, so a delivery cannot be replayed once its
+//! record expires (its timestamp is then outside the tolerance). The outbox idempotency key
+//! derived from the delivery de-duplicates once more downstream.
 
 use std::time::Duration;
 
+use async_trait::async_trait;
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
@@ -39,8 +45,23 @@ pub fn verify_hmac_sha256(secret: &[u8], message: &[u8], signature: &str, encodi
     mac.verify_slice(&provided).map_err(|_| ConnectorError::Webhook("signature mismatch".into()))
 }
 
-/// Check a timestamp is within `tolerance` of `now` in either direction.
+/// Upper bound on any webhook timestamp tolerance.
+pub const MAX_TIMESTAMP_TOLERANCE: Duration = Duration::from_secs(300);
+
+/// Minimum replay-record retention: longer than the whole acceptance window (twice the maximum
+/// tolerance, since timestamps may be early or late).
+pub const MIN_REPLAY_RETENTION: Duration = Duration::from_secs(600);
+
+/// Check a timestamp is within `tolerance` of `now` in either direction. A tolerance above
+/// [`MAX_TIMESTAMP_TOLERANCE`] is a configuration error.
 pub fn check_timestamp(ts: DateTime<Utc>, now: DateTime<Utc>, tolerance: Duration) -> Result<(), ConnectorError> {
+    if tolerance > MAX_TIMESTAMP_TOLERANCE {
+        return Err(ConnectorError::Config(format!(
+            "webhook timestamp tolerance {}s exceeds the {}s maximum",
+            tolerance.as_secs(),
+            MAX_TIMESTAMP_TOLERANCE.as_secs()
+        )));
+    }
     let skew = (now - ts).abs();
     let tol = chrono::Duration::from_std(tolerance).map_err(|_| ConnectorError::Config("tolerance too large".into()))?;
     if skew > tol { Err(ConnectorError::Webhook("timestamp outside tolerance".into())) } else { Ok(()) }
@@ -135,9 +156,10 @@ pub fn delivery_key(connector: &str, signature: &str, timestamp: &str) -> String
 }
 
 /// Remembers recently accepted deliveries.
+#[async_trait]
 pub trait ReplayGuard: Send + Sync {
     /// `Err` if `key` was already accepted within its retention window.
-    fn check_and_record(&self, key: &str, now: DateTime<Utc>) -> Result<(), ConnectorError>;
+    async fn check_and_record(&self, key: &str, now: DateTime<Utc>) -> Result<(), ConnectorError>;
 }
 
 #[cfg(any(test, feature = "test-impls"))]
@@ -165,8 +187,9 @@ mod memory {
         }
     }
 
+    #[async_trait]
     impl ReplayGuard for MemoryReplayGuard {
-        fn check_and_record(&self, key: &str, now: DateTime<Utc>) -> Result<(), ConnectorError> {
+        async fn check_and_record(&self, key: &str, now: DateTime<Utc>) -> Result<(), ConnectorError> {
             let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
             seen.retain(|_, at| now - *at <= self.retention);
             if seen.contains_key(key) {
@@ -235,17 +258,19 @@ mod tests {
         mac.update(body);
         let sig = hex::encode(mac.finalize().into_bytes());
         verify_timestamped(secret, body, ts, &sig, SignatureEncoding::Hex, Duration::from_secs(300), now).unwrap();
+        let too_lax = verify_timestamped(secret, body, ts, &sig, SignatureEncoding::Hex, Duration::from_secs(3600), now).unwrap_err();
+        assert!(matches!(too_lax, ConnectorError::Config(_)), "tolerance above the cap is refused: {too_lax:?}");
         let future = DateTime::<Utc>::from_timestamp(1_800_000_000 - 3600, 0).unwrap();
         assert!(verify_timestamped(secret, body, ts, &sig, SignatureEncoding::Hex, Duration::from_secs(300), future).is_err());
     }
 
-    #[test]
-    fn replay_guard_rejects_second_delivery_until_retention_passes() {
+    #[tokio::test]
+    async fn replay_guard_rejects_second_delivery_until_retention_passes() {
         let g = MemoryReplayGuard::new(Duration::from_secs(600));
         let k = delivery_key("hubspot", HS_SIG, HS_TS);
         let t0 = hs_now();
-        g.check_and_record(&k, t0).unwrap();
-        assert!(g.check_and_record(&k, t0 + chrono::Duration::seconds(5)).is_err());
-        g.check_and_record(&k, t0 + chrono::Duration::seconds(601)).unwrap();
+        g.check_and_record(&k, t0).await.unwrap();
+        assert!(g.check_and_record(&k, t0 + chrono::Duration::seconds(5)).await.is_err());
+        g.check_and_record(&k, t0 + chrono::Duration::seconds(601)).await.unwrap();
     }
 }

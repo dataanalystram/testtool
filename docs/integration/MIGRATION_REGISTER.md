@@ -45,3 +45,4 @@ test; a migration never edits another block's objects without a recorded decisio
 | 20270102000001 | 20270102000001_ontology_engine.sql | ontology/m1-engine | C | open (M1 PR): ontology versions, evidence, entity sources, relationship assertion/validity columns |
 | 20270102000002 | 20270102000002_ontology_history_events.sql | ontology/m1-engine | C | open (M1 PR): entity history trigger, append-only business events (FKs ON DELETE RESTRICT), one current relationship per (type, source, target), evidence reverse-lookup indexes. Drops block A's `relationships` unique constraint: decision [OD-9](OUTSTANDING_DECISIONS.md) |
 | 20270103000001 | 20270103000001_connector_sync_state.sql | connectors/sdk-v1 / PR #9 | D | open (in PR #9, merges with M2) |
+| 20270103000002 | 20270103000002_connector_webhook_deliveries.sql | connectors/sdk-v1 / PR #9 | D | open (in PR #9, merges with M2): durable webhook replay guard, RLS forced, no DELETE grant |
