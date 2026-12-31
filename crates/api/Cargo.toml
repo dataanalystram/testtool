@@ -27,6 +27,8 @@ axiom-agents-store-pg = { workspace = true }
 axiom-assurance = { workspace = true }
 axiom-automation = { workspace = true }
 axiom-automation-store-pg = { workspace = true }
+axiom-reconcile = { path = "../reconcile" }
+axiom-reconcile-store-pg = { path = "../reconcile-store-pg" }
 axiom-events = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }

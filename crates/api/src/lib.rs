@@ -37,6 +37,7 @@ mod catalog;
 mod intelligence;
 mod ontology;
 mod outcomes;
+mod reconcile;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -254,6 +255,7 @@ pub fn router(state: AppState) -> Router {
         .merge(agents::routes())
         .merge(assurance::routes())
         .merge(automation::routes())
+        .merge(reconcile::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
     // Merged AFTER the authentication layer was applied, so that layer does not wrap it.
