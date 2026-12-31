@@ -47,7 +47,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 fn sec_for(st: &AppState, p: &Principal) -> SecurityContext {
-    SecurityContext::new(subject_for(p), st.enforcer().policy_for(p.tenant_id.as_uuid()), crate::ontology::markings_for(p))
+    SecurityContext::new(subject_for(p), st.enforcer().policy_for(p.tenant_id.as_uuid()), crate::markings_from_principal(p))
 }
 
 fn store_err(rid: &RequestId, e: IntelStoreError) -> ApiError {

@@ -1,8 +1,9 @@
 import type { ObjectTypeDef, OntologyObject } from "@/api/ontology";
 
-/** Keycloak realm roles named axiom-marking-<m> are ontology markings (crates/api/src/ontology.rs `markings_for`). */
-export function markingsFromRoles(roles: readonly string[]): string[] {
-  return roles.filter((r) => r.startsWith("axiom-marking-")).map((r) => r.slice("axiom-marking-".length)).sort();
+/** Markings come only from Keycloak group paths /axiom-markings/<m> with a valid label (OD-10, crates/api `markings_from_principal`). UI hint only; the API decides. */
+export function markingsFromGroups(groups: readonly string[]): string[] {
+  const p = "/axiom-markings/";
+  return groups.filter((g) => g.startsWith(p)).map((g) => g.slice(p.length)).filter((m) => /^[a-z0-9_-]{1,64}$/.test(m)).sort();
 }
 
 /** Roles the default policy lets draft and publish ontology versions (object_type create/update). UI hint only; the API decides. */

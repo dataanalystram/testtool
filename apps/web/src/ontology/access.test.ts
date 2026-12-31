@@ -1,7 +1,7 @@
-import { canAuthorOntology, formatMinor, markingsFromRoles, missingMarkings, objectTitle, truncate } from "./access";
+import { canAuthorOntology, formatMinor, markingsFromGroups, missingMarkings, objectTitle, truncate } from "./access";
 
-test("markings come only from axiom-marking-* roles", () => {
-  expect(markingsFromRoles(["axiom-analyst", "axiom-marking-finance", "marking-x", "axiom-marking-hr"])).toEqual(["finance", "hr"]);
+test("markings come only from valid /axiom-markings/<m> groups (OD-10)", () => {
+  expect(markingsFromGroups(["/axiom-markings/hr", "/axiom-markings/finance", "/axiom-markings/Bad Label", "/tenant-a", "axiom-marking-legal"])).toEqual(["finance", "hr"]);
 });
 
 test("only ontology admins and admins are offered authoring", () => {

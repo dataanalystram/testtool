@@ -38,6 +38,9 @@ pub use enforcer::{
 /// PostgreSQL-backed permit ledger and approval store (feature `pg`).
 #[cfg(feature = "pg")]
 pub mod durable;
+/// PostgreSQL-backed agent policy profiles (feature `pg`).
+#[cfg(feature = "pg")]
+pub mod profiles;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -130,7 +133,30 @@ pub mod resource_types {
     pub const DOCUMENT: &str = "document";
     pub const AUDIT: &str = "audit";
     pub const POLICY: &str = "policy";
-    pub const ALL: [&str; 12] = [
+    // M0.3: intelligence (F).
+    /// A versioned metric definition (Approve = certify).
+    pub const METRIC_DEFINITION: &str = "metric_definition";
+    /// A computed insight / analysis answer.
+    pub const INSIGHT: &str = "insight";
+    // M0.3: outcomes (H).
+    /// An outcome definition and its progress.
+    pub const OUTCOME: &str = "outcome";
+    /// An outcome contract (Approve = finance approval).
+    pub const OUTCOME_CONTRACT: &str = "outcome_contract";
+    /// The value ledger (Approve = certify an entry).
+    pub const VALUE_LEDGER: &str = "value_ledger";
+    /// The outcomes feed (next-best-action items / reminders shown to users).
+    pub const FEED: &str = "feed";
+    // M0.3: agents (G).
+    /// An agent definition (Administer = kill switch / profile change).
+    pub const AGENT: &str = "agent";
+    /// A run of an agent for a human (Create = start a run).
+    pub const AGENT_RUN: &str = "agent_run";
+    /// A draft (proposed action) awaiting human review (Approve = human decision).
+    pub const AGENT_DRAFT: &str = "agent_draft";
+    /// Execution of one typed ontology action (Execute = the write; Approve = human decision).
+    pub const ONTOLOGY_ACTION: &str = "ontology_action";
+    pub const ALL: [&str; 22] = [
         ENTITY,
         OBJECT_TYPE,
         RELATIONSHIP,
@@ -143,6 +169,16 @@ pub mod resource_types {
         DOCUMENT,
         AUDIT,
         POLICY,
+        METRIC_DEFINITION,
+        INSIGHT,
+        OUTCOME,
+        OUTCOME_CONTRACT,
+        VALUE_LEDGER,
+        FEED,
+        AGENT,
+        AGENT_RUN,
+        AGENT_DRAFT,
+        ONTOLOGY_ACTION,
     ];
 }
 
@@ -896,18 +932,95 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
                 vec![Condition::RequireMfa],
                 FieldRule::All,
             ),
+        ]
+        .into_iter()
+        .chain(m03_grants())
+        .collect(),
+        denies: vec![
+            DenyRule {
+                id: "no-agent-export".into(),
+                resource_type: "*".into(),
+                verbs: verbs(&[Verb::Export, Verb::Administer, Verb::ExpandAccess]),
+                roles: BTreeSet::new(),
+                subject_kinds: [SubjectKindKey::Agent].into_iter().collect(),
+            },
+            // M0.3: approval/certification is a human decision. No machine principal approves a
+            // draft, a contract, a ledger entry or a metric, whatever grants it holds.
+            DenyRule {
+                id: "no-machine-approve".into(),
+                resource_type: "*".into(),
+                verbs: verbs(&[Verb::Approve]),
+                roles: BTreeSet::new(),
+                subject_kinds: [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].into_iter().collect(),
+            },
         ],
-        denies: vec![DenyRule {
-            id: "no-agent-export".into(),
-            resource_type: "*".into(),
-            verbs: verbs(&[Verb::Export, Verb::Administer, Verb::ExpandAccess]),
-            roles: BTreeSet::new(),
-            subject_kinds: [SubjectKindKey::Agent].into_iter().collect(),
-        }],
         agents: BTreeMap::new(),
         delegations: Vec::new(),
         cross_tenant: Vec::new(),
     }
+}
+
+/// Policy role of the data steward (Keycloak realm role `axiom-data-steward`).
+pub const DATA_STEWARD_ROLE: &str = "data_steward";
+/// Policy role of the finance approver (Keycloak realm role `axiom-finance-approver`).
+pub const FINANCE_APPROVER_ROLE: &str = "finance_approver";
+
+/// M0.3 default grants for the intelligence (F), outcomes (H) and agent (G) resource types and the
+/// `data_steward` / `finance_approver` roles. Least privilege:
+///
+/// * readers (`analyst`) read/list metrics, insights, outcomes, ledger and feed, use agents
+///   (read agents, start runs, read/edit drafts) but approve, certify or execute nothing;
+/// * `ontology_admin` authors metrics, outcomes and contracts and may execute ontology actions;
+/// * `data_steward` curates catalog assets (CRUD, never `ExpandAccess`) and certifies metrics;
+/// * `finance_approver` approves outcome contracts and certifies the value ledger, only with MFA;
+/// * every approval/certification is human-only (deny rule `no-machine-approve`) and separation of
+///   duties (author != certifier) stays enforced by each store.
+///
+/// Ceilings are Confidential: Restricted stays with the MFA admin (`admin-all`).
+pub fn m03_grants() -> Vec<RoleGrant> {
+    use Verb::*;
+    use resource_types as rt;
+    let c = Classification::Confidential;
+    let g = |id: &str, role: &str, t: &str, v: &[Verb], conds: Vec<Condition>| RoleGrant {
+        id: id.into(),
+        role: role.into(),
+        resource_type: t.into(),
+        verbs: v.iter().copied().collect(),
+        max_classification: c,
+        conditions: conds,
+        fields: FieldRule::All,
+    };
+    let mfa = || vec![Condition::RequireMfa];
+    vec![
+        // Intelligence (F).
+        g("analyst-read-metrics", "analyst", rt::METRIC_DEFINITION, &[Read, List], vec![]),
+        g("analyst-read-insights", "analyst", rt::INSIGHT, &[Read, List], vec![]),
+        g("ontology-admin-metrics", "ontology_admin", rt::METRIC_DEFINITION, &[Read, List, Create, Update], vec![]),
+        g("ontology-admin-insights", "ontology_admin", rt::INSIGHT, &[Read, List], vec![]),
+        // Outcomes (H).
+        g("analyst-read-outcomes", "analyst", rt::OUTCOME, &[Read, List], vec![]),
+        g("analyst-read-contracts", "analyst", rt::OUTCOME_CONTRACT, &[Read, List], vec![]),
+        g("analyst-read-ledger", "analyst", rt::VALUE_LEDGER, &[Read, List], vec![]),
+        g("analyst-feed", "analyst", rt::FEED, &[Read, List, Update], vec![]),
+        g("ontology-admin-outcomes", "ontology_admin", rt::OUTCOME, &[Read, List, Create, Update], vec![]),
+        g("ontology-admin-contracts", "ontology_admin", rt::OUTCOME_CONTRACT, &[Read, List, Create, Update], vec![]),
+        g("ontology-admin-ledger", "ontology_admin", rt::VALUE_LEDGER, &[Read, List, Create], vec![]),
+        g("ontology-admin-feed", "ontology_admin", rt::FEED, &[Read, List, Create, Update], vec![]),
+        g("finance-approver-contracts", FINANCE_APPROVER_ROLE, rt::OUTCOME_CONTRACT, &[Read, List, Approve], mfa()),
+        g("finance-approver-ledger", FINANCE_APPROVER_ROLE, rt::VALUE_LEDGER, &[Read, List, Approve], mfa()),
+        g("finance-approver-outcomes", FINANCE_APPROVER_ROLE, rt::OUTCOME, &[Read, List], mfa()),
+        // Agents (G). The agent principal is further bounded by its profile and its human.
+        g("analyst-read-agents", "analyst", rt::AGENT, &[Read, List], vec![]),
+        g("analyst-agent-runs", "analyst", rt::AGENT_RUN, &[Create, Read, List], vec![]),
+        g("analyst-agent-drafts", "analyst", rt::AGENT_DRAFT, &[Read, List, Update], vec![]),
+        g("ontology-admin-agents", "ontology_admin", rt::AGENT, &[Read, List], vec![]),
+        g("ontology-admin-agent-runs", "ontology_admin", rt::AGENT_RUN, &[Create, Read, List], vec![]),
+        g("ontology-admin-agent-drafts", "ontology_admin", rt::AGENT_DRAFT, &[Read, List, Update], vec![]),
+        g("ontology-admin-execute-actions", "ontology_admin", rt::ONTOLOGY_ACTION, &[Read, Execute], vec![]),
+        // Data steward.
+        g("data-steward-catalog-assets", DATA_STEWARD_ROLE, rt::CATALOG_ASSET, &[Read, List, Create, Update, Delete], vec![]),
+        g("data-steward-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Read, List, Approve], vec![]),
+    ]
 }
 
 #[cfg(test)]

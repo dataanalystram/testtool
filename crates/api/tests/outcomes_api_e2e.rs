@@ -123,11 +123,12 @@ async fn setup_realm(http: &Client, base: &str) {
         o.remove("identityProviders");
         o.remove("identityProviderMappers");
     }
-    // olga authors the finance-marked outcome in this test: give her the synthetic marking.
+    // olga authors the finance-marked outcome in this test: give her the synthetic marking through
+    // the OD-10 group path (the only marking source in non-test builds), not the legacy role.
     if let Some(users) = realm["users"].as_array_mut() {
         for u in users.iter_mut().filter(|u| u["username"] == "olga") {
-            if let Some(roles) = u["realmRoles"].as_array_mut() {
-                roles.push(json!("axiom-marking-finance"));
+            if let Some(groups) = u["groups"].as_array_mut() {
+                groups.push(json!("/axiom-markings/finance"));
             }
         }
     }

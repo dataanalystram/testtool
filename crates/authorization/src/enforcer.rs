@@ -324,6 +324,23 @@ impl Enforcer {
         Ok(version)
     }
 
+    /// Replace the agent profiles of a tenant's installed policy (the built-in default when none is
+    /// installed) with `agents`, bumping the policy version. Crate-private: reached only through
+    /// `Enforcer::hydrate_agent_profiles` (feature `pg`), whose rows were written by an MFA human
+    /// through the database's own checks. Agents absent from `agents` lose their profile (fail closed).
+    #[cfg_attr(not(feature = "pg"), allow(dead_code))]
+    pub(crate) fn replace_agent_profiles(&self, tenant: Uuid, agents: BTreeMap<String, crate::AgentProfile>) -> Result<u64, PermitError> {
+        let mut g = self.inner.policies.write().map_err(|_| PermitError::StoreUnavailable)?;
+        let (mut policy, version) = match g.get(&tenant) {
+            Some(i) => ((*i.policy).clone(), i.version),
+            None => (default_policy(tenant), 0),
+        };
+        policy.agents = agents;
+        let version = version + 1;
+        g.insert(tenant, Installed { policy: Arc::new(policy), version });
+        Ok(version)
+    }
+
     /// The resource a policy-administration permit must be checked against.
     pub fn policy_resource(tenant: Uuid) -> Resource {
         Resource {

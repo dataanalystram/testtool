@@ -586,6 +586,7 @@ dependencies = [
  "async-trait",
  "axiom-agents",
  "axiom-agents-store-pg",
+ "axiom-api",
  "axiom-audit",
  "axiom-authorization",
  "axiom-catalog",
