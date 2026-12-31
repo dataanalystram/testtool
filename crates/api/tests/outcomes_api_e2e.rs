@@ -368,7 +368,7 @@ async fn outcome_routes_http_security() {
         "schema": "axiom.action_taken/v1", "event_id": Uuid::new_v4(), "idempotency_key": "collections-run-1",
         "action_type": "open_exposure_review", "source": "agent", "executed_by": "collections-agent (synthetic)",
         "status": "completed", "occurred_at": Utc::now(), "outcome": "reduce_overdue_eur",
-        "recommendation_id": rec_id, "insight_id": insight_id
+        "recommendation_id": rec_id, "insight_id": insight_id, "markings": ["finance"]
     });
     let act = post(&http, format!("{o}/actions"), &olga, "corr-io-act-01", ev.clone()).await;
     let replay = post(&http, format!("{o}/actions"), &olga, "corr-io-act-02", ev.clone()).await;
@@ -485,8 +485,11 @@ async fn outcome_routes_http_security() {
     );
 
     // IO-004 ledger: the 960.00 EUR contracted entry, totals per reader, certification refused.
-    let fee =
-        post(&http, format!("{o}/ledger/contracted"), &olga, "corr-io-fee-01", json!({"contract": "overdue_recovery_fee", "version": 1}))
+    let fee_body = json!({"contract": "overdue_recovery_fee", "version": 1, "idempotency_key": "fee-run-1"});
+    let fee = post(&http, format!("{o}/ledger/contracted"), &olga, "corr-io-fee-01", fee_body.clone()).await;
+    let fee_replay = post(&http, format!("{o}/ledger/contracted"), &olga, "corr-io-fee-02", fee_body).await;
+    let fee_dup =
+        post(&http, format!("{o}/ledger/contracted"), &olga, "corr-io-fee-03", json!({"contract": "overdue_recovery_fee", "version": 1}))
             .await;
     let entry_id = fee.body["entry"]["id"].as_str().unwrap_or_default().to_string();
     let totals_f = get(&http, format!("{o}/ledger/totals"), &fiona).await;
@@ -503,14 +506,26 @@ async fn outcome_routes_http_security() {
         && totals_f.body["totals"]["EUR"]["fact_uncertified"] == json!("960.000000")
         && totals_a.body["totals"] == json!({})
         && entries_a.body["entries"] == json!([])
-        && cert.status == StatusCode::FORBIDDEN;
+        && cert.status == StatusCode::FORBIDDEN
+        && fee_replay.status == StatusCode::OK
+        && fee_replay.body["created"] == json!(false)
+        && fee_replay.body["entry"]["id"] == json!(entry_id)
+        && fee_dup.status == StatusCode::CONFLICT;
     record(
         "IO-004-ledger-contracted-960-eur",
-        "contracted entry 960.000000 EUR DERIVED (uncertified); fiona's totals EUR fact_uncertified 960.000000; alice sees no entry and empty totals; certification by the author without the approve grant 403",
+        "contracted entry 960.000000 EUR DERIVED (uncertified); the same idempotency key replays it (200, created=false, same id); a second record of the billing period 409; fiona's totals EUR fact_uncertified 960.000000 (once); alice sees no entry and empty totals; certification by the author without the approve grant 403",
         ok,
         format!(
-            "fee={} {} totals_f={} totals_a={} entries_a={} cert={}",
-            fee.status, fee.text, totals_f.text, totals_a.text, entries_a.text, cert.status
+            "fee={} {} replay={} {} dup={} totals_f={} totals_a={} entries_a={} cert={}",
+            fee.status,
+            fee.text,
+            fee_replay.status,
+            fee_replay.text,
+            fee_dup.status,
+            totals_f.text,
+            totals_a.text,
+            entries_a.text,
+            cert.status
         ),
     );
 
