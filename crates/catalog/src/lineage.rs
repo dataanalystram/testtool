@@ -159,7 +159,8 @@ where
     let Some(root) = root.into_iter().find(|a| a.id == req.start).filter(|a| vis.visible(a)) else {
         return Ok(None);
     };
-    let mut nodes: BTreeMap<Uuid, LineageNode> = BTreeMap::from([(root.id, LineageNode { id: root.id, asset_type: root.asset_type, hop: 0 })]);
+    let mut nodes: BTreeMap<Uuid, LineageNode> =
+        BTreeMap::from([(root.id, LineageNode { id: root.id, asset_type: root.asset_type, hop: 0 })]);
     let mut hidden: BTreeSet<Uuid> = BTreeSet::new();
     let mut edges: BTreeMap<Uuid, EdgeRecord> = BTreeMap::new();
     let mut frontier = BTreeSet::from([root.id]);

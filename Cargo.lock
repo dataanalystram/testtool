@@ -570,6 +570,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-catalog"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-config",
+ "axiom-contracts",
+ "chrono",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-cloud"
 version = "0.1.0"
 dependencies = [

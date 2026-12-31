@@ -142,10 +142,7 @@ mod tests {
     #[test]
     fn only_pending_requests_are_decided() {
         let now = Utc::now();
-        assert!(matches!(
-            decide(RequestStatus::Approved, "u1", "u2", &d(DecisionKind::Deny, None), now),
-            Err(CatalogError::Conflict(_))
-        ));
+        assert!(matches!(decide(RequestStatus::Approved, "u1", "u2", &d(DecisionKind::Deny, None), now), Err(CatalogError::Conflict(_))));
     }
 
     #[test]

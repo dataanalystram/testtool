@@ -62,7 +62,10 @@ impl TermRelation {
 
     /// Symmetric relations are stored once and read in both directions.
     pub fn is_symmetric(self) -> bool {
-        matches!(self, TermRelation::Synonym | TermRelation::Antonym | TermRelation::Related | TermRelation::SeeAlso | TermRelation::Translation)
+        matches!(
+            self,
+            TermRelation::Synonym | TermRelation::Antonym | TermRelation::Related | TermRelation::SeeAlso | TermRelation::Translation
+        )
     }
 }
 

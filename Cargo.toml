@@ -16,6 +16,7 @@ members = [
     "crates/cloud-gcp",
     "crates/cloud-azure",
     "crates/contracts",
+    "crates/catalog",
     "tests/recovery",
     "tests/cloud-e2e",
 ]
@@ -45,6 +46,7 @@ axiom-api = { path = "crates/api" }
 axiom-cloud-gcp = { path = "crates/cloud-gcp" }
 axiom-cloud-azure = { path = "crates/cloud-azure" }
 axiom-contracts = { path = "crates/contracts" }
+axiom-catalog = { path = "crates/catalog" }
 
 # external (versions resolved and locked in Cargo.lock; see docs/TECH_STACK.md)
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "net", "signal"] }

@@ -96,7 +96,13 @@ impl Viewer {
 
     /// `None` when the asset is hidden; otherwise the redactable fields the caller may see.
     pub fn visible_fields(&self, a: &AssetSec) -> Option<BTreeSet<String>> {
-        let d = authorize(&self.policy, &self.subject, &Action::new(Verb::Read, ASSET_RESOURCE), &self.resource(a, &REDACTABLE_FIELDS), &self.ctx());
+        let d = authorize(
+            &self.policy,
+            &self.subject,
+            &Action::new(Verb::Read, ASSET_RESOURCE),
+            &self.resource(a, &REDACTABLE_FIELDS),
+            &self.ctx(),
+        );
         if !d.allowed {
             return None;
         }

@@ -118,7 +118,10 @@ mod tests {
         assert_eq!(label_level("pci", &custom), Some(Classification::Restricted));
         assert_eq!(label_level("customer_ref", &custom), Some(Classification::Internal));
         assert_eq!(label_level("unknown", &custom), None);
-        assert_eq!(effective(Classification::Public, &[Classification::Confidential, Classification::Internal]), Classification::Confidential);
+        assert_eq!(
+            effective(Classification::Public, &[Classification::Confidential, Classification::Internal]),
+            Classification::Confidential
+        );
         assert_eq!(effective(Classification::Restricted, &[]), Classification::Restricted);
     }
 
