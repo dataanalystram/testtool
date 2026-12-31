@@ -81,7 +81,8 @@ pub async fn input_from_ref(
     kind: &str,
     r: &Value,
 ) -> Result<Option<TriggerInput>, StoreError> {
-    let mut t = TriggerInput { kind: kind.to_string(), event_type: r["event_type"].as_str().map(str::to_string), ..TriggerInput::default() };
+    let mut t =
+        TriggerInput { kind: kind.to_string(), event_type: r["event_type"].as_str().map(str::to_string), ..TriggerInput::default() };
     if let Some(id) = r.get("object_id").and_then(obj_id) {
         let (_, recs) = load_objects(tx, sec, &[id], false).await?;
         match recs.get(&id) {
@@ -92,7 +93,10 @@ pub async fn input_from_ref(
     match kind {
         "business_event" => {
             let id = r.get("event_id").and_then(obj_id).ok_or_else(|| StoreError::Corrupt("trigger_ref.event_id".into()))?;
-            let row = sqlx::query("SELECT event_type, payload FROM axiom.business_events WHERE id = $1").bind(id).fetch_optional(tx.conn()).await?;
+            let row = sqlx::query("SELECT event_type, payload FROM axiom.business_events WHERE id = $1")
+                .bind(id)
+                .fetch_optional(tx.conn())
+                .await?;
             let Some(row) = row else { return Ok(None) };
             let et: String = row.try_get("event_type")?;
             let payload: Value = row.try_get("payload")?;
@@ -105,9 +109,13 @@ pub async fn input_from_ref(
             let payload: Option<Value> =
                 sqlx::query_scalar("SELECT payload FROM axiom.outbox_events WHERE id = $1").bind(id).fetch_optional(tx.conn()).await?;
             let Some(payload) = payload else { return Ok(None) };
-            t.event_markings = payload["markings"].as_array().map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            t.event_markings = payload["markings"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
             // An unparseable classification fails closed.
-            t.event_classification = payload.get("classification").map(|c| c.as_str().and_then(Classification::parse).unwrap_or(Classification::Restricted));
+            t.event_classification =
+                payload.get("classification").map(|c| c.as_str().and_then(Classification::parse).unwrap_or(Classification::Restricted));
             for f in ["outcome", "status"] {
                 if let Some(v) = payload.get(f) {
                     t.payload.insert(f.into(), v.clone());
@@ -116,7 +124,8 @@ pub async fn input_from_ref(
             }
         }
         "insight" => {
-            t.event_markings = r["markings"].as_array().map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            t.event_markings =
+                r["markings"].as_array().map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect()).unwrap_or_default();
             for f in ["insight_id", "category", "severity", "score"] {
                 if let Some(v) = r.get(f) {
                     t.payload.insert(f.into(), v.clone());
@@ -162,7 +171,14 @@ pub async fn scope_of(
     })
 }
 
-async fn audit(tx: &mut TenantTx, workflow: &str, action: &str, decision: AuditDecision, outcome: Outcome, policy: &str) -> Result<(), StoreError> {
+async fn audit(
+    tx: &mut TenantTx,
+    workflow: &str,
+    action: &str,
+    decision: AuditDecision,
+    outcome: Outcome,
+    policy: &str,
+) -> Result<(), StoreError> {
     let ev = AuditEvent::new(WORKFLOW, Some(workflow.to_string()), action, decision, outcome).policy(policy.to_string());
     append(tx, &ev).await?;
     Ok(())
@@ -279,8 +295,15 @@ async fn contexts(tx: &mut TenantTx, matches: impl Fn(&Trigger) -> bool) -> Resu
             Err(StoreError::Database(m)) => return Err(StoreError::Database(m)),
             Err(e) => {
                 let msg = e.to_string();
-                audit(tx, &wf, "trigger_skipped_invalid", AuditDecision::NotApplicable, Outcome::Failure, &msg.chars().take(180).collect::<String>())
-                    .await?;
+                audit(
+                    tx,
+                    &wf,
+                    "trigger_skipped_invalid",
+                    AuditDecision::NotApplicable,
+                    Outcome::Failure,
+                    &msg.chars().take(180).collect::<String>(),
+                )
+                .await?;
             }
         }
     }
@@ -315,7 +338,13 @@ async fn cursor(tx: &mut TenantTx, source: &str) -> Result<(Option<DateTime<Utc>
     Ok(r.unwrap_or((None, None, None)))
 }
 
-async fn save_cursor(tx: &mut TenantTx, source: &str, at: Option<DateTime<Utc>>, id: Option<Uuid>, seq: Option<i64>) -> Result<(), StoreError> {
+async fn save_cursor(
+    tx: &mut TenantTx,
+    source: &str,
+    at: Option<DateTime<Utc>>,
+    id: Option<Uuid>,
+    seq: Option<i64>,
+) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT INTO axiom.automation_trigger_cursors (source, last_at, last_id, last_seq) VALUES ($1, $2, $3, $4)
          ON CONFLICT (tenant_id, source) DO UPDATE SET last_at = $2, last_id = $3, last_seq = $4, updated_at = clock_timestamp()",

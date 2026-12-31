@@ -104,7 +104,9 @@ pub async fn simulate(
                         let ids: Vec<Uuid> = dr.touched.keys().copied().collect();
                         let (_, seen) = load_objects(tx, caller, &ids, false).await?;
                         let fully_visible = ids.iter().all(|id| {
-                            seen.get(id).and_then(|o| caller.present(o, ctx.ontology.as_ref())).is_some_and(|v| v.redacted_fields.is_empty())
+                            seen.get(id)
+                                .and_then(|o| caller.present(o, ctx.ontology.as_ref()))
+                                .is_some_and(|v| v.redacted_fields.is_empty())
                         });
                         let diff = if fully_visible { dr.plan.diff() } else { json!("withheld: touches data you cannot see") };
                         SimStep {

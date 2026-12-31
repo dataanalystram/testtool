@@ -54,17 +54,37 @@ const MAX_STEPS_PER_ADVANCE: usize = 64;
 pub enum Processed {
     Idle,
     /// The run reached a terminal state (or compensating) in this advance.
-    Finished { run: Uuid, status: RunStatus },
+    Finished {
+        run: Uuid,
+        status: RunStatus,
+    },
     /// The run waits (approval, timer).
-    Waiting { run: Uuid, step: String },
+    Waiting {
+        run: Uuid,
+        step: String,
+    },
     /// Kill switch engaged: the run did not advance.
-    Paused { run: Uuid },
+    Paused {
+        run: Uuid,
+    },
     /// Concurrency limit: the run stays pending.
-    Throttled { run: Uuid },
-    Skipped { job: Uuid },
-    Retrying { job: Uuid, error: String },
-    DeadLettered { job: Uuid, run: Uuid },
-    LeaseLost { job: Uuid },
+    Throttled {
+        run: Uuid,
+    },
+    Skipped {
+        job: Uuid,
+    },
+    Retrying {
+        job: Uuid,
+        error: String,
+    },
+    DeadLettered {
+        job: Uuid,
+        run: Uuid,
+    },
+    LeaseLost {
+        job: Uuid,
+    },
 }
 
 #[derive(Clone)]
@@ -124,7 +144,14 @@ pub fn initiator(ctx: &RunContext, run: &RunRow) -> String {
 
 /// Insert an outbox row with an explicit id (the M6 envelope requires `event_id` in the payload
 /// to equal the outbox row id). Idempotent on the key.
-async fn outbox_with_id(tx: &mut TenantTx, id: Uuid, aggregate: Uuid, event_type: &str, payload: &Value, key: &str) -> Result<(), StoreError> {
+async fn outbox_with_id(
+    tx: &mut TenantTx,
+    id: Uuid,
+    aggregate: Uuid,
+    event_type: &str,
+    payload: &Value,
+    key: &str,
+) -> Result<(), StoreError> {
     let corr = tx.context().correlation_id().to_string();
     sqlx::query(
         "INSERT INTO axiom.outbox_events (id, aggregate_type, aggregate_id, event_type, payload, idempotency_key, correlation_id)
@@ -195,12 +222,18 @@ impl AutomationWorker {
     pub async fn svc_tx(&self, tenant: Uuid, corr: &str) -> Result<TenantTx, StoreError> {
         Ok(self
             .tdb
-            .begin_as(&tctx(tenant, WORKER_PRINCIPAL, ActorType::Service, corr), &BoundPrincipal::new(WORKER_PRINCIPAL, ActorType::Service, false))
+            .begin_as(
+                &tctx(tenant, WORKER_PRINCIPAL, ActorType::Service, corr),
+                &BoundPrincipal::new(WORKER_PRINCIPAL, ActorType::Service, false),
+            )
             .await?)
     }
 
     async fn agent_tx(&self, tenant: Uuid, agent_id: &str, corr: &str) -> Result<TenantTx, StoreError> {
-        Ok(self.tdb.begin_as(&tctx(tenant, agent_id, ActorType::Agent, corr), &BoundPrincipal::new(agent_id, ActorType::Agent, false)).await?)
+        Ok(self
+            .tdb
+            .begin_as(&tctx(tenant, agent_id, ActorType::Agent, corr), &BoundPrincipal::new(agent_id, ActorType::Agent, false))
+            .await?)
     }
 
     /// One trigger-ingestion pass for a tenant (business events, outbox events, schedules).
@@ -384,7 +417,10 @@ impl AutomationWorker {
                     match &next {
                         Some(n) => runs::set_status(&mut tx, run.id, RunStatus::Running, Some(n), None, None).await?,
                         None => {
-                            sqlx::query("UPDATE axiom.automation_runs SET current_step = NULL WHERE id = $1").bind(run.id).execute(tx.conn()).await?;
+                            sqlx::query("UPDATE axiom.automation_runs SET current_step = NULL WHERE id = $1")
+                                .bind(run.id)
+                                .execute(tx.conn())
+                                .await?;
                             runs::set_status(&mut tx, run.id, RunStatus::Running, None, None, None).await?;
                         }
                     }
@@ -451,7 +487,8 @@ impl AutomationWorker {
                 let target = if holds { then } else { otherwise };
                 let detail = json!({"condition": holds, "next": target});
                 let to = transition(row.status, StepEvent::Done)?;
-                runs::update_step(tx, run.id, name, &StepUpdate { status: Some(to), detail: Some(&detail), ..StepUpdate::default() }).await?;
+                runs::update_step(tx, run.id, name, &StepUpdate { status: Some(to), detail: Some(&detail), ..StepUpdate::default() })
+                    .await?;
                 Ok(Step::Next(go(target)))
             }
             StepKind::Notify { recipients, message } => {
@@ -480,27 +517,26 @@ impl AutomationWorker {
                 runs::update_step(tx, run.id, name, &set(st)).await?;
                 Ok(Step::Next(successor()))
             }
-            StepKind::Wait { seconds } => {
-                match row.wake_at {
-                    None => {
-                        let wake = now + chrono_secs(*seconds);
-                        let st = transition(row.status, StepEvent::Armed)?;
-                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(st), wake_at: Some(wake), ..StepUpdate::default() }).await?;
-                        if *seconds == 0 {
-                            let st2 = transition(st, StepEvent::Fired)?;
-                            runs::update_step(tx, run.id, name, &set(st2)).await?;
-                            return Ok(Step::Next(successor()));
-                        }
-                        Ok(Step::Wait(Duration::from_secs(*seconds), name.into()))
+            StepKind::Wait { seconds } => match row.wake_at {
+                None => {
+                    let wake = now + chrono_secs(*seconds);
+                    let st = transition(row.status, StepEvent::Armed)?;
+                    runs::update_step(tx, run.id, name, &StepUpdate { status: Some(st), wake_at: Some(wake), ..StepUpdate::default() })
+                        .await?;
+                    if *seconds == 0 {
+                        let st2 = transition(st, StepEvent::Fired)?;
+                        runs::update_step(tx, run.id, name, &set(st2)).await?;
+                        return Ok(Step::Next(successor()));
                     }
-                    Some(w) if now >= w => {
-                        let st = transition(row.status, StepEvent::Fired)?;
-                        runs::update_step(tx, run.id, name, &set(st)).await?;
-                        Ok(Step::Next(successor()))
-                    }
-                    Some(w) => Ok(Step::Wait(secs(w - now), name.into())),
+                    Ok(Step::Wait(Duration::from_secs(*seconds), name.into()))
                 }
-            }
+                Some(w) if now >= w => {
+                    let st = transition(row.status, StepEvent::Fired)?;
+                    runs::update_step(tx, run.id, name, &set(st)).await?;
+                    Ok(Step::Next(successor()))
+                }
+                Some(w) => Ok(Step::Wait(secs(w - now), name.into())),
+            },
             StepKind::Approval { summary, timeout_seconds } => {
                 let Some(aid) = row.approval_id else {
                     let mut excluded: Vec<String> = vec![ctx.version.owner_id.clone()];
@@ -537,7 +573,13 @@ impl AutomationWorker {
                     "approved" => {
                         let st = transition(row.status, StepEvent::Decided(true))?;
                         let detail = json!({"decided_by": a.decided_by, "decided_at": a.decided_at});
-                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(st), detail: Some(&detail), ..StepUpdate::default() }).await?;
+                        runs::update_step(
+                            tx,
+                            run.id,
+                            name,
+                            &StepUpdate { status: Some(st), detail: Some(&detail), ..StepUpdate::default() },
+                        )
+                        .await?;
                         runs::set_status(tx, run.id, RunStatus::Running, None, None, None).await?;
                         Ok(Step::Next(successor()))
                     }
@@ -545,21 +587,29 @@ impl AutomationWorker {
                     "pending" => {
                         runs::close_approval(tx, aid, "expired").await?;
                         let st = transition(row.status, StepEvent::TimedOut)?;
-                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(st), error: Some("approval expired"), ..StepUpdate::default() })
-                            .await?;
+                        runs::update_step(
+                            tx,
+                            run.id,
+                            name,
+                            &StepUpdate { status: Some(st), error: Some("approval expired"), ..StepUpdate::default() },
+                        )
+                        .await?;
                         Ok(Step::Fail(name.into(), "approval expired".into()))
                     }
                     other => {
                         let st = transition(row.status, StepEvent::Decided(false))?;
                         let msg = format!("approval {other}");
-                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(st), error: Some(&msg), ..StepUpdate::default() }).await?;
+                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(st), error: Some(&msg), ..StepUpdate::default() })
+                            .await?;
                         Ok(Step::Fail(name.into(), msg))
                     }
                 }
             }
             StepKind::Action { action_type, parameters, rationale, timeout_seconds } => {
                 let Some(draft_id) = row.draft_id else {
-                    return self.propose(tx, ctx, run, name, action_type, parameters, rationale.as_deref(), *timeout_seconds, scope, tenant, now).await;
+                    return self
+                        .propose(tx, ctx, run, name, action_type, parameters, rationale.as_deref(), *timeout_seconds, scope, tenant, now)
+                        .await;
                 };
                 let d = astore::draft(tx, draft_id, false).await?.ok_or(StoreError::NotFound)?;
                 let obs = DraftObservation::parse(d.status.as_str()).ok_or_else(|| StoreError::Corrupt("draft status".into()))?;
@@ -572,16 +622,34 @@ impl AutomationWorker {
                             targets.extend(c.values().filter_map(|v| v.as_str().and_then(|s| Uuid::parse_str(s).ok())));
                         }
                         let detail = json!({"draft_status": "executed", "approved_by": d.decided_by, "created": d.execution.as_ref().and_then(|e| e.get("created"))});
-                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(to), detail: Some(&detail), ..StepUpdate::default() }).await?;
-                        emit_action_taken(tx, ctx, run, name, action_type, ActionStatus::Completed, targets, markings, d.approval_ref.clone(), now)
-                            .await?;
+                        runs::update_step(
+                            tx,
+                            run.id,
+                            name,
+                            &StepUpdate { status: Some(to), detail: Some(&detail), ..StepUpdate::default() },
+                        )
+                        .await?;
+                        emit_action_taken(
+                            tx,
+                            ctx,
+                            run,
+                            name,
+                            action_type,
+                            ActionStatus::Completed,
+                            targets,
+                            markings,
+                            d.approval_ref.clone(),
+                            now,
+                        )
+                        .await?;
                         runs::set_status(tx, run.id, RunStatus::Running, None, None, None).await?;
                         Ok(Step::Next(successor()))
                     }
                     DraftObservation::Failed | DraftObservation::Rejected | DraftObservation::Cancelled | DraftObservation::Compensated => {
                         let status = if obs == DraftObservation::Failed { ActionStatus::Failed } else { ActionStatus::Cancelled };
                         let msg = format!("draft {}", d.status.as_str());
-                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(to), error: Some(&msg), ..StepUpdate::default() }).await?;
+                        runs::update_step(tx, run.id, name, &StepUpdate { status: Some(to), error: Some(&msg), ..StepUpdate::default() })
+                            .await?;
                         let targets: Vec<Uuid> = touched_from(&d.touched).keys().copied().collect();
                         emit_action_taken(tx, ctx, run, name, action_type, status, targets, markings, None, now).await?;
                         Ok(Step::Fail(name.into(), msg))
@@ -636,14 +704,28 @@ impl AutomationWorker {
             Err(StoreError::Database(m)) => return Err(StoreError::Database(m)),
             Err(e) => {
                 let msg = format!("refused by the governed executor: {e}");
-                astore::set_run_status(tx, agent_run, "failed", Some("automation_step_refused"), Some(&msg.chars().take(400).collect::<String>()), 0).await?;
+                astore::set_run_status(
+                    tx,
+                    agent_run,
+                    "failed",
+                    Some("automation_step_refused"),
+                    Some(&msg.chars().take(400).collect::<String>()),
+                    0,
+                )
+                .await?;
                 let st = step_transition("action", StepStatus::Running, StepEvent::Refused).map_err(StoreError::Corrupt)?;
-                runs::update_step(tx, run.id, name, &StepUpdate { status: Some(st), agent_run_id: Some(agent_run), error: Some(&msg), ..StepUpdate::default() })
-                    .await?;
+                runs::update_step(
+                    tx,
+                    run.id,
+                    name,
+                    &StepUpdate { status: Some(st), agent_run_id: Some(agent_run), error: Some(&msg), ..StepUpdate::default() },
+                )
+                .await?;
                 return Ok(Step::Fail(name.into(), msg));
             }
         };
-        let rationale = rationale.map(str::to_string).unwrap_or_else(|| format!("Step '{name}' of workflow '{}' (automation).", ctx.compiled.def.name));
+        let rationale =
+            rationale.map(str::to_string).unwrap_or_else(|| format!("Step '{name}' of workflow '{}' (automation).", ctx.compiled.def.name));
         let nd = NewDraft {
             run_id: agent_run,
             agent_id: agent.def.agent_id.clone(),
@@ -682,7 +764,13 @@ impl AutomationWorker {
             tx,
             run.id,
             name,
-            &StepUpdate { status: Some(st), agent_run_id: Some(agent_run), draft_id: Some(draft), deadline_at: Some(deadline), ..StepUpdate::default() },
+            &StepUpdate {
+                status: Some(st),
+                agent_run_id: Some(agent_run),
+                draft_id: Some(draft),
+                deadline_at: Some(deadline),
+                ..StepUpdate::default()
+            },
         )
         .await?;
         runs::set_status(tx, run.id, RunStatus::WaitingForApproval, None, None, None).await?;
@@ -693,11 +781,12 @@ impl AutomationWorker {
 /// `compensating` when an action step already executed (its effects need a human-applied
 /// compensation), otherwise `failed`.
 async fn fail_status(tx: &mut TenantTx, run: Uuid) -> Result<RunStatus, StoreError> {
-    let executed: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM axiom.automation_run_steps WHERE run_id = $1 AND kind = 'action' AND status = 'succeeded'")
-            .bind(run)
-            .fetch_one(tx.conn())
-            .await?;
+    let executed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM axiom.automation_run_steps WHERE run_id = $1 AND kind = 'action' AND status = 'succeeded'",
+    )
+    .bind(run)
+    .fetch_one(tx.conn())
+    .await?;
     Ok(if executed > 0 { RunStatus::Compensating } else { RunStatus::Failed })
 }
 

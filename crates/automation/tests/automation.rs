@@ -419,7 +419,7 @@ fn au_rt_001_backoff_slots_and_terminal_states() {
     assert_eq!(backoff_ms(1000, 1), 1000);
     assert_eq!(backoff_ms(1000, 3), 4000);
     assert_eq!(backoff_ms(1000, 40), 300_000);
-    assert_eq!(schedule_slot(7_250, 3600), 3600);
+    assert_eq!(schedule_slot(7_250, 3600), 7200);
     assert_eq!(schedule_slot(-1, 60), -60);
     assert!(step_transition("action", StepStatus::Failed, StepEvent::Draft(DraftObservation::Executed)).is_err());
     assert!(step_transition("action", StepStatus::Running, StepEvent::Draft(DraftObservation::Executed)).is_err(), "not proposed yet");

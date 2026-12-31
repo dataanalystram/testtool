@@ -35,10 +35,10 @@ pub struct StoredVersion {
     pub certified_at: Option<DateTime<Utc>>,
 }
 
-const COLS: &str = "v.workflow_id, v.version, v.definition, v.definition_sha256, w.owner_id, v.owner_snapshot, v.executor_agent, v.agent_version,
+const COLS: &str =
+    "v.workflow_id, v.version, v.definition, v.definition_sha256, w.owner_id, v.owner_snapshot, v.executor_agent, v.agent_version,
     v.classification, v.markings, v.status, v.created_by, v.created_at, v.submitted_at, v.certified_by, v.certified_at";
-const FROM: &str =
-    "FROM axiom.automation_workflow_versions v JOIN axiom.automation_workflows w ON w.tenant_id = v.tenant_id AND w.workflow_id = v.workflow_id";
+const FROM: &str = "FROM axiom.automation_workflow_versions v JOIN axiom.automation_workflows w ON w.tenant_id = v.tenant_id AND w.workflow_id = v.workflow_id";
 
 fn row(r: &sqlx::postgres::PgRow) -> Result<StoredVersion, StoreError> {
     Ok(StoredVersion {

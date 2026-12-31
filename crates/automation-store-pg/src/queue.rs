@@ -42,7 +42,9 @@ pub async fn enqueue(tx: &mut TenantTx, ref_id: Uuid, key: &str, max_attempts: i
     .await?;
     match id {
         Some(id) => Ok(id),
-        None => Ok(sqlx::query_scalar("SELECT id FROM axiom.automation_jobs WHERE idempotency_key = $1").bind(key).fetch_one(tx.conn()).await?),
+        None => {
+            Ok(sqlx::query_scalar("SELECT id FROM axiom.automation_jobs WHERE idempotency_key = $1").bind(key).fetch_one(tx.conn()).await?)
+        }
     }
 }
 

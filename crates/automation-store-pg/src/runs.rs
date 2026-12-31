@@ -116,21 +116,19 @@ pub async fn list(tx: &mut TenantTx, workflow: Option<&str>, status: Option<RunS
         "SELECT {RUN_COLS} FROM axiom.automation_runs WHERE ($1::text IS NULL OR workflow_id = $1) AND ($2::text IS NULL OR status = $2)
          ORDER BY created_at DESC, id LIMIT $3"
     );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(workflow)
-        .bind(status.map(RunStatus::as_str))
-        .bind(limit)
-        .fetch_all(tx.conn())
-        .await?;
+    let rows =
+        sqlx::query(sqlx::AssertSqlSafe(sql)).bind(workflow).bind(status.map(RunStatus::as_str)).bind(limit).fetch_all(tx.conn()).await?;
     rows.iter().map(run_from).collect()
 }
 
 /// Active (pending excluded) runs of a workflow - the concurrency count.
 pub async fn active_count(tx: &mut TenantTx, workflow: &str) -> Result<i64, StoreError> {
-    Ok(sqlx::query_scalar("SELECT count(*) FROM axiom.automation_runs WHERE workflow_id = $1 AND status IN ('running', 'waiting_for_approval')")
-        .bind(workflow)
-        .fetch_one(tx.conn())
-        .await?)
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM axiom.automation_runs WHERE workflow_id = $1 AND status IN ('running', 'waiting_for_approval')",
+    )
+    .bind(workflow)
+    .fetch_one(tx.conn())
+    .await?)
 }
 
 /// Runs created in the last hour (the rate-limit count).
@@ -277,7 +275,10 @@ pub async fn update_step(tx: &mut TenantTx, run: Uuid, name: &str, u: &StepUpdat
 
 /// The run (and step) an M5 draft belongs to, if a workflow proposed it.
 pub async fn step_of_draft(tx: &mut TenantTx, draft: Uuid) -> Result<Option<(Uuid, String)>, StoreError> {
-    Ok(sqlx::query_as("SELECT run_id, name FROM axiom.automation_run_steps WHERE draft_id = $1").bind(draft).fetch_optional(tx.conn()).await?)
+    Ok(sqlx::query_as("SELECT run_id, name FROM axiom.automation_run_steps WHERE draft_id = $1")
+        .bind(draft)
+        .fetch_optional(tx.conn())
+        .await?)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -298,8 +299,7 @@ pub struct ApprovalRow {
     pub expires_at: DateTime<Utc>,
 }
 
-const APPROVAL_COLS: &str =
-    "id, run_id, step_name, workflow_id, excluded, classification, markings, summary, status, decided_by, decided_at, comment, created_at, expires_at";
+const APPROVAL_COLS: &str = "id, run_id, step_name, workflow_id, excluded, classification, markings, summary, status, decided_by, decided_at, comment, created_at, expires_at";
 
 fn approval_from(r: &sqlx::postgres::PgRow) -> Result<ApprovalRow, StoreError> {
     Ok(ApprovalRow {
