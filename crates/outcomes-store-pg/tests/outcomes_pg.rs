@@ -400,7 +400,7 @@ async fn outcomes_end_to_end_on_postgres() {
     // OP-005 ledger: contracted 960.00 EUR (DERIVED) and estimated 4,800.00 EUR (INFERRED);
     // certification SoD + MFA; immutability; exact reversal once; totals in separate buckets.
     let mut tx = tx_as(&db, t, "olga", false).await;
-    let unapproved = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 2, today()).await;
+    let unapproved = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 2, None).await;
     tx.rollback().await.unwrap();
     let mut tx = tx_as(&db, t, "olga", false).await;
     let fee = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 1, Some("fee-run-1")).await.unwrap();
