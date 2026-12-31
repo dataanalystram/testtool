@@ -77,17 +77,14 @@ export function SplitPane({ label, primary, secondary, initial = 380, min = 260,
       </div>
       {/* WAI-ARIA window splitter: a focusable separator is interactive (jsx-a11y treats separator as non-interactive). */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
-      <div
+      <div role="separator" tabIndex={0} onKeyDown={onKeyDown}
         className="ax-split__handle"
-        role="separator"
         aria-orientation="vertical"
         aria-label={label}
         aria-controls={primaryId}
         aria-valuenow={width}
         aria-valuemin={min}
         aria-valuemax={max}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
