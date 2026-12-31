@@ -568,7 +568,15 @@ fn tenancy_err(rid: &RequestId, e: TenancyError) -> ApiError {
 }
 
 async fn me(Extension(Authenticated(p)): Extension<Authenticated>) -> Json<Value> {
-    Json(json!({"subject": p.subject, "tenant_id": p.tenant_id.to_string(), "kind": p.kind, "roles": p.roles, "mfa": p.mfa}))
+    // `markings` is the server-side OD-10 result (markings_from_principal), so clients never derive it.
+    Json(json!({
+        "subject": p.subject,
+        "tenant_id": p.tenant_id.to_string(),
+        "kind": p.kind,
+        "roles": p.roles,
+        "mfa": p.mfa,
+        "markings": markings_from_principal(&p),
+    }))
 }
 
 async fn get_entity(
