@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { PLANNED } from "@/api/endpoints";
+import { PLANNED, REAL } from "@/api/endpoints";
 import { approvals, catalogAssets, connectors, neighbourhood, ontologySchema } from "./data";
 import { linkables, seedFeed } from "./feed";
 
@@ -15,7 +15,7 @@ export function handlers(apiBase: string) {
     return new HttpResponse(null, { status: 204, headers: h });
   };
   return [
-    http.get(url(PLANNED.feed), () => HttpResponse.json({ items: feed, next_cursor: null }, { headers: h })),
+    http.get(url(REAL.feed), () => HttpResponse.json({ items: feed, next_cursor: null }, { headers: h })),
     http.post(url("/feed/:id/done"), ({ params }) => close(String(params.id), "done")),
     http.post(url("/feed/:id/remind"), ({ params }) => close(String(params.id), "reminded")),
     http.get(url(PLANNED.linkables), () => HttpResponse.json(linkables, { headers: h })),
