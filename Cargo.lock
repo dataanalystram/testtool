@@ -1180,6 +1180,7 @@ dependencies = [
 name = "axiom-server"
 version = "0.1.0"
 dependencies = [
+ "axiom-agents-store-pg",
  "axiom-api",
  "axiom-authorization",
  "axiom-automation-store-pg",

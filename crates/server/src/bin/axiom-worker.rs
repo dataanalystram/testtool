@@ -16,16 +16,22 @@
 //!   (`axiom_automation_store_pg::worker::AutomationWorker`, lease-based; at most 50 advances per
 //!   tenant per cycle). It has no write path to ontology objects: each data change is an M5
 //!   agent draft that a different MFA-authenticated human approves and the M5 agents worker
-//!   executes under a single-use permit. The agents worker is not started in this build (below),
-//!   so approved action steps stay waiting until it is.
-//! * **agents queue**: not started. No hosted model adapter in this build makes live calls
-//!   (`axiom_model_gateway::StubAdapter`), so planning jobs would only fail; the gauge
-//!   `axiom_worker_agents_enabled` reports 0 until a provider adapter lands.
-
+//!   executes under a single-use permit.
+//! * **agents executor** (`AXIOM_WORKER_AGENTS`, default `on`; M0.5): execute-only mode of the M5
+//!   agents worker (`axiom_agents_store_pg::worker::Worker::execute_only`). It claims only
+//!   `execute` jobs, i.e. drafts a different MFA-authenticated human approved (agent runs and M7
+//!   automation drafts alike), and runs them under the single-use approval permit with the kill
+//!   switch, session and reviewed-diff checks. It never plans: no hosted model adapter makes live
+//!   calls in this build (`axiom_model_gateway::StubAdapter`), so `plan` jobs stay queued.
+//!   Before each tenant cycle the worker hydrates the tenant's durable agent profiles
+//!   (`axiom.agent_policy_profiles`, written by agent registration) into its enforcer; an agent
+//!   without a stored profile is unknown and its execution is refused (fail closed). The gauge
+//!   `axiom_worker_agents_enabled` is 1 while the executor runs.
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axiom_agents_store_pg::worker::{Processed, Worker as AgentsWorker};
 use axiom_authorization::Enforcer;
 use axiom_authorization::durable::{PERMIT_RETENTION_DEFAULT_DAYS, run_permit_purge};
 use axiom_automation_store_pg::worker::AutomationWorker;
@@ -36,7 +42,7 @@ use axiom_events::{EventPublisher, OutboxRelay, QueuePublisher, RelayConfig};
 use axiom_server::admin::{self, Metrics};
 use axiom_server::settings::{Runtime, parse_tenants};
 use axiom_server::{EXIT_CONFIG, EXIT_RUNTIME, db, init_tracing, report_config_error, shutdown};
-use axiom_tenancy::TenantId;
+use axiom_tenancy::{ActorType, BoundPrincipal, TenantContext, TenantDb, TenantId};
 use chrono::{DateTime, Duration as ChronoDuration, NaiveTime, Utc};
 
 fn refuse(message: &str) -> ExitCode {
@@ -50,6 +56,16 @@ fn switch(env: &EnvSnapshot, key: &str) -> Result<bool, String> {
         "off" | "false" | "0" => Ok(false),
         _ => Err(format!("{key}: on|off")),
     }
+}
+
+/// Load `tenant`'s durable agent profiles into `enforcer` (fail closed: a store error leaves the
+/// tenant skipped for this cycle).
+async fn hydrate_profiles(tdb: &TenantDb, enforcer: &Enforcer, tenant: TenantId) -> Result<u64, String> {
+    let ctx = TenantContext::new(tenant, "axiom-worker", ActorType::Service, "worker-hydrate-profiles");
+    let mut tx = tdb.begin_as(&ctx, &BoundPrincipal::new("axiom-worker", ActorType::Service, false)).await.map_err(|e| e.to_string())?;
+    let v = enforcer.hydrate_agent_profiles(&mut tx).await.map_err(|e| e.to_string())?;
+    tx.rollback().await.map_err(|e| e.to_string())?;
+    Ok(v)
 }
 
 /// Next 03:15 UTC strictly after `now`.
@@ -91,6 +107,10 @@ async fn main() -> ExitCode {
             (Ok(a), Ok(b), Ok(c)) => (a, b, c),
             (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return refuse(&e),
         };
+    let agents_on = match switch(&env, "AXIOM_WORKER_AGENTS") {
+        Ok(v) => v,
+        Err(e) => return refuse(&e),
+    };
     let automation_poll = match env.get("AXIOM_AUTOMATION_POLL_SECS").map(str::parse::<u64>) {
         None => 5,
         Some(Ok(v)) if (1..=3600).contains(&v) => v,
@@ -108,8 +128,10 @@ async fn main() -> ExitCode {
     let purge_on_start = matches!(env.get("AXIOM_PERMIT_PURGE_ON_START"), Some("true" | "1" | "on"));
 
     let metrics = Metrics::new();
-    metrics.gauge("axiom_worker_agents_enabled", 0);
-    tracing::warn!("agents queue not started: no live model provider adapter in this build");
+    metrics.gauge("axiom_worker_agents_enabled", i64::from(agents_on));
+    if agents_on {
+        tracing::info!("agents executor in execute-only mode: approved drafts execute; planning needs a model provider (none in this build)");
+    }
 
     let pool = match db::lazy_pool(&cfg.database_url, rt.db_max_connections.min(4), None) {
         Ok(p) => p,
@@ -222,32 +244,65 @@ async fn main() -> ExitCode {
             tracing::info!("outbox relay stopped");
         }));
     }
-    if automation_on {
+    // One enforcer for automation and the agents executor, hydrated per tenant from the durable
+    // agent profiles before each cycle.
+    let enforcer = Enforcer::new();
+    if automation_on || agents_on {
         let (m, stop) = (metrics.clone(), stop.clone());
         let worker_id = format!("axiom-worker-{}", uuid::Uuid::new_v4().simple());
-        let automation = AutomationWorker::new(tdb.clone(), Enforcer::new(), &worker_id);
+        let automation = automation_on.then(|| AutomationWorker::new(tdb.clone(), enforcer.clone(), &worker_id));
+        let agents = agents_on.then(|| AgentsWorker::execute_only(tdb.clone(), enforcer.clone(), &worker_id));
+        let (tdb, enforcer) = (tdb.clone(), enforcer.clone());
         let tenants = tenants.clone();
         tasks.push(tokio::spawn(async move {
-            tracing::info!(tenants = tenants.len(), poll_secs = automation_poll, "automation worker started");
+            tracing::info!(
+                tenants = tenants.len(),
+                poll_secs = automation_poll,
+                automation = automation.is_some(),
+                agents_executor = agents.is_some(),
+                "automation / agents executor loop started"
+            );
             loop {
                 if *stop.borrow() {
                     break;
                 }
                 for t in &tenants {
                     let tenant = t.as_uuid();
-                    let now = Utc::now();
-                    let cycle = async {
-                        automation.ingest(tenant, now).await?;
-                        automation.poll_insights(tenant, now).await?;
-                        automation.wake_waiting(tenant).await?;
-                        automation.run_until_idle(tenant, 50).await
+                    if let Err(e) = hydrate_profiles(&tdb, &enforcer, *t).await {
+                        m.inc("axiom_worker_profile_hydration_errors_total", 1);
+                        tracing::warn!(error = %e, "agent profile hydration failed for a tenant; tenant skipped this cycle");
+                        continue;
                     }
-                    .await;
-                    match cycle {
-                        Ok(done) => m.inc("axiom_automation_jobs_processed_total", done.len() as u64),
-                        Err(e) => {
-                            m.inc("axiom_automation_cycle_errors_total", 1);
-                            tracing::warn!(error = %e, "automation cycle failed for a tenant");
+                    if let Some(automation) = &automation {
+                        let now = Utc::now();
+                        let cycle = async {
+                            automation.ingest(tenant, now).await?;
+                            automation.poll_insights(tenant, now).await?;
+                            automation.wake_waiting(tenant).await?;
+                            automation.run_until_idle(tenant, 50).await
+                        }
+                        .await;
+                        match cycle {
+                            Ok(done) => m.inc("axiom_automation_jobs_processed_total", done.len() as u64),
+                            Err(e) => {
+                                m.inc("axiom_automation_cycle_errors_total", 1);
+                                tracing::warn!(error = %e, "automation cycle failed for a tenant");
+                            }
+                        }
+                    }
+                    if let Some(agents) = &agents {
+                        match agents.run_until_idle(tenant, 50).await {
+                            Ok(done) => {
+                                let executed = done.iter().filter(|p| matches!(p, Processed::Executed { .. })).count();
+                                let refused = done.iter().filter(|p| matches!(p, Processed::Refused { .. })).count();
+                                m.inc("axiom_agents_drafts_executed_total", executed as u64);
+                                m.inc("axiom_agents_drafts_refused_total", refused as u64);
+                                m.inc("axiom_agents_jobs_processed_total", done.len() as u64);
+                            }
+                            Err(e) => {
+                                m.inc("axiom_agents_cycle_errors_total", 1);
+                                tracing::warn!(error = %e, "agents executor cycle failed for a tenant");
+                            }
                         }
                     }
                 }
@@ -257,7 +312,7 @@ async fn main() -> ExitCode {
                     _ = s.changed() => {}
                 }
             }
-            tracing::info!("automation worker stopped");
+            tracing::info!("automation / agents executor loop stopped");
         }));
     }
     if purge_on {
@@ -299,7 +354,15 @@ async fn main() -> ExitCode {
             return ExitCode::from(EXIT_RUNTIME);
         }
     };
-    tracing::info!(profile = %cfg.profile, admin = %rt.admin_addr, outbox = outbox_on, purge = purge_on, automation = automation_on, "axiom-worker running");
+    tracing::info!(
+        profile = %cfg.profile,
+        admin = %rt.admin_addr,
+        outbox = outbox_on,
+        purge = purge_on,
+        automation = automation_on,
+        agents_executor = agents_on,
+        "axiom-worker running"
+    );
     let admin_app = admin::router(metrics.clone(), "worker");
     let _ = axum::serve(admin_listener, admin_app).with_graceful_shutdown(shutdown::wait(stop)).await;
     for t in tasks {

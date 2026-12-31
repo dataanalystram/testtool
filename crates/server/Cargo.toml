@@ -23,6 +23,7 @@ axiom-authorization = { workspace = true, features = ["pg"] }
 axiom-tenancy = { workspace = true }
 axiom-events = { workspace = true }
 axiom-automation-store-pg = { workspace = true }
+axiom-agents-store-pg = { workspace = true }
 axiom-cloud = { workspace = true }
 axiom-cloud-gcp = { workspace = true }
 axum = { workspace = true }
