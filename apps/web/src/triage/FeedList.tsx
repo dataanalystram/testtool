@@ -1,4 +1,4 @@
-import { Badge, TagList, type ContextMenuItem } from "@axiom/ui";
+import { Badge } from "@axiom/ui";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import type { FeedItem, FeedKind } from "@/api/views";
 
@@ -10,19 +10,17 @@ export interface FeedListProps {
   selectedId: string | null;
   label: string;
   onSelect: (id: string, open: boolean) => void;
-  menuFor: (item: FeedItem) => ContextMenuItem[];
   openMenu: (x: number, y: number, item: FeedItem) => void;
   onDone: (item: FeedItem) => void;
   onRemind: (item: FeedItem) => void;
   tagFilter: string | null;
-  onTag: (tag: string) => void;
 }
 
 /**
  * Dense triage list. Each row has one primary button (select/open) plus hover/focus row actions; right-click,
  * Shift+F10 or the context-menu key open the row menu. j/k move the selection (registered by HomePage).
  */
-export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone, onRemind, tagFilter, onTag }: FeedListProps) {
+export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone, onRemind, tagFilter }: FeedListProps) {
   const refs = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => {
     if (!selectedId) return;
@@ -116,9 +114,6 @@ export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone,
           </li>
         );
       })}
-      <li className="ax-feed__tags" aria-label="Filter by tag">
-        <TagList tags={[...new Set(items.flatMap((i) => i.tags))]} onSelect={onTag} active={tagFilter} />
-      </li>
     </ul>
   );
 }
