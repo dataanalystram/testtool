@@ -401,6 +401,12 @@ pub(crate) async fn objects_by_id(conn: &mut PgConnection, ids: &[Uuid]) -> Resu
 
 /// Maximum rows one secure scan (search / counts) examines. Beyond it the read FAILS with
 /// [`OntologyError::TooLarge`] instead of returning a partial, and therefore wrong, total.
+///
+/// Known, accepted signal (review #5): the limit counts SQL prefilter candidates of the caller's
+/// own tenant (RLS), which include objects and property matches the caller may not see. A caller
+/// can therefore learn only that more than this many candidate rows exist for a type / text
+/// filter. The limit is a resource bound on work done before visibility is decided; counting only
+/// visible rows would make the work unbounded. Documented in docs/ontology/M1_ONTOLOGY_ENGINE.md.
 pub const SCAN_LIMIT: usize = 200_000;
 /// Keyset page size of a secure scan.
 const SCAN_BATCH: i64 = 1_000;
@@ -612,17 +618,27 @@ pub async fn secure_events(
     Ok(Some(out))
 }
 
+/// Maximum links one traversal hop loads (around all of that hop's frontier nodes). A hub with
+/// more links fails the read with [`OntologyError::TooLarge`] instead of loading them all before
+/// the node cap applies (review #8). Like [`SCAN_LIMIT`], the bound counts stored links, hidden
+/// ones included, so it is a resource bound, not a visibility decision; see docs/ontology.
+pub const MAX_LINKS_PER_HOP: usize = 20_000;
+
 pub(crate) async fn raw_links(conn: &mut PgConnection, around: &[Uuid], as_of: DateTime<Utc>) -> Result<Vec<LinkRecord>, OntologyError> {
     let rows = sqlx::query(
         "SELECT r.id, rt.api_name, r.source_entity_id, r.target_entity_id, r.assertion, r.confidence::float8 AS confidence, r.evidence_ids, r.provenance, r.synthetic
          FROM axiom.relationships r JOIN axiom.relationship_types rt ON rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id
          WHERE (r.source_entity_id = ANY($1) OR r.target_entity_id = ANY($1)) AND r.valid_from <= $2 AND (r.valid_to IS NULL OR r.valid_to > $2)
-         ORDER BY r.id",
+         ORDER BY r.id LIMIT $3",
     )
     .bind(around.to_vec())
     .bind(as_of)
+    .bind(MAX_LINKS_PER_HOP as i64 + 1)
     .fetch_all(&mut *conn)
     .await?;
+    if rows.len() > MAX_LINKS_PER_HOP {
+        return Err(OntologyError::TooLarge(format!("more than {MAX_LINKS_PER_HOP} links at one hop; reduce depth or start from a less connected object")));
+    }
     rows.iter()
         .map(|r| {
             Ok(LinkRecord {
