@@ -5,9 +5,9 @@ name: frontend
 on:
   push:
     branches: ["main", "frontend/**"]
-    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**"]
+    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "crates/contracts/schema/**"]
   pull_request:
-    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**"]
+    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "crates/contracts/schema/**"]
   workflow_dispatch:
 
 permissions:
@@ -50,6 +50,9 @@ jobs:
           git diff --exit-code package-lock.json
       - name: npm audit (high and critical fail)
         run: npm audit --audit-level=high
+      - if: ${{ !cancelled() }}
+        name: Generated contract types match crates/contracts/schema snapshot
+        run: npm run check:contracts
       - if: ${{ !cancelled() }}
         name: ESLint (incl. jsx-a11y strict)
         run: npm run lint
