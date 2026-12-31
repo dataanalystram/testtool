@@ -877,7 +877,7 @@ fn inferred_and_predicted_structural_links_never_change_fact_totals_or_scores() 
     assert_eq!(n.overdue.value, money(&[("EUR", 4_800_000)]));
     assert_eq!(n.overdue.label, Label::Derived);
     assert_eq!(n.contract_value_at_risk.value, money(&[("EUR", 48_000_000)]));
-    let lbl = |links: &[calc::LinkAnnotation], key: &str| links.iter().find(|x| x.link_id == extra[key]).map(|x| x.label);
+    let lbl = |links: &Vec<calc::LinkAnnotation>, key: &str| links.iter().find(|x| x.link_id == extra[key]).map(|x| x.label);
     assert_eq!(lbl(&n.non_fact_links, "contract_with-predicted"), Some(Label::Predicted));
     assert_eq!(lbl(&n.non_fact_links, "invoice_for-inferred"), Some(Label::Inferred));
     let tg = a.exposure.iter().find(|e| e.customer_id == custt).unwrap();
