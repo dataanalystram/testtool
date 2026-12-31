@@ -139,20 +139,23 @@ async fn mfa_login_and_group_markings_reach_the_policy() {
     );
 
     // M03K-003: OD-10 markings from the groups claim of a real token.
-    let fiona = v.validate(&user_token_mfa(&http, &kc, REALM, "fiona", "Fiona-local-only-pass-1", false).await).await.unwrap();
+    let fiona_tok = user_token_mfa(&http, &kc, REALM, "fiona", "Fiona-local-only-pass-1", false).await;
+    let fiona_me = me(&http, &api, &fiona_tok).await;
+    let fiona = v.validate(&fiona_tok).await.unwrap();
     let alice = v.validate(&user_token_mfa(&http, &kc, REALM, "alice", "Alice-local-only-pass-1", false).await).await.unwrap();
     let finance: BTreeSet<String> = ["finance".to_string()].into_iter().collect();
     let ok = fiona.groups.contains("/axiom-markings/finance")
         && markings_from_principal(&fiona) == finance
         && subject_for(&fiona).markings() == finance
         && !fiona.roles.iter().any(|r| r.starts_with("axiom-marking-"))
-        && markings_from_principal(&alice).is_empty();
+        && markings_from_principal(&alice).is_empty()
+        && fiona_me["markings"] == serde_json::json!(["finance"]);
     record(
         "M03K-003-od10-group-markings",
-        "fiona's token carries /axiom-markings/finance (group mapper, full path) -> markings {finance} on every surface; no role-form marking; alice none",
+        "fiona's token carries /axiom-markings/finance (group mapper, full path) -> markings {finance} on every surface and in /api/v1/me; no role-form marking; alice none",
         ok,
         format!(
-            "fiona groups={:?} roles={:?} markings={:?}; alice markings={:?}",
+            "fiona groups={:?} roles={:?} markings={:?} me={fiona_me}; alice markings={:?}",
             fiona.groups,
             fiona.roles,
             markings_from_principal(&fiona),
