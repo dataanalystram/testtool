@@ -1,0 +1,64 @@
+{
+  "name": "@axiom/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Axiom enterprise web console (workstream J). Synthetic data only.",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 3000 --strictPort",
+    "dev:mocks": "msw init public --save=false && VITE_AXIOM_MOCKS=1 vite --host 127.0.0.1 --port 3000 --strictPort",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 3000 --strictPort",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "lint": "cd ../.. && node apps/web/node_modules/eslint/bin/eslint.js -c apps/web/eslint.config.js --max-warnings=0 apps/web packages/ui",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "msw:init": "msw init public --save=false",
+    "check:dist": "node build/check-dist.mjs",
+    "gen:contracts": "node build/gen-contracts.mjs",
+    "check:contracts": "node build/gen-contracts.mjs --check",
+    "dev:mocks:e2e": "msw init public --save=false && VITE_AXIOM_MOCKS=1 vite --host 127.0.0.1 --port 3001 --strictPort",
+    "test:e2e:mocks": "playwright test -c playwright.mocks.config.ts"
+  },
+  "dependencies": {
+    "@radix-ui/react-dropdown-menu": "2.3.3",
+    "@tanstack/react-query": "5.109.0",
+    "@xyflow/react": "12.12.1",
+    "cytoscape": "3.35.1",
+    "oidc-client-ts": "3.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "7.18.8"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.66.1",
+    "@testing-library/jest-dom": "6.10.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "4.7.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "globals": "15.15.0",
+    "jsdom": "28.1.0",
+    "json-schema-to-typescript": "18.3.0",
+    "msw": "2.15.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.79.0",
+    "vite": "6.4.6",
+    "vitest": "5.1.2"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
+  }
+}

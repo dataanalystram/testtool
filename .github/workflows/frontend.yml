@@ -1,0 +1,269 @@
+# Frontend CI (workstream J). Third-party actions pinned by full commit SHA (tag in comment);
+# Keycloak image pinned by digest (same as ci-stage-a). No cloud credentials. Synthetic identities only.
+name: frontend
+
+on:
+  push:
+    branches: ["main", "frontend/**"]
+    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "deployment/postgres/**", "crates/**", "migrations/**", "Cargo.lock"]
+  pull_request:
+    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "deployment/postgres/**", "crates/**", "migrations/**", "Cargo.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22.24.0"
+  KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+  npm_config_fund: "false"
+
+defaults:
+  run:
+    working-directory: apps/web
+
+jobs:
+  static:
+    name: lint · typecheck · unit · build · audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Dependencies pinned exactly (no ranges) and lockfile in sync
+        run: |
+          node -e '
+            const p = require("./package.json"); const bad = [];
+            for (const s of ["dependencies","devDependencies"]) for (const [k,v] of Object.entries(p[s]||{})) if (!/^\d+\.\d+\.\d+$/.test(v)) bad.push(`${k}@${v}`);
+            if (bad.length) { console.error("Unpinned:", bad.join(", ")); process.exit(1); }'
+          npm ci --ignore-scripts --no-audit
+          git diff --exit-code package-lock.json
+      - name: npm audit (high and critical fail)
+        run: npm audit --audit-level=high
+      - if: ${{ !cancelled() }}
+        name: Generated contract types match crates/contracts/schema snapshot
+        run: npm run check:contracts
+      - if: ${{ !cancelled() }}
+        name: ESLint (incl. jsx-a11y strict)
+        run: npm run lint
+      - if: ${{ !cancelled() }}
+        name: TypeScript strict (tsc --noEmit)
+        run: npm run typecheck
+      - if: ${{ !cancelled() }}
+        name: Vitest unit tests
+        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/unit-junit.xml
+      - if: ${{ !cancelled() }}
+        name: Production build
+        run: npm run build
+        env:
+          VITE_OIDC_AUTHORITY: http://127.0.0.1:8080/realms/axiom
+          VITE_API_BASE: http://127.0.0.1:8900/api/v1
+      - if: ${{ !cancelled() }}
+        name: Built output has no mock code, no inline scripts, CSP present
+        run: npm run check:dist
+      - if: ${{ !cancelled() }}
+        name: Guard — production build MUST fail with VITE_AXIOM_MOCKS=1
+        run: |
+          if VITE_AXIOM_MOCKS=1 npx vite build --outDir /tmp/mock-build-must-fail > /tmp/mock-build.log 2>&1; then
+            echo "::error::vite build succeeded with VITE_AXIOM_MOCKS=1 — mock guard is broken"; exit 1
+          fi
+          grep -q "MockBuildError\|VITE_AXIOM_MOCKS is enabled for a build" /tmp/mock-build.log
+          echo "Guard OK: build refused with mocks enabled"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: frontend-unit-results
+          path: apps/web/test-results/
+          if-no-files-found: warn
+
+  e2e:
+    name: playwright e2e + axe (desktop, mobile chromium, mobile webkit) vs real Keycloak + real axiom-api + PG18
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+        env:
+          POSTGRES_PASSWORD: ci-local-admin
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      AXIOM_TEST_ADMIN_URL: postgres://postgres:ci-local-admin@127.0.0.1:5432/postgres
+      AXIOM_E2E_ISSUER: http://127.0.0.1:8080/realms/axiom
+      AXIOM_E2E_API_ADDR: 127.0.0.1:8901
+      AXIOM_E2E_API_PROXY: http://127.0.0.1:8901
+      AXIOM_REQUIRE_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Start Keycloak 26.8.4 with the Axiom realm export (loopback only)
+        working-directory: .
+        run: |
+          KC_ADMIN_PW="$(openssl rand -hex 16)"
+          echo "::add-mask::$KC_ADMIN_PW"
+          echo "KC_ADMIN_PW=$KC_ADMIN_PW" >> "$GITHUB_ENV"
+          docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PW" \
+            -v "$PWD/deployment/keycloak:/opt/keycloak/data/import:ro" \
+            "$KEYCLOAK_IMAGE" start-dev --import-realm
+      - name: Rust toolchain (from rust-toolchain.toml)
+        working-directory: .
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/web/e2e/api-host -> target
+      - name: Build the CI-only API host (real crates/api router; lockfile seeded from root Cargo.lock)
+        working-directory: apps/web/e2e/api-host
+        run: |
+          cp ../../../../Cargo.lock Cargo.lock
+          cargo build --bin axiom-web-e2e-api-host
+      - name: Install dependencies and Playwright browsers
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npx playwright install --with-deps chromium webkit
+      - name: Wait for Keycloak realm
+        run: |
+          for i in $(seq 1 90); do
+            curl -fsS http://127.0.0.1:8080/realms/axiom/.well-known/openid-configuration >/dev/null && exit 0
+            sleep 2
+          done
+          docker logs keycloak | tail -100; exit 1
+      - name: Provision synthetic e2e user (CI only; realm file untouched)
+        run: |
+          set -euo pipefail
+          kc() { docker exec -i keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+          kc config credentials --server http://localhost:8080 --realm master --user ci-admin --password "$KC_ADMIN_PW"
+          # Keycloak 26 declarative user profile drops unknown attributes; allow admin-managed ones so axiom_tenant persists.
+          kc get users/profile -r axiom | jq '. + {unmanagedAttributePolicy: "ADMIN_EDIT"}' | kc update users/profile -r axiom -f -
+          PW="$(openssl rand -hex 16)"; echo "::add-mask::$PW"
+          TENANT="$(cat /proc/sys/kernel/random/uuid)"
+          USERNAME="e2e.analyst"
+          kc create users -r axiom -s username="$USERNAME" -s enabled=true -s email=e2e.analyst@example.test -s emailVerified=true \
+            -s firstName=E2E -s lastName=Analyst -s "attributes.axiom_tenant=[\"$TENANT\"]"
+          UID_="$(kc get users -r axiom -q username="$USERNAME" --fields id --format csv --noquotes)"
+          kc update "users/$UID_" -r axiom -s 'requiredActions=[]'
+          kc set-password -r axiom --userid "$UID_" --new-password "$PW"
+          kc add-roles -r axiom --uid "$UID_" --rolename axiom-analyst
+          kc get "users/$UID_" -r axiom --fields username,attributes,requiredActions
+          {
+            echo "AXIOM_E2E_USERNAME=$USERNAME"
+            echo "AXIOM_E2E_PASSWORD=$PW"
+            echo "AXIOM_E2E_TENANT=$TENANT"
+          } >> "$GITHUB_ENV"
+      - name: Start the real axiom-api (loopback) and wait for /healthz
+        working-directory: apps/web/e2e/api-host
+        run: |
+          nohup ./target/debug/axiom-web-e2e-api-host > /tmp/api-host.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8901/healthz && exit 0
+            sleep 1
+          done
+          cat /tmp/api-host.log; exit 1
+      - name: Production build for e2e (same-origin API base, proxied by vite preview to axiom-api)
+        run: npm run build
+        env:
+          VITE_OIDC_AUTHORITY: http://127.0.0.1:8080/realms/axiom
+          VITE_OIDC_CLIENT_ID: axiom-web
+          VITE_API_BASE: /api/v1
+      - name: Playwright (chromium desktop, chromium Pixel 7, webkit iPhone 14) with axe
+        run: npx playwright test
+        env:
+          CI: "1"
+      - name: UX-pattern e2e on the DEV server with dev-only mocks (MOCK banner asserted; desktop + Pixel 7, light + dark)
+        if: ${{ !cancelled() }}
+        run: npx playwright test -c playwright.mocks.config.ts
+        env:
+          CI: "1"
+      - name: Keycloak and API host logs on failure
+        if: failure()
+        run: |
+          docker logs keycloak | tail -200
+          tail -200 /tmp/api-host.log || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: frontend-screenshots
+          path: apps/web/test-results/screens/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: frontend-e2e-screenshots-and-report
+          path: |
+            apps/web/test-results/
+            apps/web/playwright-report/
+            apps/web/playwright-report-mocks/
+          if-no-files-found: warn
+          retention-days: 30
+
+  dependency-review:
+    name: dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+
+  summary:
+    name: results (passed / failed / skipped)
+    if: always()
+    needs: [static, e2e]
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: results
+      - name: Count results per suite
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, json, xml.etree.ElementTree as ET
+          print("| Suite | Passed | Failed | Skipped |\n|---|---|---|---|")
+          for f in glob.glob("results/**/unit-junit.xml", recursive=True):
+              r = ET.parse(f).getroot(); suites = [r] if r.tag == "testsuite" else list(r)
+              t = sum(int(s.get("tests", 0)) for s in suites); fl = sum(int(s.get("failures", 0)) + int(s.get("errors", 0)) for s in suites); sk = sum(int(s.get("skipped", 0)) for s in suites)
+              print(f"| vitest unit | {t-fl-sk} | {fl} | {sk} |")
+          for f in glob.glob("results/**/results.json", recursive=True):
+              d = json.load(open(f)); by = {}
+              def walk(s):
+                  for sp in s.get("specs", []):
+                      for t in sp.get("tests", []):
+                          st = t.get("status"); proj = t.get("projectName", "?")
+                          k = {"expected": 0, "unexpected": 1, "flaky": 1, "skipped": 2}.get(st, 1)
+                          by.setdefault(proj, [0, 0, 0])[k] += 1
+                  for c in s.get("suites", []): walk(c)
+              for s in d.get("suites", []): walk(s)
+              for proj, (p, fl, sk) in sorted(by.items()):
+                  print(f"| playwright {proj} | {p} | {fl} | {sk} |")
+          PY
+          cat "$GITHUB_STEP_SUMMARY"
+      - name: Fail if a required job failed
+        if: needs.static.result != 'success' || needs.e2e.result != 'success'
+        run: |
+          echo "static=${{ needs.static.result }} e2e=${{ needs.e2e.result }}"; exit 1

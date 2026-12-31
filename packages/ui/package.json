@@ -1,0 +1,13 @@
+{
+  "name": "@axiom/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Axiom accessible component library (source-only; consumed by apps/web via alias). Dependencies are installed and pinned by apps/web/package-lock.json.",
+  "main": "src/index.ts",
+  "peerDependencies": {
+    "react": "19.x",
+    "react-dom": "19.x",
+    "@radix-ui/react-dropdown-menu": "2.x"
+  }
+}
