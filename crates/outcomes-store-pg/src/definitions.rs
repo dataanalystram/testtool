@@ -115,7 +115,7 @@ pub async fn save(conn: &mut PgConnection, sec: &SecurityContext, body: &[u8]) -
         .bind(&spec.name)
         .fetch_one(&mut *conn)
         .await?;
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sql!(
         "INSERT INTO axiom.outcome_definitions (name, version, spec, spec_sha256, markings, metric_name, metric_version, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {COLS}"
     ))
@@ -139,7 +139,7 @@ pub async fn get(
     name: &str,
     version: Option<i32>,
 ) -> Result<Option<OutcomeVersion>, Error> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sql!(
         "SELECT {COLS} FROM axiom.outcome_definitions WHERE name = $1 AND ($2::integer IS NULL OR version = $2) ORDER BY version DESC LIMIT 1"
     ))
     .bind(name)
@@ -153,10 +153,9 @@ pub async fn get(
 
 /// The newest version of every outcome whose newest version the caller may see.
 pub async fn list(conn: &mut PgConnection, sec: &SecurityContext) -> Result<Vec<OutcomeVersion>, Error> {
-    let rows =
-        sqlx::query(&format!("SELECT DISTINCT ON (name) {COLS} FROM axiom.outcome_definitions ORDER BY name, version DESC LIMIT 1000"))
-            .fetch_all(&mut *conn)
-            .await?;
+    let rows = sqlx::query(sql!("SELECT DISTINCT ON (name) {COLS} FROM axiom.outcome_definitions ORDER BY name, version DESC LIMIT 1000"))
+        .fetch_all(&mut *conn)
+        .await?;
     let mut out = Vec::new();
     for r in &rows {
         let (v, markings) = from_row(r)?;

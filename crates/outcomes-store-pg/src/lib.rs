@@ -21,6 +21,14 @@
 //! * [`ledger`] - value ledger: append, certify (MFA, SoD), reverse, totals.
 //! * [`feed`] - Home feed: insights + outcome breaches + per-user state.
 
+/// A statement assembled ONLY from this crate's constant column lists / clauses (never from
+/// input; every value is a bind parameter), marked as such for sqlx.
+macro_rules! sql {
+    ($($t:tt)*) => {
+        sqlx::AssertSqlSafe(format!($($t)*))
+    };
+}
+
 pub mod actions;
 pub mod analysis;
 pub mod contracts;

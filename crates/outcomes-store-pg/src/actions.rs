@@ -55,7 +55,7 @@ pub async fn ingest(conn: &mut PgConnection, sec: &SecurityContext, ev: &ActionT
     if !ev.markings.is_subset(&r.markings) {
         return Err(Error::Invalid(vec![Issue::new("markings", "a reporter can apply only markings they hold")]));
     }
-    let existing = sqlx::query(&format!("SELECT {COLS} FROM axiom.outcome_actions WHERE event_id = $1 OR idempotency_key = $2 LIMIT 2"))
+    let existing = sqlx::query(sql!("SELECT {COLS} FROM axiom.outcome_actions WHERE event_id = $1 OR idempotency_key = $2 LIMIT 2"))
         .bind(ev.event_id)
         .bind(&ev.idempotency_key)
         .fetch_all(&mut *conn)
@@ -69,7 +69,7 @@ pub async fn ingest(conn: &mut PgConnection, sec: &SecurityContext, ev: &ActionT
     if !existing.is_empty() {
         return Err(Error::Conflict("event_id or idempotency_key was already used by a different event".into()));
     }
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sql!(
         "INSERT INTO axiom.outcome_actions (event_id, idempotency_key, event, action_type, source, status, occurred_at, outcome_name,
              recommendation_id, markings, clearance, reported_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING {COLS}"
@@ -93,7 +93,7 @@ pub async fn ingest(conn: &mut PgConnection, sec: &SecurityContext, ev: &ActionT
 
 /// Actions linked to `outcome` the reader may see, in occurrence order.
 pub async fn visible_for(conn: &mut PgConnection, r: &Reader, outcome: &str) -> Result<Vec<ActionTaken>, Error> {
-    let rows = sqlx::query(&format!("SELECT {COLS} FROM axiom.outcome_actions WHERE outcome_name = $1 ORDER BY occurred_at, id LIMIT $2"))
+    let rows = sqlx::query(sql!("SELECT {COLS} FROM axiom.outcome_actions WHERE outcome_name = $1 ORDER BY occurred_at, id LIMIT $2"))
         .bind(outcome)
         .bind(MAX_ROWS + 1)
         .fetch_all(&mut *conn)

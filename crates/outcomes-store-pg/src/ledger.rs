@@ -61,7 +61,7 @@ async fn insert(conn: &mut PgConnection, sec: &SecurityContext, d: &EntryDraft) 
     if d.markings.len() > 64 || d.evidence.len() > 512 {
         return Err(Error::Unprocessable("the entry carries more than 64 markings or 512 evidence ids".into()));
     }
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sql!(
         "INSERT INTO axiom.value_ledger (kind, outcome_name, outcome_version, contract_name, contract_version, currency, amount, label,
              basis, evidence, markings, clearance, reverses, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8, $9, $10, $11, $12, $13, $14) RETURNING {COLS}"
@@ -117,7 +117,7 @@ pub async fn record_estimated(
 
 /// One entry; `None` when missing or hidden.
 pub async fn get(conn: &mut PgConnection, sec: &SecurityContext, id: Uuid) -> Result<Option<LedgerEntry>, Error> {
-    let row = sqlx::query(&format!("SELECT {COLS} FROM axiom.value_ledger WHERE id = $1")).bind(id).fetch_optional(&mut *conn).await?;
+    let row = sqlx::query(sql!("SELECT {COLS} FROM axiom.value_ledger WHERE id = $1")).bind(id).fetch_optional(&mut *conn).await?;
     let Some(row) = row else { return Ok(None) };
     let e = from_row(&row)?;
     Ok(reader(sec).may_see(&e.markings, e.clearance).then_some(e))
@@ -135,7 +135,7 @@ pub async fn certify(conn: &mut PgConnection, sec: &SecurityContext, id: Uuid) -
     if e.certified {
         return Err(Error::Conflict("this entry is already certified".into()));
     }
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sql!(
         "UPDATE axiom.value_ledger SET certified = true, certified_by = $2, certified_at = now(), certified_mfa = true WHERE id = $1 RETURNING {COLS}"
     ))
     .bind(id)
@@ -163,7 +163,7 @@ pub async fn reverse(conn: &mut PgConnection, sec: &SecurityContext, id: Uuid, r
 /// Entries the reader may see (optionally of one outcome), in sequence order.
 pub async fn visible(conn: &mut PgConnection, r: &Reader, outcome: Option<&str>) -> Result<Vec<LedgerEntry>, Error> {
     let rows =
-        sqlx::query(&format!("SELECT {COLS} FROM axiom.value_ledger WHERE ($1::text IS NULL OR outcome_name = $1) ORDER BY seq LIMIT $2"))
+        sqlx::query(sql!("SELECT {COLS} FROM axiom.value_ledger WHERE ($1::text IS NULL OR outcome_name = $1) ORDER BY seq LIMIT $2"))
             .bind(outcome)
             .bind(MAX_ROWS + 1)
             .fetch_all(&mut *conn)

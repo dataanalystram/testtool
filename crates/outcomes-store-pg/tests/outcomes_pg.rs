@@ -431,7 +431,7 @@ async fn outcomes_end_to_end_on_postgres() {
         format!("DELETE FROM axiom.value_ledger WHERE id = '{}'", est.id),
     ] {
         let mut tx = tx_as(&db, t, "carol", true).await;
-        let r = sqlx::query(&sql).execute(tx.conn()).await;
+        let r = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(tx.conn()).await;
         imm.push(code(&r));
         tx.rollback().await.unwrap();
     }

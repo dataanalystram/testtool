@@ -110,12 +110,11 @@ pub async fn get(
     name: &str,
     version: Option<i32>,
 ) -> Result<Option<ContractVersion>, Error> {
-    let row =
-        sqlx::query(&format!("{SELECT} WHERE c.name = $1 AND ($2::integer IS NULL OR c.version = $2) ORDER BY c.version DESC LIMIT 1"))
-            .bind(name)
-            .bind(version)
-            .fetch_optional(&mut *conn)
-            .await?;
+    let row = sqlx::query(sql!("{SELECT} WHERE c.name = $1 AND ($2::integer IS NULL OR c.version = $2) ORDER BY c.version DESC LIMIT 1"))
+        .bind(name)
+        .bind(version)
+        .fetch_optional(&mut *conn)
+        .await?;
     let Some(row) = row else { return Ok(None) };
     let c = from_row(&row)?;
     Ok(visible(sec, &c).then_some(c))
@@ -123,7 +122,7 @@ pub async fn get(
 
 /// The newest version of every contract whose newest version the caller may see.
 pub async fn list(conn: &mut PgConnection, sec: &SecurityContext) -> Result<Vec<ContractVersion>, Error> {
-    let rows = sqlx::query(&format!("SELECT DISTINCT ON (x.name) x.* FROM ({SELECT}) x ORDER BY x.name, x.version DESC LIMIT 1000"))
+    let rows = sqlx::query(sql!("SELECT DISTINCT ON (x.name) x.* FROM ({SELECT}) x ORDER BY x.name, x.version DESC LIMIT 1000"))
         .fetch_all(&mut *conn)
         .await?;
     let mut out = Vec::new();

@@ -80,7 +80,7 @@ pub async fn create(
     if markings.len() > 64 {
         return Err(Error::Unprocessable("the recommendation carries more than 64 markings".into()));
     }
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sql!(
         "INSERT INTO axiom.outcome_recommendations (outcome_name, insight_id, action_type, rationale, insight_label, markings, clearance, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {COLS}"
     ))
@@ -100,7 +100,7 @@ pub async fn create(
 /// Recommendations of an outcome the reader may see, oldest first.
 pub async fn visible_for(conn: &mut PgConnection, r: &Reader, outcome: &str) -> Result<Vec<Recommendation>, Error> {
     let rows =
-        sqlx::query(&format!("SELECT {COLS} FROM axiom.outcome_recommendations WHERE outcome_name = $1 ORDER BY created_at, id LIMIT $2"))
+        sqlx::query(sql!("SELECT {COLS} FROM axiom.outcome_recommendations WHERE outcome_name = $1 ORDER BY created_at, id LIMIT $2"))
             .bind(outcome)
             .bind(MAX_ROWS + 1)
             .fetch_all(&mut *conn)

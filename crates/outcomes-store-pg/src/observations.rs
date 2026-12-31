@@ -89,7 +89,7 @@ pub async fn measure(conn: &mut PgConnection, sec: &SecurityContext, name: &str,
                 return Err(Error::Unprocessable("the measurement carries more than 64 markings".into()));
             }
             let evidence: Vec<Uuid> = reading.evidence.iter().copied().take(256).collect();
-            let row = sqlx::query(&format!(
+            let row = sqlx::query(sql!(
                 "INSERT INTO axiom.outcome_observations (outcome_name, outcome_version, series, value, label, complete, metric_name,
                      metric_version, metric_sha256, markings, clearance, evidence, measured_by)
                  VALUES ($1, $2, $3, $4::numeric, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING {COLS}"
@@ -118,7 +118,7 @@ pub async fn measure(conn: &mut PgConnection, sec: &SecurityContext, name: &str,
 
 /// Observations of one outcome version the reader may see, oldest first.
 pub async fn visible_for(conn: &mut PgConnection, r: &Reader, name: &str, version: i32) -> Result<Vec<Observation>, Error> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sql!(
         "SELECT {COLS} FROM axiom.outcome_observations WHERE outcome_name = $1 AND outcome_version = $2 ORDER BY observed_at, id LIMIT $3"
     ))
     .bind(name)
