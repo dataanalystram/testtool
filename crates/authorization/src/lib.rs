@@ -401,7 +401,7 @@ impl AgentSession {
         if self.session_id.is_empty() || self.agent_id.is_empty() || self.session_id.contains(',') {
             return Err(AgentSessionError::Invalid("empty or malformed session/agent id"));
         }
-        if self.purpose.allowed_actions.iter().any(|(t, _)| t.contains(',') || t.contains(':') && !t.starts_with("tool:")) {
+        if self.purpose.allowed_actions.iter().any(|(t, _)| t.contains(',') || (t.contains(':') && !t.starts_with("tool:"))) {
             return Err(AgentSessionError::Invalid("malformed purpose action"));
         }
         let markings: BTreeSet<String> = self.human.markings().intersection(&self.purpose.allowed_markings).cloned().collect();
@@ -834,7 +834,7 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
             ),
             g("viewer-read-graph", "viewer", resource_types::RELATIONSHIP, &[Verb::Read, Verb::List], Classification::Public, vec![], FieldRule::All),
             g("viewer-read-evidence", "viewer", resource_types::EVIDENCE, &[Verb::Read, Verb::List], Classification::Public, vec![], FieldRule::All),
-            g("any-read-markings", "analyst", resource_types::MARKING, &[Verb::Read, Verb::List], Classification::Internal, vec![], FieldRule::All),
+            g("analyst-read-markings", "analyst", resource_types::MARKING, &[Verb::Read, Verb::List], Classification::Internal, vec![], FieldRule::All),
             // Access administration: humans with MFA only (and ExpandAccess is human-only anyway).
             g(
                 "access-admin-requests",

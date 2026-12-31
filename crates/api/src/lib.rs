@@ -364,6 +364,7 @@ fn map_role(r: &str) -> Option<&'static str> {
         "axiom-viewer" => "viewer",
         "axiom-editor" => "editor",
         "axiom-auditor" => "auditor",
+        "axiom-access-admin" => "access_admin",
         _ => return None,
     })
 }
@@ -395,6 +396,20 @@ pub fn subject_for(p: &Principal) -> Subject {
         agent_id: p.agent_id.clone(),
         on_behalf_of: None,
     }
+    .with_markings(markings_from_groups(&p.groups))
+}
+
+/// Keycloak group path prefix that confers a marking (`/axiom-markings/<label>`). Only groups
+/// in the validated token count; labels outside `[a-z0-9_-]{1,64}` are ignored (fail closed).
+pub const MARKING_GROUP_PREFIX: &str = "/axiom-markings/";
+
+fn markings_from_groups(groups: &BTreeSet<String>) -> BTreeSet<String> {
+    groups
+        .iter()
+        .filter_map(|g| g.strip_prefix(MARKING_GROUP_PREFIX))
+        .filter(|m| axiom_authorization::valid_marking(m))
+        .map(str::to_string)
+        .collect()
 }
 
 pub(crate) fn bound_principal(p: &Principal) -> BoundPrincipal {
@@ -628,6 +643,16 @@ mod tests {
         assert!((0..3).all(|_| l.allow("k")));
         assert!(!l.allow("k"));
         assert!(l.allow("other"));
+    }
+
+    #[test]
+    fn markings_come_only_from_marking_groups() {
+        let groups: BTreeSet<String> =
+            ["/axiom-markings/finance", "/axiom-markings/Bad Label", "/other/hr", "/axiom-markings/", "axiom-markings/legal"]
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        assert_eq!(markings_from_groups(&groups), ["finance".to_string()].into_iter().collect());
     }
 
     #[test]
