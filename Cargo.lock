@@ -595,6 +595,7 @@ dependencies = [
  "axiom-catalog",
  "axiom-catalog-store-pg",
  "axiom-config",
+ "axiom-connector-sdk",
  "axiom-contracts",
  "axiom-events",
  "axiom-evidence",
@@ -606,6 +607,8 @@ dependencies = [
  "axiom-ontology-store-pg",
  "axiom-outcomes",
  "axiom-outcomes-store-pg",
+ "axiom-reconcile",
+ "axiom-reconcile-store-pg",
  "axiom-tenancy",
  "axiom-testkit",
  "axum",
@@ -1156,6 +1159,53 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-reconcile"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-catalog",
+ "axiom-connector-sdk",
+ "axiom-ontology",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-reconcile-store-pg"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-agents",
+ "axiom-agents-store-pg",
+ "axiom-authorization",
+ "axiom-catalog",
+ "axiom-catalog-store-pg",
+ "axiom-connector-sdk",
+ "axiom-events",
+ "axiom-evidence",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
+ "axiom-reconcile",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 
