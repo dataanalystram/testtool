@@ -221,7 +221,7 @@ BEGIN
                 AND NEW.approved_version = OLD.approved_version AND NEW.version = OLD.version
                 AND NEW.parameters = OLD.parameters;
     ELSIF OLD.status = 'executed' AND NEW.status = 'compensated' THEN
-        v_ok := v_p.principal_kind IN ('agent', 'service', 'human');
+        v_ok := v_p.principal_kind IN ('agent', 'service') OR (v_p.principal_kind = 'human' AND v_p.principal_mfa);
     END IF;
     IF NOT v_ok THEN
         RAISE EXCEPTION 'agent draft transition % -> % refused for this principal', OLD.status, NEW.status USING ERRCODE = '42501';
