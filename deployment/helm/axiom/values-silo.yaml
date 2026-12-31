@@ -1,0 +1,7 @@
+# Silo: one release per tenant (own namespace, database, login and binding key).
+# Set siloTenant to the tenant UUID and deploymentId to a per-tenant id.
+profile: production-gcp
+isolation: silo
+siloTenant: ""   # required
+server: { replicas: 2 }
+worker: { replicas: 1 }

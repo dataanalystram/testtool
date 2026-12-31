@@ -1,0 +1,104 @@
+# Axiom Helm chart defaults. Secrets are NEVER values: the chart only references a Kubernetes
+# Secret (`secrets.existingSecret`) that an external secret operator or CSI driver populates
+# from the cloud secret manager (`secrets.externalSecret` renders that reference for the
+# External Secrets Operator). Images are pinned by digest.
+
+# Deployment identity (see docs/deploy/M8_DEPLOYMENT.md).
+profile: production-gcp        # AXIOM_PROFILE: staging-*, production-gcp, byoc-* (local-* is compose only)
+deploymentId: ""               # required; lowercase [a-z0-9_-]{1,63}, also used in tenant binding tokens
+isolation: pooled              # pooled | silo | byoc (byoc required for, and only for, byoc-* profiles)
+siloTenant: ""                 # tenant UUID, required when isolation=silo (one release per silo tenant)
+
+image:
+  pullPolicy: IfNotPresent
+  server: { repository: "", digest: "" }   # required
+  worker: { repository: "", digest: "" }   # required
+  web: { repository: "", digest: "" }      # required when web.enabled
+
+config:
+  oidcIssuer: ""               # required, https
+  oidcAudience: axiom-api
+  oidcJwksUrl: ""              # optional override (default: <issuer>/protocol/openid-connect/certs)
+  oidcAllowedAlgs: "RS256,PS256,ES256"
+  telemetryMode: ""            # full | restricted | off (BYOC defaults to restricted; full is refused)
+  controlPlaneUrl: ""          # BYOC: optional provider control plane (metadata only)
+  cloudRegion: ""
+  logoutAudiences: axiom-web
+  maxTokenLifetimeSecs: 900
+  bindingKeyId: k1
+
+secrets:
+  # Name of the Secret holding: database-url (axiom_app), relay-database-url (axiom_relay),
+  # migrator-database-url (axiom_migrator), binding-key (hex). Created outside this chart's values.
+  existingSecret: axiom-runtime
+  externalSecret:
+    enabled: true
+    apiVersion: external-secrets.io/v1
+    refreshInterval: 1h
+    secretStoreRef: { kind: ClusterSecretStore, name: "" }   # required when enabled
+    # Remote secret NAMES in the cloud secret manager (never values).
+    remoteRefs:
+      databaseUrl: ""
+      relayDatabaseUrl: ""
+      migratorDatabaseUrl: ""
+      bindingKey: ""
+
+serviceAccount:
+  name: axiom
+  # Workload identity binding, e.g. iam.gke.io/gcp-service-account, eks.amazonaws.com/role-arn,
+  # azure.workload.identity/client-id. No static cloud keys are ever mounted.
+  annotations: {}
+  labels: {}
+
+podSecurity:
+  # Render a Namespace with Pod Security Admission "restricted" enforced (when the chart owns it).
+  createNamespace: false
+
+server:
+  replicas: 2
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  dbMaxConnections: 10
+
+worker:
+  replicas: 1
+  outbox: { enabled: true, queue: "", gcpProject: "" }
+  permitPurge: { enabled: true, retentionDays: 30 }
+  tenants: ""                  # comma-separated tenant UUIDs from the operator's tenant registry
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+web:
+  enabled: true
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+migrations:
+  enabled: true                # pre-install/pre-upgrade Job: axiom-server migrate
+  lockWaitSecs: 300
+  activeDeadlineSeconds: 900
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecretName: ""            # TLS is mandatory when the ingress is enabled
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  # Namespace labels allowed to reach the web pods (ingress controller) and admin ports (metrics).
+  ingressControllerNamespaceLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  monitoringNamespaceLabels: { kubernetes.io/metadata.name: monitoring }
+  # Egress allow-lists (CIDR + port). Everything else is denied.
+  database: []                 # e.g. [{ cidr: 10.20.0.5/32, port: 5432 }]
+  identityProvider: []         # e.g. [{ cidr: 203.0.113.10/32, port: 443 }]
+  cloudApis: []                # e.g. Private Google Access [{ cidr: 199.36.153.8/30, port: 443 }]
+  dns: { namespaceLabels: { kubernetes.io/metadata.name: kube-system }, podLabels: { k8s-app: kube-dns } }
+
+podDisruptionBudget:
+  enabled: true

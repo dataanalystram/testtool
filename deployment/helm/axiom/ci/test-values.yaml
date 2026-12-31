@@ -1,0 +1,29 @@
+# CI-only values for helm lint/template + kubeconform + checkov. Placeholder digests (all zeros)
+# and example.com names are deliberately non-functional.
+deploymentId: ci-render
+image:
+  server: { repository: registry.example.com/axiom/axiom-server, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+  worker: { repository: registry.example.com/axiom/axiom-worker, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+  web: { repository: registry.example.com/axiom/axiom-web, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+config:
+  oidcIssuer: https://id.example.com/realms/axiom
+secrets:
+  externalSecret:
+    secretStoreRef: { kind: ClusterSecretStore, name: axiom-secret-manager }
+    remoteRefs:
+      databaseUrl: axiom-ci-database-url
+      relayDatabaseUrl: axiom-ci-relay-database-url
+      migratorDatabaseUrl: axiom-ci-migrator-database-url
+      bindingKey: axiom-ci-binding-key
+worker:
+  outbox: { enabled: true, queue: axiom-events, gcpProject: axiom-ci-project }
+  tenants: "0193f5a0-0000-7000-8000-0000000a11a0"
+ingress:
+  enabled: true
+  className: nginx
+  host: axiom.example.com
+  tlsSecretName: axiom-tls
+networkPolicy:
+  database: [{ cidr: 10.20.0.5/32, port: 5432 }]
+  identityProvider: [{ cidr: 203.0.113.10/32, port: 443 }]
+  cloudApis: [{ cidr: 199.36.153.8/30, port: 443 }]
