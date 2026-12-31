@@ -38,12 +38,32 @@ action taken -> measured KPI change, and records the value realised in an append
 * **Immutability.** Definitions, observations (database time, no back-dating),
   recommendations and actions are insert-only; contracts change only by the one approval;
   ledger entries change only by the one certification, are immutable afterwards, and are
-  corrected by an exact reversal (same currency, label, markings, clearance; at most once).
-  No DELETE / TRUNCATE grant or trigger path exists.
+  corrected by an exact reversal (same currency, label, markings, clearance; at most once;
+  never by the entry's author, and with MFA when the entry is certified, application AND
+  trigger, `OP-009`). No DELETE / TRUNCATE grant or trigger path exists.
+* **Ledger idempotency.** At most ONE live (non-reversed) `contracted` entry per contract
+  version (a contract version has exactly one billing period) and ONE live `estimated` entry
+  per outcome version (its measurement window). The ledger guard trigger sets
+  `slot` (`contracted:<contract>@<version>` / `estimated:<outcome>@<version>`) and `slot_seq`
+  (number of earlier entries in the slot, all of which must be reversed, under a per-slot
+  advisory lock), and a partial unique index on `(tenant_id, slot, slot_seq)` admits one row per
+  generation, also under concurrent inserts; the application answers 409 first. A correction is
+  a reversal followed by a new record. A client `idempotency_key` (body or `Idempotency-Key`
+  header, unique per author) makes a retried POST return the entry it recorded (200,
+  `created: false`); the same key on a different request is 409 (`OP-008`, `IO-004`).
+* **No back-dating.** `recorded_at` of an action is set by the server (trigger); `occurred_at`
+  must be at most 5 minutes ahead and at most 7 days behind it (`MAX_REPORTING_LAG_SECONDS`;
+  application AND database CHECK) and not before the named outcome's measurement window. An
+  action naming an outcome must name one the reporter can see (hidden == missing: the same 422
+  as an unknown name) and must carry every marking of that outcome; only such attested
+  actions count as activities or set the intervention instant (`OP-010`).
 * **Activities are not outcomes.** Recording actions never changes an outcome's status; only
   visible KPI observations do (property test `actions_never_change_status`).
 * **Bounded reads.** At most 10,000 observations / actions / recommendations / entries are read
-  for one outcome; more fails (422) instead of computing over a partial history.
+  for one outcome; more fails (422) instead of computing over a partial history. The cap counts
+  only rows the reader may see: the visibility rule is applied in SQL
+  (`markings <@ held AND clearance = ANY(levels)`) before the LIMIT, so a 422 reveals nothing
+  about hidden rows.
 * **Audit.** Every route appends an allow audit event in the business transaction; refusals
   (authorization, tenant header, separation of duties / MFA) are audited as denials in their
   own transaction (`IO-006`).
@@ -82,8 +102,21 @@ difference-in-differences when both control points exist; attributed clamped to
 (control, all FACT/DERIVED and complete) / medium (before-after, both FACT/DERIVED) / low.
 
 ### Ledger
-`contracted` = success fee of an APPROVED contract on the MEASURED improvement
-(improvement x kpi_unit_value x rate, truncated to the currency's minor unit, capped);
+`contracted` = the fee of an APPROVED contract version for its billing period:
+`base_fee + improvement x kpi_unit_value x rate` (the share only when the KPI improved), then
+`min(cap)` at full precision, then truncation toward zero to the currency's minor unit.
+`base_fee` and `cap` must be whole minor units (validated), so the fee is always whole minor
+units and never above the cap. The improvement is MEASURED from the reader-visible observations
+and attested actions dated INSIDE `billing_period` only (an action or measurement outside the
+period never moves the fee, `OP-010`). Both measured points must be EXACT: M4 has no decimal
+metric output yet (integer SUM/COUNT come back as JSON integers, AVG and float SUMs as f64), so
+an observation records `exact = true` only for a JSON-integer value (or the `empty_as_zero`
+zero) and a contracted fee on a floating-point value is refused (422); estimates may use them.
+Currency: when the KPI `unit` declares a currency (`EUR`, `EUR_minor`) the contract must be in
+that currency and `kpi_unit_value` must be the exact unit conversion (`1` or `10^-exponent`);
+any other value, another currency, or an unsupported currency code is refused at contract save
+and again at recording (no exchange rate is ever applied). For a non-monetary KPI (`days`,
+`count`) `kpi_unit_value` is the agreed price per unit (a commercial term of the contract).
 `estimated` = attributed improvement x value assumption (INFERRED); `reversal` = exact
 negation. Golden (synthetic): KPI 4,800,000 -> 0 EUR minor units, rate 2 %, 0.01 EUR per unit
 -> **960.00 EUR, DERIVED**; estimate at 0.001 EUR per unit -> 4,800.00 EUR, INFERRED.
@@ -106,7 +139,10 @@ targets[], evidence[], markings[], approval_ref?}`. Delivered over HTTP
 `idempotency_key` must equal the envelope's). Idempotent: an identical replay by the same
 reporter returns the stored record (200, `created: false`); reusing the id / key for a
 different event is 409 `idempotency_key_reused`. The authenticated reporter is recorded, not
-`executed_by`. References (`outcome`, `recommendation_id`) are never resolved for the producer.
+`executed_by`. `outcome` is resolved for the reporter (see "No back-dating" in section 1: it
+must be visible, the event must carry its markings, `occurred_at` within the bounds);
+`recommendation_id` is not resolved. A redelivery more than 7 days after `occurred_at` is
+refused (422) rather than replayed.
 
 ## 5. API (`crates/api/src/outcomes.rs`, served under `/api/v1` with `/v1` aliases)
 
@@ -125,9 +161,9 @@ Authorization borrows existing grants until WS A adds outcome resource types (re
 | POST /outcomes/contracts | create object_type | outcome_contract/create (+ spec hash) |
 | POST /outcomes/contracts/{name}/versions/{v}/approve | approve object_type (MFA admin today); MFA; never the author | outcome_contract/approve |
 | GET /outcomes/ledger?outcome=, /outcomes/ledger/totals?outcome= | list entity | value_ledger/list, totals |
-| POST /outcomes/ledger/contracted, /outcomes/ledger/estimated | list entity + create entity | value_ledger/record_* |
+| POST /outcomes/ledger/contracted `{contract, version, idempotency_key?}`, /outcomes/ledger/estimated `{outcome, version?, as_of?, idempotency_key?}` (or `Idempotency-Key` header) | list entity + create entity | value_ledger/record_* (`*_replay` on a replay) |
 | POST /outcomes/ledger/{id}/certify | approve object_type; MFA; never the author | value_ledger/certify |
-| POST /outcomes/ledger/{id}/reverse | list entity + create entity | value_ledger/reverse |
+| POST /outcomes/ledger/{id}/reverse | list entity + create entity; never the entry's author; MFA for a certified entry | value_ledger/reverse |
 | GET /feed?as_of= | list entity | feed/list |
 | POST /feed/{id}/done, POST /feed/{id}/remind `{remind_at}` | list entity (own state only) | feed/done, feed/reminded |
 
@@ -149,7 +185,10 @@ record, overflow), `invalid_body` / `invalid_query` / `invalid_id` (400). Outcom
   measure -> recommend -> act -> measure with the golden attribution and verified status,
   OP-003 hidden observation without side channel, OP-004 contract SoD / MFA in application and
   database, OP-005 ledger golden + certification + immutability + reversal + totals, OP-006
-  feed breach item and per-principal state, OP-007 tenant isolation.
+  feed breach item and per-principal state, OP-007 tenant isolation, OP-008 ledger idempotency
+  (replay, duplicate 409, direct duplicate INSERT 23505), OP-009 reversal separation of duties,
+  OP-010 back-dating bounds, outcome visibility / markings on ingestion, billing-period basis,
+  base fee 1,060.00 EUR, currency and sub-cent cap refusals.
 * `crates/api/tests/outcomes_api_e2e.rs` (real PostgreSQL 18 + Keycloak): IO-001..IO-006
   (authz, hidden == missing incl. cross-tenant, golden attribution and the 960.00 EUR contracted
   entry over HTTP, approval refusals, feed state, tenant header, audit trail).
@@ -164,6 +203,11 @@ record, overflow), `invalid_body` / `invalid_query` / `invalid_id` (400). Outcom
   parts of the same customer share an id (each sees their own visible content).
 * Saving a new version of an outcome / contract name whose newest version is hidden returns a
   generic 409: the name space is definition-level (like M1 type names).
+* A contracted entry can be recorded before its billing period ends; it then bills the
+  measurement visible at that time and occupies the period's slot until reversed. Record after
+  the period closes, or reverse and re-record.
+* The 409 for an occupied ledger slot or for a hidden outcome contract version reveals that an
+  entry exists for a contract the caller can see (it may carry more markings than the contract).
 * Observations carry the measurer's clearance; a reader with a lower clearance does not see
   them (and the outcome reads as not measured for that reader).
 
