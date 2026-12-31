@@ -23,9 +23,22 @@ Workstream F. Code: `crates/intelligence` (engine, no SQL), `crates/intelligence
   object, a non-customer, another tenant's object and a random id. Answer 5 ("what may I see")
   names object types the caller cannot see at all (definition-level, from type markings) and
   properties withheld on visible objects; it never counts hidden objects.
-* **Markings on derived results** are the union of the markings of every input object and of
-  every visible property / value (M1 `derived_markings`, the same propagation M3 uses). Every
-  measure, finding group, metric result and insight carries them.
+* **Markings on derived results** are the union of the markings of every object the
+  calculation READ and of every visible property / value (M1 `derived_markings`, the same
+  propagation M3 uses): not only inputs that fired a signal, but every object examined and
+  scored 0 (all active contracts, which feed `days_to_renewal`; every usage record compared, which
+  feeds `utilisation_bp`; every ticket and project examined), both endpoints of every non-fact
+  link seen, and, for metrics, the objects and link hops a filter examined on rows it excluded.
+  Every measure, finding group, metric result and insight carries them.
+* **Link assertion levels.** Every structural link the formulas traverse (`contract_with`,
+  `invoice_for`, `ticket_for`, `usage_of`, `delivers`, `depends_on`) is checked for its M1
+  assertion level. Only `fact` links feed amounts, scores, model features and FACT / DERIVED
+  totals. An `inferred` or `predicted` link (or an unknown level) is not followed: it is reported
+  in the result's `non_fact_links` as an INFERRED / PREDICTED annotation, kept separate from
+  every total. A customer whose only finding is such an annotation appears in `/analysis` with
+  zero totals and no affected contract, and does not become an insight or a Q1 answer.
+  `ticket_affects` and `risk_on` are themselves INFERRED / PREDICTED findings and never feed an
+  amount. Metrics follow `fact` links only unless the definition opts in (section 4).
 * **Evidence** references are filtered through M1 `store::secure_evidence`; a cited record the
   caller may not read is dropped as if absent.
 * **Bounded reads.** A snapshot reads at most 200,000 candidate objects / links and fails
@@ -96,6 +109,11 @@ measures:
   no DELETE / TRUNCATE. Evaluation re-validates against the current published ontology.
 * Evaluation runs over the caller's snapshot; rows whose filter needs a withheld value are
   excluded and counted in `incomplete_inputs`.
+* Link hops follow `fact` links only. `include_inferred: true` in the definition (explicit,
+  versioned, part of the spec hash; omitted when false so existing hashes are unchanged) also
+  follows `inferred` links and labels the result INFERRED. `predicted` links are never followed,
+  so a prediction never reaches an amount. A hop that skips a non-fact link resolves to null
+  and is counted in `non_fact_links_skipped`.
 
 ## 5. Insight record (`axiom.insight/v1`) — feeds Outcomes (H) and the Home feed (J)
 
@@ -112,7 +130,7 @@ currency so overdue invoices on an at-risk contract are never double counted.
 
 | Route | Authorization (consumed from `crates/authorization`) | Audit |
 |---|---|---|
-| GET /v1/intelligence/formulas | list entity | — |
+| GET /v1/intelligence/formulas | list entity | — (no allow audit for reads of definitions, as for M1 definition reads; denials are audited) |
 | GET /v1/intelligence/questions?as_of= | list entity | allow `intelligence/answer_questions` |
 | GET /v1/intelligence/analysis?as_of= | list entity | allow `intelligence/compute` |
 | GET /v1/intelligence/insights?as_of= | list entity | allow `intelligence/list_insights` |
@@ -132,7 +150,12 @@ transaction. `as_of` sets the business date of the rules; visibility is always e
 * `crates/intelligence/tests/engine.rs`: golden numbers, labels, markings, explanations,
   determinism (reversed input order), insights, the five answers, metric validation (22
   rejection cases incl. SQL, joins, to-many paths, type errors, YAML alias bomb, size cap),
-  property tests (non-interference; totals equal sums of visible inputs).
+  property tests (non-interference; totals equal sums of visible inputs; random assertion
+  levels on every structural link never change FACT / DERIVED totals, scores, features,
+  labels or feed amounts), explicit inferred / predicted `invoice_for`, `contract_with`,
+  `delivers`, `depends_on`, `usage_of`, `ticket_for` links, markings of a marked out-of-window
+  contract and a marked latest usage record, metric markings of filter-excluded rows, and
+  metric `include_inferred` opt-in.
 * `crates/intelligence/src/metric/expr.rs`: parser accepts the documented forms, rejects SQL.
 * `crates/intelligence-store-pg/tests/intelligence_pg.rs` (real PostgreSQL 18): IP-001..005,
   IM-001..004 (golden for three clearances, side channels, evidence, versions, certification
