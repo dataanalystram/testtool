@@ -344,6 +344,10 @@ pub async fn execute(
     if crate::kill::engaged(tx, &agent.def.agent_id).await? {
         return Err(ExecError::Refused("kill switch engaged".into()));
     }
+    // Defence in depth: the planner enforces the allowlist; the executor re-checks it.
+    if !agent.def.allowed_actions.contains(&draft.action_type) {
+        return Err(ExecError::Refused(format!("action type {} is not on the agent's allowlist", draft.action_type)));
+    }
     let tenant = tx.context().tenant_id().as_uuid();
     let subject = session(&agent.def, &agent.action_needs, tenant, run.id, &run.human, run.created_at)
         .subject(now)
@@ -380,6 +384,8 @@ pub async fn execute(
     let provenance = json!({"method": "action", "action_type": draft.action_type, "draft_id": draft.id, "agent_id": agent.def.agent_id,
         "approval_ref": draft.approval_ref, "executed_at": now});
     let mut created: BTreeMap<String, Uuid> = BTreeMap::new();
+    // Links ended because their object was deleted (re-created by the compensation's Revive).
+    let mut closed_links: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
     for (i, e) in plan.edits.iter().enumerate() {
         match e {
             Edit::Modify { object, after, expected_version, .. } => {
@@ -437,6 +443,16 @@ pub async fn execute(
                 if n != 1 {
                     return Err(ExecError::Refused("stale: object changed during execution".into()));
                 }
+                // A deleted object keeps no current links.
+                let ended: Vec<Uuid> = sqlx::query_scalar(
+                    "UPDATE axiom.relationships SET valid_to = now()
+                     WHERE (source_entity_id = $1 OR target_entity_id = $1) AND valid_to IS NULL RETURNING id",
+                )
+                .bind(object)
+                .fetch_all(tx.conn())
+                .await
+                .map_err(StoreError::from)?;
+                closed_links.insert(*object, ended);
             }
             Edit::CreateLink { link_type, source, target } => {
                 let l = LinkInput {
@@ -456,7 +472,7 @@ pub async fn execute(
                 })?;
             }
             Edit::DeleteLink { link_type, source, target } => {
-                sqlx::query(
+                let n = sqlx::query(
                     "UPDATE axiom.relationships r SET valid_to = now() FROM axiom.relationship_types rt
                      WHERE rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id AND rt.api_name = $1
                        AND r.source_entity_id = $2 AND r.target_entity_id = $3 AND r.valid_to IS NULL",
@@ -466,7 +482,12 @@ pub async fn execute(
                 .bind(target)
                 .execute(tx.conn())
                 .await
-                .map_err(StoreError::from)?;
+                .map_err(StoreError::from)?
+                .rows_affected();
+                // A no-op is not an execution (and must not record a Relink compensation).
+                if n == 0 {
+                    return Err(ExecError::Refused("link refused: no such current link".into()));
+                }
             }
             Edit::Notify { recipients, template } => {
                 enqueue(
@@ -484,7 +505,24 @@ pub async fn execute(
             }
         }
     }
-    let comp = compensation(&plan, &created);
+    // Versions right after the execution: a later compensation is refused if any object moved since.
+    let mut vids: Vec<Uuid> = plan.touched().keys().copied().collect();
+    vids.extend(created.values().copied());
+    let versions: BTreeMap<Uuid, i32> = sqlx::query_as::<_, (Uuid, i32)>("SELECT id, version FROM axiom.entities WHERE id = ANY($1)")
+        .bind(&vids)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(StoreError::from)?
+        .into_iter()
+        .collect();
+    let mut comp = compensation(&plan, &created, &versions);
+    for c in comp.iter_mut() {
+        if let Compensation::Revive { object, links, .. } = c
+            && let Some(l) = closed_links.get(object)
+        {
+            links.clone_from(l);
+        }
+    }
     enqueue(
         tx,
         &NewEvent {
