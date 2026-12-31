@@ -155,7 +155,7 @@ async fn failover_follows_the_approved_order_and_stub_adapters_never_call_out() 
             model("m-flaky", "fake-b", "eu", Classification::Restricted),
             model("m-good", "fake-c", "eu", Classification::Restricted),
         ],
-        vec![Arc::new(stub) as Arc<dyn ModelProvider>, flaky.clone(), good.clone()],
+        vec![Arc::new(stub) as Arc<dyn ModelProvider>, flaky.clone() as Arc<dyn ModelProvider>, good.clone() as Arc<dyn ModelProvider>],
     )
     .unwrap();
     let t = Uuid::new_v4();
