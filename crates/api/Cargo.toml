@@ -18,6 +18,8 @@ axiom-ontology = { workspace = true }
 axiom-ontology-store-pg = { workspace = true }
 axiom-catalog = { workspace = true }
 axiom-catalog-store-pg = { workspace = true }
+axiom-intelligence = { workspace = true }
+axiom-intelligence-store-pg = { workspace = true }
 axiom-agents = { workspace = true }
 axiom-agents-store-pg = { workspace = true }
 axiom-events = { workspace = true }
