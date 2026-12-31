@@ -1,0 +1,271 @@
+//! `axiom-worker`: background processing for one deployment.
+//!
+//! Loops (each can be switched off; all stop on SIGTERM after the drain period):
+//! * **outbox relay** (`AXIOM_WORKER_OUTBOX`, default `on`): claims due outbox events with a lease
+//!   (`axiom_events::OutboxRelay`, database role `axiom_relay` via `AXIOM_RELAY_DATABASE_URL`) and
+//!   publishes them to the profile's queue. Wired for GCP Pub/Sub (production: Workload Identity
+//!   via ADC; local-gcp: the loopback emulator). AWS and Azure publishers are not wired in this
+//!   build: those profiles must set `AXIOM_WORKER_OUTBOX=off` or the worker refuses to start.
+//!   local-core has no message bus.
+//! * **permit purge** (`AXIOM_PERMIT_PURGE`, default `on`): once a day at 03:15 UTC
+//!   (`axiom_authorization::durable::PERMIT_PURGE_SCHEDULE`) for each tenant in
+//!   `AXIOM_WORKER_TENANTS`, retention `AXIOM_PERMIT_RETENTION_DAYS` (default 30).
+//! * **agents queue**: not started. No hosted model adapter in this build makes live calls
+//!   (`axiom_model_gateway::StubAdapter`), so planning jobs would only fail; the gauge
+//!   `axiom_worker_agents_enabled` reports 0 until a provider adapter lands.
+
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axiom_authorization::durable::{PERMIT_RETENTION_DEFAULT_DAYS, run_permit_purge};
+use axiom_cloud::MessageQueueProvider;
+use axiom_cloud_gcp::{GcpEmulator, PubSubQueue};
+use axiom_config::{AppConfig, CloudProvider, EnvSnapshot, Redacted};
+use axiom_events::{EventPublisher, OutboxRelay, QueuePublisher, RelayConfig};
+use axiom_server::admin::{self, Metrics};
+use axiom_server::settings::{Runtime, parse_tenants};
+use axiom_server::{EXIT_CONFIG, EXIT_RUNTIME, db, init_tracing, report_config_error, shutdown};
+use axiom_tenancy::TenantId;
+use chrono::{DateTime, Duration as ChronoDuration, NaiveTime, Utc};
+
+fn refuse(message: &str) -> ExitCode {
+    tracing::error!(message = %message, "configuration refused");
+    ExitCode::from(EXIT_CONFIG)
+}
+
+fn switch(env: &EnvSnapshot, key: &str) -> Result<bool, String> {
+    match env.get(key).unwrap_or("on") {
+        "on" | "true" | "1" => Ok(true),
+        "off" | "false" | "0" => Ok(false),
+        _ => Err(format!("{key}: on|off")),
+    }
+}
+
+/// Next 03:15 UTC strictly after `now`.
+fn next_purge_at(now: DateTime<Utc>) -> DateTime<Utc> {
+    let at = NaiveTime::from_hms_opt(3, 15, 0).unwrap_or(NaiveTime::MIN);
+    let today = now.date_naive().and_time(at).and_utc();
+    if today > now { today } else { today + ChronoDuration::days(1) }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    init_tracing();
+    let env = EnvSnapshot::from_process_env();
+    let cfg = match AppConfig::from_env(&env) {
+        Ok(c) => c,
+        Err(e) => {
+            report_config_error(&e);
+            return ExitCode::from(EXIT_CONFIG);
+        }
+    };
+    let rt = match Runtime::from_env(&env, cfg.profile) {
+        Ok(r) => r,
+        Err(errors) => {
+            for e in errors {
+                tracing::error!(message = %e, "configuration refused");
+            }
+            return ExitCode::from(EXIT_CONFIG);
+        }
+    };
+    let (outbox_on, purge_on) = match (switch(&env, "AXIOM_WORKER_OUTBOX"), switch(&env, "AXIOM_PERMIT_PURGE")) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => return refuse(&e),
+    };
+    let tenants: Vec<TenantId> = match parse_tenants(env.get("AXIOM_WORKER_TENANTS")) {
+        Ok(t) => t,
+        Err(e) => return refuse(&e),
+    };
+    let retention_days = match env.get("AXIOM_PERMIT_RETENTION_DAYS").map(str::parse::<i64>) {
+        None => PERMIT_RETENTION_DEFAULT_DAYS,
+        Some(Ok(d)) if (1..=400).contains(&d) => d,
+        Some(_) => return refuse("AXIOM_PERMIT_RETENTION_DAYS: integer between 1 and 400"),
+    };
+    let purge_on_start = matches!(env.get("AXIOM_PERMIT_PURGE_ON_START"), Some("true" | "1" | "on"));
+
+    let metrics = Metrics::new();
+    metrics.gauge("axiom_worker_agents_enabled", 0);
+    tracing::warn!("agents queue not started: no live model provider adapter in this build");
+
+    let pool = match db::lazy_pool(&cfg.database_url, rt.db_max_connections.min(4), None) {
+        Ok(p) => p,
+        Err(e) => return refuse(&e),
+    };
+    let tdb = match db::tenant_db(&rt, &cfg.database_url, pool.clone()) {
+        Ok(t) => t,
+        Err(e) => return refuse(&e),
+    };
+
+    // Outbox relay: role + publisher.
+    let mut relay: Option<(OutboxRelay, Arc<dyn EventPublisher>, sqlx::PgPool)> = None;
+    if outbox_on {
+        let Some(relay_url) = env.get("AXIOM_RELAY_DATABASE_URL").map(Redacted::new) else {
+            return refuse("AXIOM_RELAY_DATABASE_URL: required while AXIOM_WORKER_OUTBOX=on");
+        };
+        if let Err(e) = db::check_extra_db_url(cfg.profile, "AXIOM_RELAY_DATABASE_URL", &relay_url) {
+            return refuse(&e);
+        }
+        let Some(queue_name) = env.get("AXIOM_OUTBOX_QUEUE").map(str::to_string) else {
+            return refuse("AXIOM_OUTBOX_QUEUE: required while AXIOM_WORKER_OUTBOX=on");
+        };
+        let queue: PubSubQueue = match cfg.profile.cloud_provider() {
+            CloudProvider::Gcp => {
+                let Some(project) = env.get("AXIOM_GCP_PROJECT") else {
+                    return refuse("AXIOM_GCP_PROJECT: required for the Pub/Sub publisher");
+                };
+                let made = if cfg.profile.is_local() {
+                    match cfg.cloud.endpoint.as_ref() {
+                        Some(ep) => GcpEmulator::loopback(ep.as_str().trim_end_matches('/'), project).and_then(|e| e.pubsub()),
+                        None => return refuse("AXIOM_CLOUD_ENDPOINT: required for local-gcp"),
+                    }
+                } else {
+                    PubSubQueue::production(project).await
+                };
+                match made {
+                    Ok(q) => q,
+                    Err(e) => {
+                        tracing::error!(error = %e, "Pub/Sub publisher could not be created");
+                        return ExitCode::from(EXIT_RUNTIME);
+                    }
+                }
+            }
+            CloudProvider::Local => return refuse("local-core has no message bus: set AXIOM_WORKER_OUTBOX=off"),
+            CloudProvider::Aws | CloudProvider::Azure => {
+                return refuse("the outbox publisher for this cloud is not wired in this build: set AXIOM_WORKER_OUTBOX=off");
+            }
+        };
+        if cfg.profile.is_local()
+            && let Err(e) = queue.ensure_queue(&queue_name).await
+        {
+            tracing::error!(error = %e, "emulator queue could not be ensured");
+            return ExitCode::from(EXIT_RUNTIME);
+        }
+        let relay_pool = match db::lazy_pool(&relay_url, 2, None) {
+            Ok(p) => p,
+            Err(e) => return refuse(&e),
+        };
+        let publisher: Arc<dyn EventPublisher> = Arc::new(QueuePublisher { queue, queue_name });
+        relay = Some((OutboxRelay::new(relay_pool.clone(), RelayConfig::default()), publisher, relay_pool));
+    }
+
+    let stop = shutdown::install(metrics.clone(), Duration::from_secs(rt.drain_secs));
+
+    // Readiness: runtime pool (and relay pool when the relay runs).
+    {
+        let (m, p, rp) = (metrics.clone(), pool.clone(), relay.as_ref().map(|r| r.2.clone()));
+        tokio::spawn(async move {
+            loop {
+                let mut ok = db::ping(&p, Duration::from_secs(3)).await;
+                if let Some(rp) = &rp {
+                    ok = ok && db::ping(rp, Duration::from_secs(3)).await;
+                }
+                m.set_ready(ok);
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+    }
+
+    let mut tasks = Vec::new();
+    if let Some((relay, publisher, _)) = relay {
+        let (m, stop) = (metrics.clone(), stop.clone());
+        tasks.push(tokio::spawn(async move {
+            tracing::info!("outbox relay started");
+            loop {
+                if *stop.borrow() {
+                    break;
+                }
+                let idle = match relay.run_once(publisher.as_ref()).await {
+                    Ok(s) => {
+                        m.inc("axiom_outbox_published_total", s.published as u64);
+                        m.inc("axiom_outbox_retried_total", s.retried as u64);
+                        m.inc("axiom_outbox_dead_lettered_total", s.dead_lettered as u64);
+                        s.claimed == 0
+                    }
+                    Err(e) => {
+                        m.inc("axiom_outbox_cycle_errors_total", 1);
+                        tracing::warn!(error = %e, "outbox relay cycle failed");
+                        true
+                    }
+                };
+                if idle {
+                    let mut s = stop.clone();
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                        _ = s.changed() => {}
+                    }
+                }
+            }
+            tracing::info!("outbox relay stopped");
+        }));
+    }
+    if purge_on {
+        let (m, stop, tdb) = (metrics.clone(), stop.clone(), tdb.clone());
+        let retain = ChronoDuration::days(retention_days);
+        tasks.push(tokio::spawn(async move {
+            tracing::info!(tenants = tenants.len(), retention_days, "permit purge scheduled daily at 03:15 UTC");
+            let mut first = purge_on_start;
+            loop {
+                if !first {
+                    let wait = (next_purge_at(Utc::now()) - Utc::now()).to_std().unwrap_or(Duration::from_secs(60));
+                    let mut s = stop.clone();
+                    tokio::select! {
+                        _ = tokio::time::sleep(wait) => {}
+                        _ = s.changed() => {}
+                    }
+                }
+                first = false;
+                if *stop.borrow() {
+                    break;
+                }
+                let report = run_permit_purge(&tdb, &tenants, retain).await;
+                let rows: u64 = report.purged.iter().map(|(_, n)| *n).sum();
+                m.inc("axiom_permit_purge_runs_total", 1);
+                m.inc("axiom_permit_purge_rows_total", rows);
+                m.inc("axiom_permit_purge_tenant_failures_total", report.failed.len() as u64);
+                for (_, err) in &report.failed {
+                    tracing::warn!(error = %err, "permit purge failed for a tenant");
+                }
+                tracing::info!(tenants = report.purged.len(), failed = report.failed.len(), rows, "permit purge run complete");
+            }
+        }));
+    }
+
+    let admin_listener = match tokio::net::TcpListener::bind(&rt.admin_addr).await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!(addr = %rt.admin_addr, error = %e, "cannot bind the admin listener");
+            return ExitCode::from(EXIT_RUNTIME);
+        }
+    };
+    tracing::info!(profile = %cfg.profile, admin = %rt.admin_addr, outbox = outbox_on, purge = purge_on, "axiom-worker running");
+    let admin_app = admin::router(metrics.clone(), "worker");
+    let _ = axum::serve(admin_listener, admin_app).with_graceful_shutdown(shutdown::wait(stop)).await;
+    for t in tasks {
+        let _ = tokio::time::timeout(Duration::from_secs(30), t).await;
+    }
+    pool.close().await;
+    tracing::info!("axiom-worker stopped");
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn purge_schedule_is_next_0315_utc() {
+        let before = DateTime::parse_from_rfc3339("2027-01-05T01:00:00Z").unwrap().with_timezone(&Utc);
+        let after = DateTime::parse_from_rfc3339("2027-01-05T03:15:00Z").unwrap().with_timezone(&Utc);
+        assert_eq!(next_purge_at(before).to_rfc3339(), "2027-01-05T03:15:00+00:00");
+        assert_eq!(next_purge_at(after).to_rfc3339(), "2027-01-06T03:15:00+00:00");
+    }
+
+    #[test]
+    fn switches() {
+        let env = EnvSnapshot::from_pairs([("A", "off"), ("B", "maybe")]);
+        assert_eq!(switch(&env, "A"), Ok(false));
+        assert!(switch(&env, "B").is_err());
+        assert_eq!(switch(&env, "MISSING"), Ok(true));
+    }
+}

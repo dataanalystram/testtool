@@ -238,7 +238,8 @@ mod tests {
     fn silo_needs_exactly_one_tenant() {
         assert!(Runtime::from_env_with(&env(&[("AXIOM_ISOLATION", "silo")]), Profile::StagingGcp, read_ok).is_err());
         let t = "0190a1b2-0000-7000-8000-000000000001";
-        let r = Runtime::from_env_with(&env(&[("AXIOM_ISOLATION", "silo"), ("AXIOM_SILO_TENANT", t)]), Profile::StagingGcp, read_ok).unwrap();
+        let r =
+            Runtime::from_env_with(&env(&[("AXIOM_ISOLATION", "silo"), ("AXIOM_SILO_TENANT", t)]), Profile::StagingGcp, read_ok).unwrap();
         assert!(r.silo_tenant.is_some());
         assert!(Runtime::from_env_with(&env(&[("AXIOM_SILO_TENANT", t)]), Profile::StagingGcp, read_ok).is_err());
     }

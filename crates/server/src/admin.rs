@@ -5,9 +5,9 @@
 //! tenant identifiers, no request contents.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::State;
@@ -91,7 +91,11 @@ pub fn router(metrics: Arc<Metrics>, component: &'static str) -> Router {
 }
 
 async fn readyz(State(st): State<AdminState>) -> Response {
-    if st.metrics.is_ready() { (StatusCode::OK, "ready").into_response() } else { (StatusCode::SERVICE_UNAVAILABLE, "not ready").into_response() }
+    if st.metrics.is_ready() {
+        (StatusCode::OK, "ready").into_response()
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "not ready").into_response()
+    }
 }
 
 async fn metrics_text(State(st): State<AdminState>) -> Response {

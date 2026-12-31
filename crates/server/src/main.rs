@@ -171,7 +171,9 @@ async fn serve(cfg: AppConfig, rt: Runtime) -> ExitCode {
         let _ = axum::serve(admin_listener, admin_app).with_graceful_shutdown(shutdown::wait(admin_stop)).await;
     });
     tracing::info!(profile = %cfg.profile, addr = %cfg.bind_addr, admin = %rt.admin_addr, isolation = rt.isolation.as_str(), "axiom-server listening");
-    let served = axum::serve(api_listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown::wait(stop)).await;
+    let served = axum::serve(api_listener, app.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(shutdown::wait(stop))
+        .await;
     pool.close().await;
     match served {
         Ok(()) => {

@@ -99,7 +99,8 @@ pub async fn run(pool: &PgPool, lock_wait: Duration) -> Result<MigrateReport, Mi
     let mut lock_conn = pool.acquire().await.map_err(db)?.detach();
     let started = Instant::now();
     loop {
-        let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)").bind(MIGRATION_LOCK).fetch_one(&mut lock_conn).await.map_err(db)?;
+        let got: bool =
+            sqlx::query_scalar("SELECT pg_try_advisory_lock($1)").bind(MIGRATION_LOCK).fetch_one(&mut lock_conn).await.map_err(db)?;
         if got {
             break;
         }
