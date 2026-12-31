@@ -138,6 +138,8 @@ pub enum PermitError {
     AlreadyBootstrapped,
     #[error("approval rejected: {0}")]
     ApprovalRejected(&'static str),
+    #[error("permit/approval store unavailable")]
+    StoreUnavailable,
 }
 
 /// What an approval authorises: exactly one requester, resource and verb.

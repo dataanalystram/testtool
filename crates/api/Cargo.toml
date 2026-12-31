@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 axiom-identity = { workspace = true }
-axiom-authorization = { workspace = true }
+axiom-authorization = { workspace = true, features = ["pg"] }
 axiom-tenancy = { workspace = true }
 axiom-audit = { workspace = true }
 axiom-contracts = { workspace = true }
