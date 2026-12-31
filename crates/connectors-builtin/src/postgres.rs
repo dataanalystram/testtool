@@ -1,8 +1,11 @@
 //! PostgreSQL source connector (read-only).
 //!
 //! * Runs every statement inside `START TRANSACTION READ ONLY` with a statement timeout, and
-//!   refuses to start when the login is a superuser or holds INSERT/UPDATE/DELETE/TRUNCATE on
-//!   any table in the configured schemas (the source login must be a read-only role).
+//!   refuses to start when the login is a superuser, has `BYPASSRLS` or `REPLICATION`
+//!   (<https://www.postgresql.org/docs/18/view-pg-roles.html>), or holds
+//!   INSERT/UPDATE/DELETE/TRUNCATE on any table in the configured schemas (the source login
+//!   must be a read-only role). The privilege check covers the configured schemas only; writes
+//!   elsewhere are still impossible because every statement runs in a read-only transaction.
 //!   <https://www.postgresql.org/docs/18/sql-set-transaction.html>,
 //!   <https://www.postgresql.org/docs/18/functions-info.html> (`has_table_privilege`).
 //! * Tables, views and columns are discovered from `information_schema.tables` /
@@ -84,10 +87,18 @@ impl PostgresConnector {
         }
         let me = Self { pool, manifest: crate::manifests::load(crate::manifests::POSTGRES)?, cfg };
         let mut tx = me.read_tx().await?;
-        let superuser: bool =
-            sqlx::query_scalar("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetch_one(&mut *tx).await.map_err(src)?;
+        let (superuser, bypassrls, replication): (bool, bool, bool) =
+            sqlx::query_as("SELECT rolsuper, rolbypassrls, rolreplication FROM pg_roles WHERE rolname = current_user")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(src)?;
         if superuser {
             return Err(ConnectorError::Config("source login is a superuser; use a dedicated read-only role".into()));
+        }
+        if bypassrls || replication {
+            return Err(ConnectorError::Config(
+                "source login has BYPASSRLS or REPLICATION; use a dedicated read-only role without them".into(),
+            ));
         }
         let writable: Vec<String> = sqlx::query_scalar(
             "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

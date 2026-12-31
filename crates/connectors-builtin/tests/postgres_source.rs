@@ -1,7 +1,7 @@
 //! PostgreSQL source connector against real PostgreSQL 18 (CI service). Builds a throwaway
 //! source database with synthetic rows and a SELECT-only login, then checks discovery through
 //! information_schema, keys and foreign keys, keyset paging, incremental reads, and that a
-//! writable or superuser login is refused. With AXIOM_REQUIRE_INTEGRATION=1 a missing database
+//! writable, superuser, BYPASSRLS or REPLICATION login is refused. With AXIOM_REQUIRE_INTEGRATION=1 a missing database
 //! is a failure, never a skip.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -124,6 +124,16 @@ async fn postgres_source_read_only_discovery_keyset_and_incremental() {
 
     // No primary key => keyset read refused, not guessed.
     assert!(pg.read_page(&ReadRequest { object: "public.no_key".into(), watermark: None, page: None, page_size: 10 }).await.is_err());
+
+    // BYPASSRLS and REPLICATION logins are refused even with SELECT-only grants.
+    for attr in ["BYPASSRLS", "REPLICATION"] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("ALTER ROLE {role} {attr}"))).execute(&server).await.unwrap();
+        let fresh =
+            PgPoolOptions::new().max_connections(1).connect_with(base.clone().database(&db).username(&role).password(&pw)).await.unwrap();
+        assert!(PostgresConnector::connect(fresh.clone(), cfg.clone()).await.is_err(), "{attr} login must be refused");
+        fresh.close().await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("ALTER ROLE {role} NO{attr}"))).execute(&server).await.unwrap();
+    }
 
     // A login that can write is refused.
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!("GRANT INSERT ON public.accounts TO {role}"))).execute(&admin).await.unwrap();
