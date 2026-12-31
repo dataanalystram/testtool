@@ -1082,7 +1082,9 @@ async fn ap_011_run_starter_never_decides_their_runs_draft() {
             && denied(&expire_by_owner)
             && matches!(by_owner, Ok(1))
             && matches!(by_admin, Ok(1)),
-        format!("spoofed={spoofed:?} fake={fake_trigger:?} other={by_other:?} expire={expire_by_owner:?} owner={by_owner:?} admin={by_admin:?}"),
+        format!(
+            "spoofed={spoofed:?} fake={fake_trigger:?} other={by_other:?} expire={expire_by_owner:?} owner={by_owner:?} admin={by_admin:?}"
+        ),
     );
 }
 
@@ -1160,7 +1162,10 @@ async fn ap_012_hidden_fields_never_reach_a_reader() {
             && rita_notes == 0
             && again == StartOutcome::Duplicate(id_own)
             && reused == StartOutcome::KeyReused(id_own),
-        format!("lo={:?}/{} hi={:?}/{:?}/{} own={} notes={rita_notes} again={again:?} reused={reused:?}", rl.status, rl.starter_view_covers, rh.status, rh.outcome, rh.starter_view_covers, ro.starter_view_covers),
+        format!(
+            "lo={:?}/{} hi={:?}/{:?}/{} own={} notes={rita_notes} again={again:?} reused={reused:?}",
+            rl.status, rl.starter_view_covers, rh.status, rh.outcome, rh.starter_view_covers, ro.starter_view_covers
+        ),
     );
 }
 
@@ -1241,7 +1246,10 @@ async fn ap_013_owner_authority_must_stay_fresh() {
             && refreshed.is_ok()
             && resumed.outcome.is_none()
             && resumed.status == RunStatus::WaitingForApproval,
-        format!("expired={expired:?} paused={paused:?} marker={marker:?} no_mfa={no_mfa:?} foreign={foreign:?} raw={raw_foreign:?} refreshed={refreshed:?} resumed={:?}/{:?}", resumed.status, resumed.outcome),
+        format!(
+            "expired={expired:?} paused={paused:?} marker={marker:?} no_mfa={no_mfa:?} foreign={foreign:?} raw={raw_foreign:?} refreshed={refreshed:?} resumed={:?}/{:?}",
+            resumed.status, resumed.outcome
+        ),
     );
     // A session revocation recorded for the owner after the attestation stops the workflow too.
     let revoke = "SELECT axiom.record_session_revocation('https://idp.example.test/realms/axiom', NULL, 'olga', 'logout-ap013',

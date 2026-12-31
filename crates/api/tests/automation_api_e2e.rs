@@ -786,7 +786,10 @@ async fn automation_api_end_to_end() {
             && reject_starter.status == StatusCode::FORBIDDEN
             && by_bob.status == StatusCode::OK
             && mdone.body["status"] == "succeeded",
-        format!("start={} starter={} {} reject={} bob={} {} done={}", m.status, by_starter.status, by_starter.body, reject_starter.status, by_bob.status, by_bob.body, mdone.body["status"]),
+        format!(
+            "start={} starter={} {} reject={} bob={} {} done={}",
+            m.status, by_starter.status, by_starter.body, reject_starter.status, by_bob.status, by_bob.body, mdone.body["status"]
+        ),
     );
 
     // AE-012 (review M2) a reader cannot infer a field redacted for them: simulate and start give
@@ -798,8 +801,11 @@ async fn automation_api_end_to_end() {
         .execute(&db.admin)
         .await
         .unwrap();
-    for (id, cond) in [("probe_lo", "inputs.customer.properties.bank_account > 5"), ("probe_hi", "inputs.customer.properties.bank_account > 9")] {
-        let mut d = wf(id, json!([{"name": "tell", "kind": "notify", "recipients": ["owner", "initiator"], "message": "probe (synthetic)"}]));
+    for (id, cond) in
+        [("probe_lo", "inputs.customer.properties.bank_account > 5"), ("probe_hi", "inputs.customer.properties.bank_account > 9")]
+    {
+        let mut d =
+            wf(id, json!([{"name": "tell", "kind": "notify", "recipients": ["owner", "initiator"], "message": "probe (synthetic)"}]));
         d["condition"] = json!(cond);
         call(&http, post.clone(), a("/workflows"), Some(&olga), &[], Some(d)).await;
         call(&http, post.clone(), a(&format!("/workflows/{id}/versions/1/submit")), Some(&olga), &[], None).await;
@@ -810,17 +816,28 @@ async fn automation_api_end_to_end() {
     let s_hi = call(&http, post.clone(), a("/workflows/probe_hi/simulate"), Some(&sid), &[], Some(body.clone())).await;
     let o_lo = call(&http, post.clone(), a("/workflows/probe_lo/simulate"), Some(&olga), &[], Some(body.clone())).await;
     let o_hi = call(&http, post.clone(), a("/workflows/probe_hi/simulate"), Some(&olga), &[], Some(body.clone())).await;
-    let shape = |r: &Resp| (r.status, r.body["result"].clone(), r.body["condition_holds"].clone(), r.body["steps"].clone(), r.body["withheld"].clone());
+    let shape = |r: &Resp| {
+        (r.status, r.body["result"].clone(), r.body["condition_holds"].clone(), r.body["steps"].clone(), r.body["withheld"].clone())
+    };
     let st_lo = call(&http, post.clone(), a("/workflows/probe_lo/runs"), Some(&sid), &[], Some(body.clone())).await;
     let st_hi = call(&http, post.clone(), a("/workflows/probe_hi/runs"), Some(&sid), &[], Some(body.clone())).await;
     auto.run_until_idle(alpha, 10).await.unwrap();
-    let (rl, rh) = (st_lo.body["run_id"].as_str().unwrap_or_default().to_string(), st_hi.body["run_id"].as_str().unwrap_or_default().to_string());
+    let (rl, rh) =
+        (st_lo.body["run_id"].as_str().unwrap_or_default().to_string(), st_hi.body["run_id"].as_str().unwrap_or_default().to_string());
     let g_lo = call(&http, get.clone(), a(&format!("/runs/{rl}")), Some(&sid), &[], None).await;
     let g_hi = call(&http, get.clone(), a(&format!("/runs/{rh}")), Some(&sid), &[], None).await;
     let og_lo = call(&http, get.clone(), a(&format!("/runs/{rl}")), Some(&olga), &[], None).await;
     let og_hi = call(&http, get.clone(), a(&format!("/runs/{rh}")), Some(&olga), &[], None).await;
     let sid_cancelled = call(&http, get.clone(), a("/runs?status=cancelled"), Some(&sid), &[], None).await;
-    let vis = |r: &Resp| (r.status, r.body["status"].clone(), r.body["steps"].clone(), r.body.get("outcome").cloned(), r.body["outcome_withheld"].is_string());
+    let vis = |r: &Resp| {
+        (
+            r.status,
+            r.body["status"].clone(),
+            r.body["steps"].clone(),
+            r.body.get("outcome").cloned(),
+            r.body["outcome_withheld"].is_string(),
+        )
+    };
     let other_customer: Uuid = sqlx::query_scalar(
         "SELECT e.id FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
          WHERE e.tenant_id = $1::uuid AND t.api_name = 'customer' AND e.id <> $2::uuid ORDER BY e.id LIMIT 1",
@@ -830,8 +847,15 @@ async fn automation_api_end_to_end() {
     .fetch_one(&db.admin)
     .await
     .unwrap();
-    let reuse = call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &key, Some(json!({"inputs": {"customer": other_customer}})))
-        .await;
+    let reuse = call(
+        &http,
+        post.clone(),
+        a("/workflows/health_flow/runs"),
+        Some(&olga),
+        &key,
+        Some(json!({"inputs": {"customer": other_customer}})),
+    )
+    .await;
     let mut limited = None;
     for i in 0..40 {
         let r = call(&http, post.clone(), a("/workflows/probe_lo/simulate"), Some(&sid), &[], Some(body.clone())).await;
@@ -840,10 +864,11 @@ async fn automation_api_end_to_end() {
             break;
         }
     }
-    let sim_audit: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'workflow' AND action = 'simulate'")
-        .fetch_one(&db.admin)
-        .await
-        .unwrap_or(0);
+    let sim_audit: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'workflow' AND action = 'simulate'")
+            .fetch_one(&db.admin)
+            .await
+            .unwrap_or(0);
     let sim_log: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.automation_simulations").fetch_one(&db.admin).await.unwrap_or(0);
     record(
         "AE-012-no-inference-of-hidden-fields",
@@ -871,8 +896,21 @@ async fn automation_api_end_to_end() {
             && sim_log >= 30,
         format!(
             "s_lo={} {} s_hi={} {} o_lo={} o_hi={} st={} {} g_lo={} g_hi={} og={} {} cancelled={} reuse={} {} limited={limited:?} audit={sim_audit} log={sim_log}",
-            s_lo.status, s_lo.body, s_hi.status, s_hi.body, o_lo.body["condition_holds"], o_hi.body["condition_holds"], st_lo.status, st_hi.status,
-            g_lo.body, g_hi.body, og_lo.body["status"], og_hi.body["status"], sid_cancelled.body, reuse.status, reuse.body
+            s_lo.status,
+            s_lo.body,
+            s_hi.status,
+            s_hi.body,
+            o_lo.body["condition_holds"],
+            o_hi.body["condition_holds"],
+            st_lo.status,
+            st_hi.status,
+            g_lo.body,
+            g_hi.body,
+            og_lo.body["status"],
+            og_hi.body["status"],
+            sid_cancelled.body,
+            reuse.status,
+            reuse.body
         ),
     );
 
@@ -917,8 +955,18 @@ async fn automation_api_end_to_end() {
             && again.status == StatusCode::ACCEPTED,
         format!(
             "pub={} stale={} {} view={} olga={} bob={} mira={} fresh={} revoked={} {} mira2={} again={}",
-            mp.status, stale.status, stale.body, stale_view.body["owner_attestation"], olga_attest.status, bob_attest.status, mira_attest.status,
-            fresh.status, revoked.status, revoked.body, mira_attest2.status, again.status
+            mp.status,
+            stale.status,
+            stale.body,
+            stale_view.body["owner_attestation"],
+            olga_attest.status,
+            bob_attest.status,
+            mira_attest.status,
+            fresh.status,
+            revoked.status,
+            revoked.body,
+            mira_attest2.status,
+            again.status
         ),
     );
 }
