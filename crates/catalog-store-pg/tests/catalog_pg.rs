@@ -112,9 +112,12 @@ async fn assets_versions_hierarchy_and_isolation() {
     // Column under a database: wrong parent type.
     let bad =
         assets::create_asset(t.conn(), &new_asset(AssetType::Column, "wh.amount", Some(dbs), Classification::Internal), "steward-1").await;
+    // A unique violation aborts the transaction, so the duplicate runs in a savepoint.
+    sqlx::query("SAVEPOINT dup").execute(t.conn()).await.unwrap();
     let dup =
         assets::create_asset(t.conn(), &new_asset(AssetType::Table, "wh.sales.orders", Some(sch), Classification::Internal), "steward-1")
             .await;
+    sqlx::query("ROLLBACK TO SAVEPOINT dup").execute(t.conn()).await.unwrap();
     record(
         "CS-001-hierarchy",
         "database > schema > table > column accepted; wrong parent type 422-class Invalid; duplicate qualified name Conflict",
