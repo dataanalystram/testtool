@@ -1,6 +1,6 @@
 # ADR-001: Core stack — PostgreSQL-first, Rust services
 
-- Status: Accepted (M0) · Date: 2026-12-30
+- Status: Accepted — confirmed by owner 2026-12-30 · Date: 2026-12-30
 
 ## Context
 Directive §5 fixes a PostgreSQL-first, Rust-accelerated, cloud-portable stack and asks that
@@ -25,3 +25,10 @@ tenant boundaries (ADR-005).
 - `chrono` is flagged unmaintained (RUSTSEC-2026-0543); a time-boxed ignore is recorded in
   `deny.toml` and migration to `jiff`/`time` is open issue OI-3.
 - Exact versions: docs/TECH_STACK.md.
+
+## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+Confirmed: **Rust is the primary backend language** and **PostgreSQL is the authoritative database**.
+TypeScript + React for frontends is recorded in [ADR-008](ADR-008-FRONTEND-TYPESCRIPT-REACT.md).
+Neo4j stays optional and benchmark-gated ([ADR-010](ADR-010-GRAPH-STORE-NEO4J-OPTIONAL.md)).
+SOC 2, ISO 27001, ISO 42001 and AIUC-1 *readiness* is a standing engineering requirement; no
+certification is claimed (compliance/CONTROL_MATRIX.md is the evidence map).

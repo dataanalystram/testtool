@@ -1,0 +1,41 @@
+{
+  "realm": "customer-idp-test",
+  "enabled": true,
+  "displayName": "Synthetic customer identity provider (CI ONLY)",
+  "sslRequired": "external",
+  "clients": [
+    {
+      "clientId": "axiom-broker",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "customer-broker-local-only",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:8080/realms/axiom-idtest/broker/customer-idp/endpoint*"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocol": "openid-connect"
+    }
+  ],
+  "users": [
+    {
+      "username": "carol",
+      "enabled": true,
+      "email": "carol@customer.test",
+      "emailVerified": true,
+      "firstName": "Carol",
+      "lastName": "Customer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Carol-local-only-pass-1",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

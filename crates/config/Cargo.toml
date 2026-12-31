@@ -14,5 +14,12 @@ url = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 
+[features]
+# SB-5. Every crate's own `test-impls` feature must forward to this one
+# (`test-impls = ["axiom-config/test-impls"]`); cargo unifies features, so a binary that
+# compiles in any test/fake implementation then refuses to start outside local profiles.
+# Never enable it from a normal dependency (integration-guards enforces this).
+test-impls = []
+
 [lints]
 workspace = true

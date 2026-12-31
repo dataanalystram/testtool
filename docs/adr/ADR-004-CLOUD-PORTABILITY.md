@@ -1,6 +1,6 @@
 # ADR-004: Cloud portability — provider traits, one contract suite, official SDK adapters
 
-- Status: Accepted (M0) · Date: 2026-12-30
+- Status: Accepted — confirmed by owner 2026-12-30 · Date: 2026-12-30
 
 ## Context
 Axiom runs as Wigmore SaaS (GCP first) and as BYOC in customer AWS, GCP or Azure accounts
@@ -27,3 +27,10 @@ be mistaken for cloud evidence.
 ## Status in M0
 Traits, contract suite and local adapters exist and run in Stage A. AWS adapter and Stage B
 workflow are written; GCP and Azure adapters are not started (docs/BUILD_ROADMAP.md).
+
+## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+Confirmed: **GCP is the first production cloud**; AWS and Azure are future deployment targets.
+**Floci is development and test infrastructure only**: emulator results are functional evidence,
+never evidence of production IAM, network security or key custody. GCP adapters (Cloud Storage,
+Secret Manager, Cloud KMS, Pub/Sub) are prioritised before Azure. No paid cloud resources without
+explicit owner authorisation. Deployment models: [ADR-011](ADR-011-DEPLOYMENT-MODELS.md).

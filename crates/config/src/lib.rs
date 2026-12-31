@@ -92,6 +92,19 @@ pub struct AppConfig {
     pub allow_insecure: bool,
 }
 
+/// True when any crate in this build turned on `test-impls` (cargo unifies features, and every
+/// crate's own `test-impls` feature forwards to `axiom-config/test-impls`).
+pub const TEST_IMPLS_COMPILED_IN: bool = cfg!(feature = "test-impls");
+
+/// SB-5: test/fake implementations are refused in staging, production and BYOC profiles.
+pub fn test_impls_violation(profile: Profile, compiled_in: bool) -> Option<Violation> {
+    (compiled_in && profile.requires_real_cloud()).then(|| Violation {
+        code: "test_impls_enabled",
+        key: "cargo feature test-impls".into(),
+        message: format!("test/fake implementations are compiled into this binary; refused in profile {profile}"),
+    })
+}
+
 /// One reason the configuration was refused. `code` is stable and used by tests and evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
@@ -251,6 +264,9 @@ impl AppConfig {
             }
             Some(Ok(p)) => p,
         };
+        if let Some(v) = test_impls_violation(profile, TEST_IMPLS_COMPILED_IN) {
+            c.0.push(v);
+        }
 
         let bind_addr = env.get("AXIOM_BIND_ADDR").unwrap_or("127.0.0.1:8080").to_string();
         let database_url = required(env, &mut c, "AXIOM_DATABASE_URL").map(Redacted::new);
@@ -434,6 +450,9 @@ fn check_profile_rules(r: &RuleInput<'_>, c: &mut Collector) {
         for key in env.keys() {
             if key.starts_with("FLOCI_") || key.starts_with("LOCALSTACK_") {
                 c.push("emulator_endpoint", key, "emulator environment variable present");
+            }
+            if key.starts_with("AXIOM_TEST_") {
+                c.push("test_environment", key, "test-harness environment variable present; refused outside local profiles");
             }
         }
         // 2. Database: no emulator host; TLS unless the hop is loopback (e.g. a Cloud SQL Auth Proxy sidecar).

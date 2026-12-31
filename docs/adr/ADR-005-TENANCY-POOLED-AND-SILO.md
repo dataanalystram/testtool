@@ -1,6 +1,6 @@
-# ADR-005: Tenancy — pooled and silo modes behind one API, with a tamper-proof tenant binding
+# ADR-005: Tenancy — pooled and silo modes behind one API, with a tamper-resistant tenant binding
 
-- Status: Accepted (M0)
+- Status: Accepted — confirmed by owner 2026-12-30; binding protocol amended by ADR-007 (R1) 
 - Date: 2026-12-30
 - Supersedes: the session-variable tenant context used in the first M0 draft (commits up to 576753c)
 
@@ -78,3 +78,10 @@ attacker's own input.
 - Cross-tenant jobs (outbox relay) use dedicated roles confined by grants (`axiom_relay`).
 - Silo provisioning needs operator privileges (CREATE ROLE, CREATE DATABASE); see
   `axiom_testkit::TestDb::make_silo` for the exact statements.
+
+## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+Confirmed: pooled, silo and BYOC deployment models ([ADR-011](ADR-011-DEPLOYMENT-MODELS.md)).
+The tenant-binding token protocol described above is **amended by [ADR-007](ADR-007-R1-TRANSACTION-BOUND-TENANT-TOKENS.md)**:
+tokens are now bound to one transaction id and to the deployment/security scope (fixes R1,
+replay after rollback). The binding is tamper-*resistant* for the runtime role; it is not a
+substitute for protecting the binding key (secret manager, rotation, ADR-007).

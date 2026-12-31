@@ -15,13 +15,25 @@ const CONTROLS: &[&str] = &["DIRECTIVE-6.4", "SOC2-CC8.1", "ISO27001-A.8.25"];
 async fn every_tenant_table_is_protected() {
     let db = TestDb::create().await;
 
-    // SC-001 RLS enabled + forced + restrictive guard on every table that holds tenant data.
+    // SC-001 every table in the axiom schema is discovered from the catalog (no fixed list or
+    // count, so any workstream may add tables) and must have RLS enabled + FORCE + a restrictive
+    // guard policy; a table with a tenant_id column must also have a policy whose expression
+    // references tenant_id, unless it is owner-locked (only axiom_migrator passes the guard).
     let rows = sqlx::query(
         r#"
         SELECT c.relname,
                c.relrowsecurity AS rls,
                c.relforcerowsecurity AS force,
-               EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND NOT p.polpermissive) AS restrictive
+               EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND NOT p.polpermissive) AS restrictive,
+               EXISTS (SELECT 1 FROM pg_attribute a
+                       WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND a.attnum > 0 AND NOT a.attisdropped) AS has_tenant_col,
+               EXISTS (SELECT 1 FROM pg_policy p
+                       WHERE p.polrelid = c.oid
+                         AND (coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%tenant_id%'
+                              OR coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%tenant_id%')) AS tenant_policy,
+               EXISTS (SELECT 1 FROM pg_policy p
+                       WHERE p.polrelid = c.oid AND NOT p.polpermissive
+                         AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') ~* '^\(?current_user = ''axiom_migrator''(::name)?\)?$') AS owner_locked
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'axiom' AND c.relkind IN ('r', 'p')
@@ -33,14 +45,22 @@ async fn every_tenant_table_is_protected() {
     .unwrap();
     let unprotected: Vec<String> = rows
         .iter()
-        .filter(|r| !(r.get::<bool, _>("rls") && r.get::<bool, _>("force") && r.get::<bool, _>("restrictive")))
+        .filter(|r| {
+            let base = r.get::<bool, _>("rls") && r.get::<bool, _>("force") && r.get::<bool, _>("restrictive");
+            // Owner-locked tables (restrictive guard admits only the migration owner) are
+            // unreadable by every runtime role, so they need no tenant predicate.
+            let tenant_ok = !r.get::<bool, _>("has_tenant_col") || r.get::<bool, _>("tenant_policy") || r.get::<bool, _>("owner_locked");
+            !(base && tenant_ok)
+        })
         .map(|r| r.get::<String, _>("relname"))
         .collect();
-    let ok = unprotected.is_empty() && rows.len() == 18;
+    let tenant_tables = rows.iter().filter(|r| r.get::<bool, _>("has_tenant_col")).count();
+    // Sanity only (the catalog query must see the schema); no upper bound and no exact count.
+    let ok = unprotected.is_empty() && !rows.is_empty();
     Evidence::new(SUITE, "SC-001-rls-force-restrictive-everywhere")
         .controls(CONTROLS)
-        .expected("all axiom tables: RLS enabled, FORCE, restrictive policy")
-        .outcome(ok, format!("tables={} unprotected={unprotected:?}", rows.len()));
+        .expected("every axiom table (discovered): RLS enabled, FORCE, restrictive policy; tenant_id tables have a tenant_id policy")
+        .outcome(ok, format!("tables={} tenant_tables={tenant_tables} unprotected={unprotected:?}", rows.len()));
     assert!(ok, "unprotected tables: {unprotected:?}");
 
     // SC-002 every FK between tenant tables is tenant-composite (includes tenant_id).

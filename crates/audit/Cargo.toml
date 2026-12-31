@@ -16,6 +16,7 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+aws-lc-rs = { workspace = true }
 
 [dev-dependencies]
 axiom-testkit = { workspace = true }
