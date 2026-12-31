@@ -25,6 +25,7 @@ ENV RUST_LOG=info AXIOM_BIND_ADDR=0.0.0.0:8080 AXIOM_ADMIN_ADDR=0.0.0.0:9090
 FROM runtime-base AS server
 LABEL org.opencontainers.image.title="axiom-server"
 COPY --from=build --chown=0:0 --chmod=0555 /out/axiom-server /usr/local/bin/axiom-server
+USER 65532:65532
 EXPOSE 8080 9090
 HEALTHCHECK NONE
 ENTRYPOINT ["/usr/local/bin/axiom-server"]
@@ -33,6 +34,7 @@ CMD ["serve"]
 FROM runtime-base AS worker
 LABEL org.opencontainers.image.title="axiom-worker"
 COPY --from=build --chown=0:0 --chmod=0555 /out/axiom-worker /usr/local/bin/axiom-worker
+USER 65532:65532
 EXPOSE 9090
 HEALTHCHECK NONE
 ENTRYPOINT ["/usr/local/bin/axiom-worker"]
