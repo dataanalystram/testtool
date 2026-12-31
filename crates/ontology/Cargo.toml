@@ -12,9 +12,10 @@ publish.workspace = true
 # no database dependency.
 sqlx = ["dep:sqlx"]
 # In-memory graph backend for tests here and in dependent crates. Never enable in a deployed build.
-test-impls = []
+test-impls = ["axiom-config/test-impls"]
 
 [dependencies]
+axiom-config = { workspace = true }
 axiom-authorization = { workspace = true }
 axiom-contracts = { workspace = true }
 async-trait = { workspace = true }

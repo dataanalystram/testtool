@@ -97,9 +97,9 @@ pub fn object_type(d: &OntologyDefinition, t: &ObjectType) -> c::ObjectTypeDef {
     }
 }
 
-pub fn cardinality(c: crate::model::Cardinality) -> c::Cardinality {
+pub fn cardinality(card: crate::model::Cardinality) -> c::Cardinality {
     use crate::model::Cardinality as M;
-    match c {
+    match card {
         M::OneToOne => c::Cardinality::OneToOne,
         M::OneToMany => c::Cardinality::OneToMany,
         M::ManyToOne => c::Cardinality::ManyToOne,
