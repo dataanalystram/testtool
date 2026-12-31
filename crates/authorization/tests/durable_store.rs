@@ -251,13 +251,15 @@ async fn approvals_are_shared_revocable_and_tenant_scoped() {
     let unrevoke = sqlx::query("UPDATE axiom.authz_approvals SET revoked_at = NULL, revoked_by = NULL").execute(tx.conn()).await;
     tx.rollback().await.unwrap();
     let code = |e: &sqlx::Error| e.as_database_error().and_then(|d| d.code()).map(|c| c.to_string()).unwrap_or_default();
-    let denied = |r: &Result<_, sqlx::Error>| r.as_ref().err().map(code).as_deref() == Some("42501");
+    fn denied<T>(r: &Result<T, sqlx::Error>) -> bool {
+        r.as_ref().err().and_then(|e| e.as_database_error()).and_then(|d| d.code()).as_deref() == Some("42501")
+    }
     let ok = cross.is_none()
         && cross_check.as_ref().err().map(|d| d.0.reason) == Some(Reason::ApprovalRequired)
         && denied(&self_approve)
         && denied(&no_cap)
-        && denied(&direct.map(|_| ()))
-        && denied(&unrevoke.map(|_| ()));
+        && denied(&direct)
+        && denied(&unrevoke);
     record(
         "APR-003-approval-store-integrity",
         "approval invisible to another tenant; self-approval, approval without authz.approve, direct INSERT and UPDATE all refused (42501)",
