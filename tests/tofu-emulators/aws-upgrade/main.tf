@@ -135,7 +135,7 @@ resource "aws_sqs_queue" "events" {
   kms_master_key_id                 = module.tenant.kms_key_arn
   kms_data_key_reuse_period_seconds = 300
   message_retention_seconds         = 345600
-  redrive_policy                    = local.v2 ? jsonencode({ deadLetterTargetArn = aws_sqs_queue.dead_letter[0].arn, maxReceiveCount = 5 }) : null
+  redrive_policy                    = local.v2 ? jsonencode({ deadLetterTargetArn = one(aws_sqs_queue.dead_letter[*].arn), maxReceiveCount = 5 }) : null
 }
 
 resource "aws_secretsmanager_secret" "connector" {
@@ -149,7 +149,7 @@ output "tenant" {
     bucket      = module.tenant.bucket
     kms_key_arn = module.tenant.kms_key_arn
     queue       = aws_sqs_queue.events.url
-    dlq         = local.v2 ? aws_sqs_queue.dead_letter[0].url : ""
+    dlq         = try(aws_sqs_queue.dead_letter[0].url, "")
     secret      = aws_secretsmanager_secret.connector.arn
   }
 }
