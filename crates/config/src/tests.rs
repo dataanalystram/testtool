@@ -268,12 +268,17 @@ fn trusted_proxies_default_to_none_and_are_parsed() {
     let cfg = load(base("production-gcp")).unwrap();
     assert!(cfg.trusted_proxies.is_empty(), "no proxy is trusted by default");
     assert_eq!(cfg.rate_limit, RateLimitSettings::default());
-    let cfg = load(with(with(base("production-gcp"), "AXIOM_TRUSTED_PROXY_CIDRS", "10.231.0.10/32, 10.8.0.0/14"), "AXIOM_RATE_LIMIT_BURST", "60"))
-        .unwrap();
+    let cfg = load(with(
+        with(base("production-gcp"), "AXIOM_TRUSTED_PROXY_CIDRS", "10.231.0.10/32, 10.8.0.0/14"),
+        "AXIOM_RATE_LIMIT_BURST",
+        "60",
+    ))
+    .unwrap();
     assert_eq!(cfg.trusted_proxies.networks().len(), 2);
     assert_eq!(cfg.trusted_proxies.header(), ForwardedHeader::XForwardedFor);
     assert_eq!(cfg.rate_limit.burst, 60);
-    let fwd = load(with(with(base("local-core"), "AXIOM_TRUSTED_PROXY_CIDRS", "10.231.0.10"), "AXIOM_FORWARDED_HEADER", "forwarded")).unwrap();
+    let fwd =
+        load(with(with(base("local-core"), "AXIOM_TRUSTED_PROXY_CIDRS", "10.231.0.10"), "AXIOM_FORWARDED_HEADER", "forwarded")).unwrap();
     assert_eq!(fwd.trusted_proxies.header(), ForwardedHeader::Forwarded);
 }
 

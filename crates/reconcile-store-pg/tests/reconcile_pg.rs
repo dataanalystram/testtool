@@ -749,9 +749,7 @@ async fn rp_010_offboarded_linker_stops_catalog_ingest() {
     });
     let own = catalog_source(&env, "pg_cat_m05", &pg, Classification::Internal).await;
     let mut tx = as_human(&env.db, env.t, "olga").await;
-    discovery::create_source(&mut tx, &new_source("pg_m05", &pg, Classification::Internal, Some((own, steward()))), "olga")
-        .await
-        .unwrap();
+    discovery::create_source(&mut tx, &new_source("pg_m05", &pg, Classification::Internal, Some((own, steward()))), "olga").await.unwrap();
     tx.commit().await.unwrap();
     let runner = DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider::new(syn.clone())), "discovery-runner")
         .with_enforcer(enforcer(env.t, true));

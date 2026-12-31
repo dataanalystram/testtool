@@ -130,7 +130,9 @@ async fn main() -> ExitCode {
     let metrics = Metrics::new();
     metrics.gauge("axiom_worker_agents_enabled", i64::from(agents_on));
     if agents_on {
-        tracing::info!("agents executor in execute-only mode: approved drafts execute; planning needs a model provider (none in this build)");
+        tracing::info!(
+            "agents executor in execute-only mode: approved drafts execute; planning needs a model provider (none in this build)"
+        );
     }
 
     let pool = match db::lazy_pool(&cfg.database_url, rt.db_max_connections.min(4), None) {

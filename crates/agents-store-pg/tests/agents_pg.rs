@@ -1140,11 +1140,12 @@ async fn execute_only_worker_runs_approved_drafts_without_a_model() {
     let out = w.run_until_idle(env.t, 5).await.unwrap();
     let (after, v1) = customer_health(&env, customer).await;
     let d2 = draft(&env, d.id).await;
-    let plan_queued: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.agent_jobs WHERE ref_id = $1 AND kind = 'plan' AND status = 'queued'")
-        .bind(pending_run)
-        .fetch_one(&env.db.admin)
-        .await
-        .unwrap();
+    let plan_queued: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.agent_jobs WHERE ref_id = $1 AND kind = 'plan' AND status = 'queued'")
+            .bind(pending_run)
+            .fetch_one(&env.db.admin)
+            .await
+            .unwrap();
     record(
         "AG-PG-M05-execute-only-worker",
         "an execute-only worker (no model provider, profiles hydrated from the durable store) executes the approved draft once and leaves the plan job queued",
