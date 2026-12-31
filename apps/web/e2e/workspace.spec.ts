@@ -331,8 +331,11 @@ test("restricted user: hidden insights, outcomes and drafts never appear (UI + J
   await expect(page.getByTestId("intel-hidden-types")).toContainText("invoice");
   const row = page.getByTestId("intel-exposure").getByRole("row").filter({ has: page.getByTestId("intel-customer").filter({ hasText: "Customer November" }) });
   await expect(row.getByTestId("intel-overdue")).toHaveText("—");
+  const insightsSeen = page.waitForResponse((r) => r.url().includes("/api/v1/intelligence/insights") && r.request().method() === "GET");
   await clientNav(page, "/intelligence/risk");
   await expect(page.getByTestId("intel-risk")).toBeVisible();
+  expect((await insightsSeen).status()).toBe(200);
+  await expect(page.getByTestId("risk-insights").or(page.getByText("No risks visible to you."))).toBeVisible();
   await clientNav(page, "/outcomes");
   await expect(page.getByTestId("outcomes-empty")).toBeVisible();
   await expect(page.getByTestId("outcome-row")).toHaveCount(0);

@@ -159,9 +159,16 @@ jobs:
           kc get users/profile -r axiom | jq '. + {unmanagedAttributePolicy: "ADMIN_EDIT"}' | kc update users/profile -r axiom -f -
           kc create roles -r axiom -s name=axiom-ontology-admin
           TENANT="$(cat /proc/sys/kernel/random/uuid)"
+          # Generate and mask every password BEFORE any kcadm output (masks registered later were not applied
+          # to every value in the env dump of later steps).
+          declare -A PWS
+          for P in AXIOM_E2E AXIOM_E2E_ADMIN AXIOM_E2E_RESTRICTED; do
+            PWS[$P]="$(openssl rand -hex 16)"
+            echo "::add-mask::${PWS[$P]}"
+          done
           mkuser() { # $1 username, $2 env prefix, rest = realm roles
             local USERNAME="$1" PREFIX="$2"; shift 2
-            local PW; PW="$(openssl rand -hex 16)"; echo "::add-mask::$PW"
+            local PW="${PWS[$PREFIX]}"
             kc create users -r axiom -s username="$USERNAME" -s enabled=true -s email="$USERNAME@example.test" -s emailVerified=true \
               -s firstName=E2E -s lastName="$PREFIX" -s "attributes.axiom_tenant=[\"$TENANT\"]"
             local UID_; UID_="$(kc get users -r axiom -q username="$USERNAME" --fields id --format csv --noquotes)"
