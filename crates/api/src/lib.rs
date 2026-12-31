@@ -255,13 +255,13 @@ async fn backchannel_logout(State(st): State<AppState>, req: Request) -> Respons
         r
     };
     let Some(token) = revocation::form_value(&body, "logout_token") else { return invalid("missing logout_token") };
-    let ev = match st.inner.validator.validate_logout_token(&token, hub.audiences(), hub.set()).await {
+    let ev = match st.inner.validator.validate_logout_token(&token, hub.audiences()).await {
         Ok(ev) => ev,
         Err(e) => return invalid(&e.to_string()),
     };
     if let Err(e) = hub.record(&ev).await {
-        // Applied locally already; other instances learn it when the store recovers? No: the
-        // record failed, so answer 5xx and let Keycloak retry (fail towards revocation).
+        // Applied locally already. The cluster record failed: answer 5xx so the IdP retries
+        // (revocation is idempotent, so a retried token is simply applied again).
         tracing::error!(correlation_id = %rid.0, error = %e, "failed to record session revocation");
         return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, codes::DEPENDENCY_UNAVAILABLE, "revocation store unavailable", &rid)
             .into_response();
