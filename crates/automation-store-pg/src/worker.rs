@@ -351,6 +351,17 @@ impl AutomationWorker {
                 return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: RunStatus::Failed }).await;
             }
         };
+        // The run timeout is checked BEFORE any pause (F2): a run paused by its kill switch or a
+        // stale owner still ends at run_timeout_seconds instead of re-polling forever.
+        let limits = ctx.compiled.def.limits;
+        if now > run.created_at + chrono_secs(limits.run_timeout_seconds) {
+            let st = fail_status(&mut tx, run.id).await?;
+            runs::close_run_approvals(&mut tx, run.id, "expired").await?;
+            runs::set_status(&mut tx, run.id, st, None, Some("run_timeout"), Some("the run exceeded run_timeout_seconds")).await?;
+            audit_run(&mut tx, run.id, "fail", Outcome::Failure, "automation:run_timeout").await?;
+            finished_event(&mut tx, &ctx, run.id, st).await?;
+            return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: st }).await;
+        }
         // A disabled or offboarded owner ends the run: it FAILS (compensating when an action
         // already executed) and never resumes.
         let owner = ctx.owner_state(&mut tx, now).await?;
@@ -376,15 +387,6 @@ impl AutomationWorker {
             return self.finish_job(tx, job, Some(wait), Processed::Paused { run: run.id }).await;
         }
         runs::set_paused(&mut tx, run.id, None).await?;
-        let limits = ctx.compiled.def.limits;
-        if now > run.created_at + chrono_secs(limits.run_timeout_seconds) {
-            let st = fail_status(&mut tx, run.id).await?;
-            runs::close_run_approvals(&mut tx, run.id, "expired").await?;
-            runs::set_status(&mut tx, run.id, st, None, Some("run_timeout"), Some("the run exceeded run_timeout_seconds")).await?;
-            audit_run(&mut tx, run.id, "fail", Outcome::Failure, "automation:run_timeout").await?;
-            finished_event(&mut tx, &ctx, run.id, st).await?;
-            return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: st }).await;
-        }
         tx.commit().await?;
 
         let agent_id = ctx.agent.def.agent_id.clone();
@@ -398,7 +400,9 @@ impl AutomationWorker {
         let mut first_advance = false;
         if run.status == RunStatus::Pending {
             // Admission (per-workflow concurrency and the tenant cap) is count-then-act: serialise
-            // it per tenant with a transaction-scoped advisory lock held until this advance commits.
+            // it per tenant with a transaction-scoped advisory lock. F4: the lock is held only by
+            // the admission itself, which commits on its own (pending -> running) before any step
+            // runs, so the tenant's first advances are not serialised behind each other's steps.
             runs::admission_lock(&mut tx, "admit").await?;
             let active = runs::active_count(&mut tx, &run.workflow_id).await?;
             let tenant_active: i64 =
@@ -411,8 +415,15 @@ impl AutomationWorker {
             }
             let first = ctx.compiled.def.steps.first().map(|s| s.name.clone());
             runs::set_status(&mut tx, run.id, RunStatus::Running, first.as_deref(), None, None).await?;
-            run.status = RunStatus::Running;
-            run.current_step = first;
+            tx.commit().await?;
+            tx = self.agent_tx(tenant, &agent_id, &corr).await?;
+            let Some(r) = runs::get(&mut tx, job.ref_id, true).await? else {
+                return self.finish_job(tx, job, None, Processed::Skipped { job: job.id }).await;
+            };
+            if r.status != RunStatus::Running {
+                return self.finish_job(tx, job, None, Processed::Skipped { job: job.id }).await;
+            }
+            run = r;
             first_advance = true;
         }
         let policy = self.enforcer.policy_for(tenant);
