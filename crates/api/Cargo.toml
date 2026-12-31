@@ -32,6 +32,8 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+axiom-model-gateway = { workspace = true }
+async-trait = { workspace = true }
 axiom-testkit = { workspace = true }
 axiom-evidence = { workspace = true }
 reqwest = { workspace = true }

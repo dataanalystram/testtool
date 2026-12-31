@@ -585,6 +585,7 @@ version = "0.1.0"
 dependencies = [
  "0.10.9",
  "0.12.1",
+ "async-trait",
  "axiom-agents",
  "axiom-agents-store-pg",
  "axiom-audit",
@@ -596,6 +597,7 @@ dependencies = [
  "axiom-events",
  "axiom-evidence",
  "axiom-identity",
+ "axiom-model-gateway",
  "axiom-ontology",
  "axiom-ontology-store-pg",
  "axiom-tenancy",
