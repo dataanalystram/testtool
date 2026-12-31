@@ -244,3 +244,26 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
   .ax-pad { padding-right: 0; }
 }
 .ax-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* Live workspace (Home feed, agents, intelligence, outcomes) */
+.ax-section-title { font-size: 15px; font-weight: 600; margin: 8px 0 0; }
+.ax-mono { font-family: var(--ax-mono); font-size: 12px; }
+.ax-json { font-family: var(--ax-mono); font-size: 12px; background: var(--ax-surface-2); color: var(--ax-text); padding: 8px; border-radius: var(--ax-radius); overflow: auto; max-height: 240px; margin: 0; }
+.ax-label-badge { display: inline-flex; }
+.ax-explain { font-size: 13px; margin: 2px 0; }
+.ax-explain summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
+.ax-explain p { margin: 4px 0; }
+.ax-nonfact { border-left: 3px solid var(--ax-border); padding: 2px 0 2px 8px; margin-top: 4px; }
+.ax-nonfact ul, .ax-explain ul { margin: 2px 0; padding-left: 18px; }
+.ax-formulas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ax-formulas summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 24px; }
+.ax-progress { display: inline-flex; align-items: center; gap: 6px; }
+.ax-progress meter { width: 120px; height: 10px; }
+.ax-draft { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.ax-draft__head { display: flex; flex-direction: column; gap: 6px; }
+.ax-draft__title { font-size: 15px; margin: 0; text-transform: capitalize; }
+.ax-draft__why { margin: 0; font-size: 13px; }
+.ax-agent .ax-table-wrap { max-width: 100%; }
+@media (max-width: 760px) {
+  .ax-progress meter { width: 80px; }
+}
