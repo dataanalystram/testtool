@@ -99,16 +99,15 @@ impl DraftEvent {
 pub fn transition(from: DraftStatus, event: DraftEvent, actor: Actor) -> Result<DraftStatus, AgentError> {
     use DraftEvent as E;
     use DraftStatus as S;
-    let ok = |to| Ok(to);
     match (from, event, actor) {
-        (S::PendingApproval | S::ChangesRequested, E::Edit, Actor::Requester) => ok(S::PendingApproval),
-        (S::PendingApproval, E::RequestChanges, Actor::Reviewer) => ok(S::ChangesRequested),
-        (S::PendingApproval, E::Approve, Actor::Reviewer) => ok(S::Approved),
-        (S::PendingApproval | S::ChangesRequested, E::Reject, Actor::Reviewer) => ok(S::Rejected),
-        (S::PendingApproval | S::ChangesRequested, E::Cancel, Actor::Requester) => ok(S::Cancelled),
-        (S::Approved, E::ExecuteSucceeded, Actor::System) => ok(S::Executed),
-        (S::Approved, E::ExecuteFailed, Actor::System) => ok(S::Failed),
-        (S::Executed, E::Compensate, Actor::Reviewer) => ok(S::Compensated),
+        (S::PendingApproval | S::ChangesRequested, E::Edit, Actor::Requester) => Ok(S::PendingApproval),
+        (S::PendingApproval, E::RequestChanges, Actor::Reviewer) => Ok(S::ChangesRequested),
+        (S::PendingApproval, E::Approve, Actor::Reviewer) => Ok(S::Approved),
+        (S::PendingApproval | S::ChangesRequested, E::Reject, Actor::Reviewer) => Ok(S::Rejected),
+        (S::PendingApproval | S::ChangesRequested, E::Cancel, Actor::Requester) => Ok(S::Cancelled),
+        (S::Approved, E::ExecuteSucceeded, Actor::System) => Ok(S::Executed),
+        (S::Approved, E::ExecuteFailed, Actor::System) => Ok(S::Failed),
+        (S::Executed, E::Compensate, Actor::Reviewer) => Ok(S::Compensated),
         (_, E::Approve | E::Reject | E::RequestChanges, Actor::Requester) => {
             Err(AgentError::Forbidden("the requester cannot decide on their own draft".into()))
         }
