@@ -596,6 +596,7 @@ dependencies = [
  "axiom-catalog-store-pg",
  "axiom-config",
  "axiom-connector-sdk",
+ "axiom-connectors-builtin",
  "axiom-contracts",
  "axiom-events",
  "axiom-evidence",
