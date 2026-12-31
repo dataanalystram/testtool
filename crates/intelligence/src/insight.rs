@@ -108,7 +108,9 @@ pub fn insights(a: &Analysis, action: Option<&str>) -> Vec<Insight> {
         suggested_action: None,
         synthetic: a.synthetic_data,
     };
-    for e in &a.exposure {
+    // An exposure entry with no affected contract only carries non-fact link annotations: it is
+    // not a fact-based risk, so it does not become a feed item.
+    for e in a.exposure.iter().filter(|e| !e.affected_contracts.is_empty()) {
         let has_overdue = e.overdue.value.values().any(|v| *v > 0);
         let has_cvar = e.contract_value_at_risk.value.values().any(|v| *v > 0);
         let severity = if has_overdue && has_cvar { Severity::High } else { Severity::Medium };

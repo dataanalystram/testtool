@@ -65,6 +65,7 @@ pub fn answer(analysis: &Analysis, snap: &Snapshot, sec: &SecurityContext, def: 
     let q1 = analysis
         .exposure
         .iter()
+        .filter(|e| !e.affected_contracts.is_empty())
         .map(|e| ExposedCustomer {
             customer_id: e.customer_id,
             customer: e.customer.clone(),
