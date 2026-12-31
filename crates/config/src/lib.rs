@@ -19,7 +19,11 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 mod profile;
+pub mod proxy;
+pub mod secret_files;
 pub use profile::{CloudProvider, Profile};
+pub use proxy::{Cidr, ForwardedHeader, TrustedProxies};
+pub use secret_files::{SECRET_FILE_KEYS, resolve_secret_files};
 
 /// A string that must never be printed (credentials, DSNs with passwords).
 #[derive(Clone, PartialEq, Eq)]
@@ -90,6 +94,25 @@ pub struct AppConfig {
     pub control_plane_url: Option<Url>,
     pub control_plane_data_export: bool,
     pub allow_insecure: bool,
+    /// Reverse proxies whose forwarding header names the client (default none; M0.5).
+    pub trusted_proxies: TrustedProxies,
+    /// Per-client token bucket for the API (by client address before authentication, by
+    /// principal after it).
+    pub rate_limit: RateLimitSettings,
+}
+
+/// Token-bucket size and refill rate per client (`AXIOM_RATE_LIMIT_BURST`, default 120, and
+/// `AXIOM_RATE_LIMIT_PER_SEC`, default 20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateLimitSettings {
+    pub burst: u32,
+    pub per_sec: u32,
+}
+
+impl Default for RateLimitSettings {
+    fn default() -> Self {
+        Self { burst: 120, per_sec: 20 }
+    }
 }
 
 /// True when any crate in this build turned on `test-impls` (cargo unifies features, and every
@@ -250,7 +273,14 @@ impl AppConfig {
         Self::from_env(&EnvSnapshot::from_process_env())
     }
 
+    /// Reads the environment after resolving `*_FILE` secret variants
+    /// ([`secret_files::resolve_secret_files`]); a refused secret file refuses the configuration.
     pub fn from_env(env: &EnvSnapshot) -> Result<Self, ConfigError> {
+        let resolved = resolve_secret_files(env)?;
+        Self::from_resolved_env(&resolved)
+    }
+
+    fn from_resolved_env(env: &EnvSnapshot) -> Result<Self, ConfigError> {
         let mut c = Collector(Vec::new());
 
         let profile = match env.get("AXIOM_PROFILE").map(str::parse::<Profile>) {
@@ -317,6 +347,33 @@ impl AppConfig {
         let control_plane_url = env.get("AXIOM_CONTROL_PLANE_URL").and_then(|_| required_url(env, &mut c, "AXIOM_CONTROL_PLANE_URL"));
         let control_plane_data_export = parse_bool(env, &mut c, "AXIOM_CONTROL_PLANE_DATA_EXPORT");
         let allow_insecure = parse_bool(env, &mut c, "AXIOM_ALLOW_INSECURE");
+        let forwarded_header = match env.get("AXIOM_FORWARDED_HEADER").map(str::parse::<ForwardedHeader>) {
+            None => ForwardedHeader::default(),
+            Some(Ok(h)) => h,
+            Some(Err(e)) => {
+                c.push("invalid_value", "AXIOM_FORWARDED_HEADER", e);
+                ForwardedHeader::default()
+            }
+        };
+        let trusted_proxies = match TrustedProxies::parse(env.get("AXIOM_TRUSTED_PROXY_CIDRS").unwrap_or(""), forwarded_header) {
+            Ok(t) if t.trusts_everything() => {
+                c.push(
+                    "insecure_setting",
+                    "AXIOM_TRUSTED_PROXY_CIDRS",
+                    "a /0 network trusts every peer, so any client could choose its own address; list only the proxy networks",
+                );
+                TrustedProxies::default()
+            }
+            Ok(t) => t,
+            Err(e) => {
+                c.push("invalid_value", "AXIOM_TRUSTED_PROXY_CIDRS", e);
+                TrustedProxies::default()
+            }
+        };
+        let rate_limit = RateLimitSettings {
+            burst: bounded_u32(env, &mut c, "AXIOM_RATE_LIMIT_BURST", 120, 1, 100_000),
+            per_sec: bounded_u32(env, &mut c, "AXIOM_RATE_LIMIT_PER_SEC", 20, 1, 10_000),
+        };
         let cloud =
             CloudSettings { provider: profile.cloud_provider(), endpoint, region: env.get("AXIOM_CLOUD_REGION").map(str::to_string) };
 
@@ -356,7 +413,20 @@ impl AppConfig {
             control_plane_url,
             control_plane_data_export,
             allow_insecure,
+            trusted_proxies,
+            rate_limit,
         })
+    }
+}
+
+fn bounded_u32(env: &EnvSnapshot, c: &mut Collector, key: &str, default: u32, min: u32, max: u32) -> u32 {
+    match env.get(key).map(str::parse::<u32>) {
+        None => default,
+        Some(Ok(v)) if (min..=max).contains(&v) => v,
+        Some(_) => {
+            c.push("invalid_value", key, format!("must be an integer between {min} and {max}"));
+            default
+        }
     }
 }
 
