@@ -28,6 +28,13 @@ references below are to the commits reviewed in `docs/CLOUD_COMPATIBILITY_MATRIX
   metadata server); AWS clients use static dummy keys with no credential chain; Azure emulator
   auth (`Auth::EmulatorNone` / `Auth::AccountSas`) is refused for non-loopback endpoints.
   Stage B also sets `AWS_EC2_METADATA_DISABLED=true` and `GOOGLE_APPLICATION_CREDENTIALS=/nonexistent`.
+  floci-gcp serves a GCE metadata server on its main port by default
+  (`FLOCI_GCP_SERVICES_COMPUTE_METADATA_SERVER_ENABLED=true`), so a client that fell back to
+  metadata credentials would succeed silently against the emulator. Stage B therefore runs
+  floci-gcp with its HTTP access log on and requires `GCP-META-01`: zero `/computeMetadata/`
+  requests during the whole GCP suite, with a positive control proving the log sees such a
+  request. floci-gcp also runs with `FLOCI_GCP_PROJECTS_STRICT=true` (unregistered projects answer
+  403; tests register theirs through Resource Manager, `GCP-STRICT-01` checks the refusal).
 - Azurite account keys are generated per run (`openssl rand`) and masked; no emulator key is
   stored in the repository.
 - Synthetic data only.
@@ -48,7 +55,7 @@ references below are to the commits reviewed in `docs/CLOUD_COMPATIBILITY_MATRIX
 | Area | What the emulator does | Consequence for our evidence |
 |---|---|---|
 | IAM / authn | Auth is OFF by default (Stage B leaves it off). Enforce mode exists for some services but not Cloud KMS; credential-less requests are not refused even in enforce mode (floci-gcp#969). Cloud KMS has no key IAM policy API, so `gcp-tenant-data` is applied with `runtime_service_account = null` on the emulator. | No proof that the runtime service account is limited to its tenant's resources, that Workload Identity Federation conditions hold, or that SA-key creation is blocked. The BYOC checks (`BYOC-01..03`) show **namespace** separation between projects, not IAM isolation: any caller can name another project. |
-| Network | No VPC, Private Google Access, firewall or VPC Service Controls in the data path. | The sandbox VPC, deny-all firewalls and the VPC-SC perimeter in `infrastructure/tofu/gcp-sandbox` are validated (tofu validate, checkov) but never exercised. |
+| Network | No VPC, Private Google Access, firewall or VPC Service Controls in the data path. | The sandbox VPC, deny-all firewalls and the VPC-SC perimeter in `infrastructure/tofu/gcp-sandbox-bootstrap` / `gcp-sandbox-deploy` are validated (tofu validate, checkov) but never exercised. |
 | Encryption | Cloud KMS uses real AES-256-GCM with emulator-held software keys; AAD is enforced (our `KM-02` and `BYOC-02` pass). Automatic rotation is stored, not performed. Cloud Storage has no CMEK (`kmsKeyName`) support, so the module runs with `enable_cmek = false` on the emulator. Secret Manager stores user-managed replication but drops replica locations. | No proof of CMEK on buckets/secrets/topics, key rotation, HSM protection level, key-destruction scheduling, or Secret Manager residency. |
 | Messaging | Pub/Sub expired leases are requeued by a sweeper every 1 s, so redelivery can lag an ack deadline by up to ~1 s. Handled without skips: the shared `MQ-02` now polls every 250 ms up to visibility + 15 s instead of sleeping a fixed 2.5 s, so it is independent of sweep timing; `MQ-02b` (nack via `modifyAckDeadline` 0 under a 600 s lease, same message id within 5 s), `MQ-03b` (nack after ack does not resurrect) and `MQ-02c` (real 10 s deadline: hidden for ≥ 9 s, back within 33 s) are required. floci-gcp 0.16.0 has no lease-sweep setting; a nack ordering fix (floci-gcp #1026) lands after 0.16.0. Google documents a 0 deadline as making the message available for redelivery, delivery timing best-effort. No broker-side dedup (also true on real Pub/Sub); consumers dedupe by event id. | Timing behaviour of real Pub/Sub (and its 10 s minimum subscription deadline) must be confirmed in Stage C. |
 | Production enforcement | Org policies (resource locations, no SA keys, public access prevention), budgets and quotas are not emulated in our runs. Cloud SQL `operations.list` leaks across projects (floci-gcp#1104): never used. | Residency (europe-west1 only), budgets, quotas and org-policy guardrails are unproven until Stage C. |
@@ -79,6 +86,6 @@ references below are to the commits reviewed in `docs/CLOUD_COMPATIBILITY_MATRIX
 |---|---|---|
 | Real IAM / WIF / Managed Identity negative tests | Stage C sandbox suite (`docs/GCP_SANDBOX_PLAN.md` §8, C-GCP-01..13) | pending owner authorisation |
 | CMEK, rotation, HSM | Stage C: apply `gcp-tenant-data` with `enable_cmek = true` | pending |
-| Residency, org policy, budgets, quotas, TTL cleanup | Stage C sandbox (`infrastructure/tofu/gcp-sandbox`) | validate-only today; bootstrap/workload stack split (GSP-1) needed before first apply |
+| Residency, org policy, budgets, quotas, TTL cleanup | Stage C sandbox (`infrastructure/tofu/gcp-sandbox-bootstrap` + `gcp-sandbox-deploy`) | validate-only today; bootstrap/deploy split done (GSP-1) |
 | Azure blob immutability / legal hold, versioning with soft delete, version-scoped SAS (not emulated; basic versioning now covered on Azurite by AZ-VER-01..03) | Stage C on a real storage account | not started |
 | AWS / Azure real-cloud equivalents | Later stages (GCP first per directive) | not started |

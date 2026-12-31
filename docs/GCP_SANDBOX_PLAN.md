@@ -7,9 +7,10 @@ Code this plan describes:
 
 | Piece | Path | State today |
 |---|---|---|
-| Sandbox stack (WIF, service accounts, VPC, firewalls, VPC-SC, org policies, budget, tenants) | `infrastructure/tofu/gcp-sandbox/main.tf` | `tofu validate` + checkov + trivy in Stage A only |
+| Bootstrap stack, owner-applied once with the owner's own short-lived credentials (APIs, WIF, deployer/planner/runtime service accounts and roles, org policies, VPC-SC perimeter, budget + kill switch) | `infrastructure/tofu/gcp-sandbox-bootstrap/main.tf` | `tofu validate` + checkov + trivy in Stage A only |
+| Deploy stack, applied only by the approval-gated workflow as the deployer SA (VPC, firewalls, access-log bucket, tenants) | `infrastructure/tofu/gcp-sandbox-deploy/main.tf` | `tofu validate` + checkov + trivy in Stage A only |
 | Per-tenant data module (KMS key ring/key, CMEK bucket, Secret Manager secret, Pub/Sub topic + subscription, runtime IAM) | `infrastructure/tofu/gcp-tenant-data/main.tf` | validated in Stage A; applied to floci-gcp in Stage B (`tofu-apply-emulators`, CMEK and key IAM off — see `docs/EMULATOR_LIMITATIONS.md`) |
-| Approval-gated workflow (plan → reviewed apply → TTL destroy) | `.github/workflows/gcp-sandbox.yml` | gate CLOSED: `vars.GCP_SANDBOX_AUTHORIZED` is not set |
+| Approval-gated workflow for the deploy stack only (plan → reviewed apply → TTL destroy) | `.github/workflows/gcp-sandbox.yml` | gate CLOSED: `vars.GCP_SANDBOX_AUTHORIZED` is not set |
 | Adapters under test | `crates/cloud-gcp` (GCS, Secret Manager, Cloud KMS, Pub/Sub) | contract suite green against floci-gcp 0.16.0 (`docs/CLOUD_EVIDENCE.md`) |
 
 Emulator results never count as evidence for IAM, network isolation, key custody or residency.
