@@ -40,12 +40,12 @@ webhooks:
   verification: verified
   source: {url: "https://developers.hubspot.com/docs/apps/legacy-apps/authentication/validating-requests", reviewed: 2026-12-31}
 incremental_sync: {strategy: modified_since_filter, cursor_field: hs_lastmodifieddate, verification: verified, notes: "search with GTE on hs_lastmodifieddate (lastmodifieddate for contacts), sorted ascending; value as epoch milliseconds", source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
-deletion_handling: {strategy: reconcile_full_scan, verification: verified, notes: "archived records do not appear in search results", source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
+deletion_handling: {strategy: reconcile_full_scan, verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
 retry_policy: {retry_on: ["429", "5xx", "timeout"], max_attempts: 5, backoff: exponential_jitter, respect_retry_after: true}
 idempotency: {native: false, strategy: "client-side: outbox idempotency key from tenant, connection, object, record id and content hash; webhook events keyed by portalId + eventId", verification: verified}
 known_limitations:
   - "Search returns at most 10,000 results per query; an incremental run stops there and the next run resumes from the advanced watermark."
-  - "Newly created or updated records may take a few moments to appear in search results."
+  - "Newly created or updated records may take a few moments to appear in search results; archived records do not appear in search results, so deletes are found by a full reconcile run."
   - "List requests pass every discovered property name in the query string; extremely wide objects can exceed URL length limits."
 tenant_variation: "Properties and custom objects are discovered per portal (properties API, schemas API); nothing is assumed."
 sources:
