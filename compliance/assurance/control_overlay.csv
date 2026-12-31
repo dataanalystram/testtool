@@ -1,0 +1,28 @@
+control_id,declared,min_target,basis
+AX-AIG-002,implemented,local,AI governance register (compliance/assurance/ai_register.json) rendered in every readiness report; no automated test asserts completeness yet
+AX-AIG-005,counsel_decision,,Art.50(2) marking applicability for text outputs is open (compliance/GDPR_AND_AI_ACT.md)
+AX-AIG-008,counsel_decision,,Written AI Act classification by counsel is an open action (compliance/GDPR_AND_AI_ACT.md)
+AX-AIG-009,counsel_decision,,GPAI downstream-integrator position and fine-tuning assessment marked [lawyer] (compliance/GDPR_AND_AI_ACT.md)
+AX-AIG-013,counsel_decision,,Counsel to confirm provider status for Art.50(2) and the marking technique (matrix gap)
+AX-AIG-014,counsel_decision,,Counsel to confirm the Annex III point 4 classification in writing (matrix gap)
+AX-PRIV-001,counsel_decision,,Controller/processor roles and main establishment marked [lawyer] (compliance/GDPR_AND_AI_ACT.md)
+AX-CLD-011,counsel_decision,,EU Data Act applicability marked [lawyer] (compliance/GDPR_AND_AI_ACT.md section 6)
+AX-DATA-007,counsel_decision,,Proposed retention schedule needs DPO/legal approval (matrix gap)
+AX-INC-007,counsel_decision,,Contractual 24h notice wording and FE addendum are a decision for the provider + counsel (compliance/DORA_APPLICABILITY.md)
+AX-DORA-001,counsel_decision,,DORA applies only to EU financial-entity customers; applicability per customer is a counsel decision (compliance/DORA_APPLICABILITY.md)
+AX-DORA-002,counsel_decision,,DORA Art.30 contract addendum: counsel (compliance/DORA_APPLICABILITY.md)
+AX-DORA-003,counsel_decision,,DORA subcontracting terms: counsel (compliance/DORA_APPLICABILITY.md)
+AX-DORA-004,counsel_decision,,DORA register-of-information support: applicability per FE customer is a counsel decision
+AX-DORA-005,counsel_decision,,FE incident-notification timing: decision for the provider + counsel (compliance/DORA_APPLICABILITY.md)
+AX-DORA-006,counsel_decision,,Resilience-testing participation terms: counsel
+AX-DORA-007,counsel_decision,,Exit strategy terms for FE customers: counsel (with the EU Data Act sequence)
+AX-CLD-002,planned,real,Cloud contract tests: emulator runs exist; real-cloud runs are required before this counts
+AX-CLD-006,planned,real,Data residency can only be evidenced in a real cloud project
+AX-CLD-008,planned,real,Cloud posture baselines need a real-cloud scan
+AX-CLD-009,planned,real,Customer-managed secrets in BYOC need a real deployment
+AX-CLD-010,planned,real,EU region pinning needs a real cloud project
+AX-CRY-003,planned,real,CMEK/BYOK key custody needs a real KMS
+AX-NET-001,planned,real,Network segmentation needs a real deployment
+AX-NET-002,planned,real,Egress control needs a real deployment
+AX-NET-003,planned,real,Private endpoints need a real deployment
+AX-TEN-006,planned,real,Isolation beyond PostgreSQL (buckets/queues/keys) needs real cloud IAM; emulators do not enforce IAM

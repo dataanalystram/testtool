@@ -120,6 +120,16 @@ jobs:
             target/nextest/ci/junit.xml
           if-no-files-found: warn
 
+  # M9 assurance (workstream K): continuous control checks + evidence ledger + readiness report
+  # for this run. Runs after the tests even when they failed, so failures are reported too.
+  assurance:
+    needs: [test]
+    if: always()
+    uses: ./.github/workflows/assurance.yml
+    secrets:
+      AXIOM_ASSURANCE_LEDGER_KEY: ${{ secrets.AXIOM_ASSURANCE_LEDGER_KEY }}
+      AXIOM_FORBIDDEN_NAMES: ${{ secrets.AXIOM_FORBIDDEN_NAMES }}
+
   supply-chain:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "note": "Provider-level AI governance register (read-only, DRAFT). Internal risk classes are engineering judgements, not legal classifications; EU AI Act classification of every system is an open counsel decision. Tenant-defined agents are tenant data (per-tenant agent definitions in PostgreSQL) and are not enumerated here. CI calls no hosted model: agent evaluations run against a deterministic scripted model on synthetic data.",
+  "systems": [
+    {
+      "id": "agent-runtime",
+      "name": "Governed agent runtime (M5)",
+      "kind": "agent_runtime",
+      "purpose": "Plans over ontology data the session may see and proposes typed ontology actions for human review; executes nothing without a second human's approval.",
+      "code_paths": ["crates/agents", "crates/agents-store-pg", "crates/api/src/agents.rs"],
+      "internal_risk_class": "high",
+      "risk_rationale": "Can lead to changes in tenant business data once a human approves; exposed to untrusted tool output (prompt injection).",
+      "ai_act_classification": "counsel decision (open; AX-AIG-008, compliance/GDPR_AND_AI_ACT.md)",
+      "human_oversight": [
+        "Every proposal needs approval by a second human with MFA; never self-approved (AG-PG-003, AGE-006, AGE-008)",
+        "Kill switch operated by an MFA human; survives restart (AG-PG-008, AGE-009, PRF-002)",
+        "Step, token, wall-clock and proposal budgets per run (golden task G-006)",
+        "Untrusted tool output wrapped and scanned; injected instructions refused (golden task G-003)",
+        "Tool allowlist per agent definition; no access-widening tools exist (golden task G-004)"
+      ],
+      "controls": ["AX-AGT-001", "AX-AGT-002", "AX-AGT-004", "AX-AGT-009", "AX-AIG-006", "AX-INC-006", "AX-EVAL-001"],
+      "eval_evidence": [
+        {"suite": "agents-pg", "test_id_prefix": "AG-PG-001"},
+        {"suite": "agents-api-e2e", "test_id_prefix": "AGE-"}
+      ],
+      "models": "Calls models only through the model gateway. CI uses a deterministic scripted model; no hosted model is called.",
+      "data_handling": "Segments above the session clearance or carrying unheld markings are withheld before routing; model-call audit stores hashes only (AG-PG-006)."
+    },
+    {
+      "id": "model-gateway",
+      "name": "Model gateway",
+      "kind": "model_gateway",
+      "purpose": "Single provider-independent entry point for model calls: routing by model approval, data classification and residency; per-tenant budgets and rate limits; marking redaction; hash-only request audit.",
+      "code_paths": ["crates/model-gateway"],
+      "internal_risk_class": "medium",
+      "risk_rationale": "Controls which data reaches which external model; a routing or redaction defect could disclose data to a model provider.",
+      "ai_act_classification": "counsel decision (downstream integrator of third-party GPAI models; AX-AIG-009)",
+      "human_oversight": [
+        "Models are usable only when approved in the tenant routing policy",
+        "Per-tenant daily token / cost budgets and per-minute rate limits",
+        "Hash-only audit record for every attempt and refusal"
+      ],
+      "controls": ["AX-AIG-010", "AX-AIG-012", "AX-PRIV-011"],
+      "eval_evidence": [],
+      "models": "Hosted-vendor adapters are compile-time stubs that refuse every call in this milestone (crates/model-gateway/src/provider.rs); no provider is configured.",
+      "data_handling": "Redaction before routing; responses scrubbed of withheld text."
+    },
+    {
+      "id": "intelligence-engine",
+      "name": "Enterprise intelligence engine (M4)",
+      "kind": "analytics",
+      "purpose": "Computes metrics and findings over the ontology; every result carries an epistemic label (FACT, DERIVED, INFERRED, PREDICTED) and predictions are never added to amounts.",
+      "code_paths": ["crates/intelligence", "crates/intelligence-store-pg"],
+      "internal_risk_class": "medium",
+      "risk_rationale": "Business users may act on derived or inferred results; labelling keeps facts and inferences apart.",
+      "ai_act_classification": "counsel decision (open; AX-AIG-008)",
+      "human_oversight": [
+        "Epistemic label on every result (crates/intelligence/src/label.rs)",
+        "Metric definitions are versioned; certification requires a second person (migration 20270105000001)"
+      ],
+      "controls": ["AX-AIG-004"],
+      "eval_evidence": [
+        {"suite": "intelligence-m4-pg", "test_id_prefix": ""}
+      ],
+      "models": "Deterministic formulas and versioned rules; no model call in this milestone.",
+      "data_handling": "Reads only rows the session may see (RLS + central authorization)."
+    }
+  ]
+}
