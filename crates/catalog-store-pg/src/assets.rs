@@ -94,8 +94,8 @@ pub(crate) async fn create_asset_from(
     let (canon, sha) = snap.canonical();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO axiom.catalog_assets (asset_type, qualified_name, name, description, parent_id, source_id, attributes,
-             classification, effective_classification, domain, content_sha256, discovered_from, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12) RETURNING id",
+             classification, effective_classification, domain, content_sha256, discovered_from, created_by, markings, effective_markings)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $13) RETURNING id",
     )
     .bind(a.asset_type.as_str())
     .bind(&a.qualified_name)
@@ -109,6 +109,7 @@ pub(crate) async fn create_asset_from(
     .bind(&sha)
     .bind(discovered_from)
     .bind(actor)
+    .bind(a.markings.iter().cloned().collect::<Vec<String>>())
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
@@ -197,6 +198,7 @@ fn snapshot_of(a: &AssetRow) -> AssetSnapshot {
         classification: a.classification,
         domain: a.domain.clone(),
         status: a.status,
+        markings: a.markings.clone(),
     }
 }
 
@@ -239,7 +241,7 @@ pub(crate) async fn apply_snapshot(
     let version = cur.version + 1;
     sqlx::query(
         "UPDATE axiom.catalog_assets SET name = $2, description = $3, attributes = $4, classification = $5, domain = $6, status = $7,
-             version = $8, content_sha256 = $9, updated_at = now()
+             version = $8, content_sha256 = $9, markings = $10, updated_at = now()
          WHERE id = $1",
     )
     .bind(cur.id)
@@ -251,11 +253,14 @@ pub(crate) async fn apply_snapshot(
     .bind(next.status.as_str())
     .bind(version)
     .bind(&sha)
+    .bind(next.markings.iter().cloned().collect::<Vec<String>>())
     .execute(&mut *conn)
     .await
     .map_err(db)?;
     insert_version(conn, cur.id, version, &canon, &sha, kind, actor).await?;
-    if next.classification != cur.classification {
+    if next.markings != cur.markings {
+        crate::governance::recompute_propagation(conn, actor).await?;
+    } else if next.classification != cur.classification {
         crate::governance::recompute_effective(conn).await?;
     }
     Ok(Updated { version, changed: true })

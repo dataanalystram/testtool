@@ -35,6 +35,11 @@ CREATE TABLE axiom.catalog_assets (
     effective_classification text NOT NULL DEFAULT 'internal'
                                  CHECK (effective_classification IN ('public', 'internal', 'confidential', 'restricted')),
     domain                   text CHECK (domain ~ '^[a-z][a-z0-9_]{0,62}$'),
+    -- Markings: own, and effective = own + every marking of upstream data (lineage).
+    markings                 text[] NOT NULL DEFAULT '{}' CHECK (cardinality(markings) <= 32
+                                 AND array_to_string(markings, ',') ~ '^([a-z0-9_-]{1,64}(,[a-z0-9_-]{1,64})*)?$'),
+    effective_markings       text[] NOT NULL DEFAULT '{}'
+                                 CHECK (array_to_string(effective_markings, ',') ~ '^([a-z0-9_-]{1,64}(,[a-z0-9_-]{1,64})*)?$'),
     certification            text NOT NULL DEFAULT 'draft' CHECK (certification IN ('draft', 'certified', 'deprecated')),
     certification_note       text CHECK (length(certification_note) <= 2000),
     certified_by             text,

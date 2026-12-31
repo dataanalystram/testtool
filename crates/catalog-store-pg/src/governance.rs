@@ -351,7 +351,41 @@ pub async fn recompute_propagation(conn: &mut PgConnection, actor: &str) -> Resu
         .await
         .map_err(db)?;
     }
+    recompute_markings(conn, &edges).await?;
     recompute_effective(conn).await
+}
+
+/// effective_markings = own markings + every marking of upstream data (downstream propagation
+/// through lineage, like labels), so derived assets are never visible to principals who could
+/// not see their sources.
+async fn recompute_markings(conn: &mut PgConnection, edges: &[(Uuid, Uuid)]) -> Result<(), CatalogError> {
+    let own: Vec<(Uuid, Vec<String>)> = sqlx::query_as("SELECT id, markings FROM axiom.catalog_assets WHERE cardinality(markings) > 0")
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+    let seeds: Vec<(Uuid, String)> = own.iter().flat_map(|(a, ms)| ms.iter().map(move |m| (*a, m.clone()))).collect();
+    let mut eff: BTreeMap<Uuid, BTreeSet<String>> = own.into_iter().map(|(a, ms)| (a, ms.into_iter().collect())).collect();
+    for (asset, m) in propagate(edges, &seeds) {
+        eff.entry(asset).or_default().extend(m.into_keys());
+    }
+    sqlx::query("UPDATE axiom.catalog_assets SET effective_markings = markings WHERE effective_markings IS DISTINCT FROM markings")
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    let (ids, joined): (Vec<Uuid>, Vec<String>) = eff.into_iter().map(|(a, ms)| (a, ms.into_iter().collect::<Vec<_>>().join(","))).unzip();
+    if !ids.is_empty() {
+        sqlx::query(
+            "UPDATE axiom.catalog_assets a SET effective_markings = string_to_array(x.m, ',')
+             FROM unnest($1::uuid[], $2::text[]) AS x(id, m)
+             WHERE a.id = x.id AND a.effective_markings IS DISTINCT FROM string_to_array(x.m, ',')",
+        )
+        .bind(ids)
+        .bind(joined)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
 }
 
 /// effective_classification = max(declared classification, every carried label's level).

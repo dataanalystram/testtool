@@ -68,6 +68,7 @@ pub async fn ingest(conn: &mut PgConnection, event_id: Uuid, p: &SchemaDiscovere
                     attributes: a.attributes.clone(),
                     classification: source.classification,
                     domain: None,
+                    markings: BTreeSet::new(),
                 };
                 let id = create_asset_from(conn, &new, actor, Some(source.id)).await?;
                 report.created += 1;
@@ -88,6 +89,7 @@ pub async fn ingest(conn: &mut PgConnection, event_id: Uuid, p: &SchemaDiscovere
                     classification: cur.classification,
                     domain: cur.domain.clone(),
                     status: if cur.status == AssetStatus::Removed { AssetStatus::Active } else { cur.status },
+                    markings: cur.markings.clone(),
                 };
                 axiom_catalog::model::validate_attributes(cur.asset_type, &next.attributes)?;
                 let locked = crate::assets::lock_asset(conn, cur.id).await?.ok_or(CatalogError::NotFound)?;
@@ -145,6 +147,7 @@ pub async fn ingest(conn: &mut PgConnection, event_id: Uuid, p: &SchemaDiscovere
                 classification: locked.classification,
                 domain: locked.domain.clone(),
                 status: AssetStatus::Removed,
+                markings: locked.markings.clone(),
             };
             if apply_snapshot(conn, &locked, next, actor, "removed").await?.changed {
                 report.removed += 1;

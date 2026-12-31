@@ -52,6 +52,7 @@ fn new_asset(t: AssetType, q: &str, parent: Option<Uuid>, class: Classification)
         attributes: json!({}),
         classification: class,
         domain: Some("sales".into()),
+        markings: BTreeSet::new(),
     }
 }
 

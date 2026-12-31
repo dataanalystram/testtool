@@ -23,6 +23,8 @@ pub mod lineage;
 pub mod requests;
 pub mod search;
 
+use std::collections::BTreeSet;
+
 use axiom_authorization::Classification;
 use axiom_catalog::CatalogError;
 use axiom_catalog::model::{AssetStatus, AssetType, Certification};
@@ -81,6 +83,9 @@ pub struct AssetRow {
     pub updated_at: DateTime<Utc>,
     /// Technical owner (used by owner-only policy conditions).
     pub owner: Option<String>,
+    pub markings: BTreeSet<String>,
+    /// Own markings plus every marking of upstream data (lineage).
+    pub effective_markings: BTreeSet<String>,
 }
 
 impl AssetRow {
@@ -92,12 +97,13 @@ impl AssetRow {
             effective_classification: self.effective_classification,
             domain: self.domain.clone(),
             status: self.status,
+            markings: self.effective_markings.clone(),
         }
     }
 }
 
 pub(crate) const ASSET_COLS: &str = "a.id, a.asset_type, a.qualified_name, a.name, a.description, a.parent_id, a.source_id, a.attributes, \
-     a.classification, a.effective_classification, a.domain, a.certification, a.certification_note, a.certified_by, a.status, a.version, \
+     a.classification, a.effective_classification, a.domain, a.markings, a.effective_markings, a.certification, a.certification_note, a.certified_by, a.status, a.version, \
      a.created_by, a.created_at, a.updated_at, \
      (SELECT o.principal_id FROM axiom.catalog_owners o WHERE o.tenant_id = a.tenant_id AND o.asset_id = a.id AND o.role = 'technical_owner') AS owner";
 
@@ -107,7 +113,11 @@ pub(crate) fn asset_row(r: &PgRow) -> Result<AssetRow, CatalogError> {
     let e: String = r.try_get("effective_classification").map_err(db)?;
     let cert: String = r.try_get("certification").map_err(db)?;
     let st: String = r.try_get("status").map_err(db)?;
+    let markings: Vec<String> = r.try_get("markings").map_err(db)?;
+    let effective_markings: Vec<String> = r.try_get("effective_markings").map_err(db)?;
     Ok(AssetRow {
+        markings: markings.into_iter().collect(),
+        effective_markings: effective_markings.into_iter().collect(),
         id: r.try_get("id").map_err(db)?,
         asset_type: AssetType::parse(&t).ok_or_else(|| corrupt("asset_type"))?,
         qualified_name: r.try_get("qualified_name").map_err(db)?,
