@@ -8,7 +8,8 @@ use std::time::Duration;
 use axiom_cloud_local::MemorySecretStore;
 use axiom_connector_sdk::ConnectorError;
 use axiom_connector_sdk::auth::{AuthConfig, Authenticator, JwtClaims, JwtSigner};
-use axiom_connector_sdk::http::{HttpClient, HttpClientConfig, HttpRequest, build_reqwest};
+use axiom_connector_sdk::egress::{EgressPolicy, GuardedClient, Profile};
+use axiom_connector_sdk::http::{HttpClient, HttpClientConfig, HttpRequest};
 use axiom_connector_sdk::ratelimit::TokenBucket;
 use axiom_connector_sdk::retry::RetryPolicy;
 use axiom_connector_sdk::write_gate::Access;
@@ -25,10 +26,15 @@ async fn secrets(pairs: &[(&str, &str)]) -> Arc<MemorySecretStore> {
     Arc::new(s)
 }
 
+/// Local fixture policy: plain http and loopback are only accepted under a local profile.
+fn local_http() -> GuardedClient {
+    let policy = EgressPolicy::new(Profile::LocalCore, "tenant-synthetic").allow_insecure_http().unwrap().allow_loopback().unwrap();
+    GuardedClient::build(Duration::from_secs(10), policy).unwrap()
+}
+
 async fn client(server: &MockServer, auth: AuthConfig, store: Arc<MemorySecretStore>, attempts: u32) -> HttpClient {
-    let http = build_reqwest(Duration::from_secs(10)).unwrap();
+    let http = local_http();
     let mut cfg = HttpClientConfig::new(url::Url::parse(&server.uri()).unwrap());
-    cfg.allow_insecure_http = true;
     cfg.retry = RetryPolicy::immediate(attempts);
     cfg.quota_markers = vec!["REQUEST_LIMIT_EXCEEDED".into()];
     let auth = Arc::new(Authenticator::new(auth, store, http.clone()));
@@ -144,7 +150,7 @@ async fn jwt_bearer_exchange_posts_rfc7523_assertion() {
         .and(body_string_contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer"))
         .and(body_string_contains("assertion="))
         .respond_with(
-            ResponseTemplate::new(200).set_body_json(json!({"access_token": "jwt-tok", "instance_url": "https://acme.example.invalid"})),
+            ResponseTemplate::new(200).set_body_json(json!({"access_token": "jwt-tok", "instance_url": "https://org.example.invalid"})),
         )
         .expect(1)
         .mount(&server)
@@ -162,9 +168,8 @@ async fn jwt_bearer_exchange_posts_rfc7523_assertion() {
         audience: "https://login.salesforce.com".into(),
         private_key_secret: "sf-key".into(),
     };
-    let http = build_reqwest(Duration::from_secs(10)).unwrap();
-    let mut cfg = HttpClientConfig::new(url::Url::parse(&server.uri()).unwrap());
-    cfg.allow_insecure_http = true;
+    let http = local_http();
+    let cfg = HttpClientConfig::new(url::Url::parse(&server.uri()).unwrap());
     let store = secrets(&[("sf-key", "hs256-test-key-not-rsa")]).await;
     let a = Arc::new(Authenticator::new(auth, store, http.clone()).with_signer(Arc::new(TestSigner)));
     let c = HttpClient::new(cfg, http, a, Arc::new(TokenBucket::unlimited())).unwrap();
@@ -197,9 +202,9 @@ async fn read_only_guard_and_same_origin_links() {
 }
 
 #[tokio::test]
-async fn plain_http_base_is_refused_by_default() {
-    let http = build_reqwest(Duration::from_secs(1)).unwrap();
+async fn plain_http_base_is_refused_outside_local_profiles() {
+    let http = GuardedClient::build(Duration::from_secs(1), EgressPolicy::new(Profile::ProductionGcp, "t")).unwrap();
     let auth = Arc::new(Authenticator::new(AuthConfig::None, secrets(&[]).await, http.clone()));
-    let cfg = HttpClientConfig::new(url::Url::parse("http://vendor.example").unwrap());
-    assert!(HttpClient::new(cfg, http, auth, Arc::new(TokenBucket::unlimited())).is_err());
+    let cfg = HttpClientConfig::new(url::Url::parse("http://vendor.example.invalid").unwrap());
+    assert!(matches!(HttpClient::new(cfg, http, auth, Arc::new(TokenBucket::unlimited())), Err(ConnectorError::Egress(_))));
 }

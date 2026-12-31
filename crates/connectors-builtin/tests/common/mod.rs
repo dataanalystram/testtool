@@ -11,7 +11,8 @@ use async_trait::async_trait;
 use axiom_cloud_local::MemorySecretStore;
 use axiom_connector_sdk::ConnectorError;
 use axiom_connector_sdk::auth::{AuthConfig, Authenticator};
-use axiom_connector_sdk::http::{HttpClient, HttpClientConfig, build_reqwest};
+use axiom_connector_sdk::egress::{EgressPolicy, GuardedClient, Profile};
+use axiom_connector_sdk::http::{HttpClient, HttpClientConfig};
 use axiom_connector_sdk::incremental::{SyncState, SyncStateStore};
 use axiom_connector_sdk::ratelimit::TokenBucket;
 use axiom_connector_sdk::retry::RetryPolicy;
@@ -34,9 +35,10 @@ pub async fn http(server: &MockServer, auth: AuthConfig, secrets: &[(&str, &str)
     for (k, v) in secrets {
         store.put_secret(k, &SecretValue::new(v.as_bytes().to_vec())).await.unwrap();
     }
-    let reqwest = build_reqwest(Duration::from_secs(10)).unwrap();
+    // Plain http and loopback (the mock server) are only accepted under a local profile.
+    let policy = EgressPolicy::new(Profile::LocalCore, "tenant-synthetic").allow_insecure_http().unwrap().allow_loopback().unwrap();
+    let reqwest = GuardedClient::build(Duration::from_secs(10), policy).unwrap();
     let mut cfg = HttpClientConfig::new(url::Url::parse(&server.uri()).unwrap());
-    cfg.allow_insecure_http = true;
     cfg.retry = RetryPolicy::immediate(2);
     cfg.quota_markers = vec!["REQUEST_LIMIT_EXCEEDED".into()];
     let auth = Arc::new(Authenticator::new(auth, Arc::new(store), reqwest.clone()));

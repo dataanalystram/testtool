@@ -34,9 +34,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use axiom_config::Profile;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use url::{Host, Url};
+
+/// Re-exported so callers can name the deployment profile a policy is built for.
+pub use axiom_config::Profile;
 
 use crate::ConnectorError;
 
