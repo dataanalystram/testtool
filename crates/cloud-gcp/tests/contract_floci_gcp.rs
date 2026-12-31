@@ -22,9 +22,15 @@ const PROJECT_A: &str = "axiom-ci-tenant-a";
 const PROJECT_B: &str = "axiom-ci-tenant-b";
 const NO_GAPS: &[Gap] = &[];
 
-fn emulator(suite: &str, project: &str) -> Option<GcpEmulator> {
+/// Build the emulator handle and register its project (floci-gcp runs with
+/// `FLOCI_GCP_PROJECTS_STRICT=true` in Stage B, so unregistered projects answer 403).
+async fn emulator(suite: &str, project: &str) -> Option<GcpEmulator> {
     match std::env::var("AXIOM_TEST_GCP_ENDPOINT") {
-        Ok(url) => Some(GcpEmulator::loopback(&url, project).expect("loopback emulator endpoint")),
+        Ok(url) => {
+            let em = GcpEmulator::loopback(&url, project).expect("loopback emulator endpoint");
+            em.ensure_project().await.expect("register project on floci-gcp");
+            Some(em)
+        }
         Err(_) => {
             assert!(
                 std::env::var("AXIOM_REQUIRE_EMULATORS").as_deref() != Ok("1"),
@@ -51,7 +57,7 @@ fn short_id() -> String {
 
 #[tokio::test]
 async fn gcs_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-object-storage", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-object-storage", PROJECT_A).await else { return };
     let bucket = format!("axiom-contract-{}", short_id());
     em.create_bucket(&bucket).await.expect("create bucket on emulator");
     let store = em.storage().await.expect("storage client");
@@ -61,7 +67,7 @@ async fn gcs_contract_on_floci_gcp() {
 
 #[tokio::test]
 async fn secret_manager_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-secrets", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-secrets", PROJECT_A).await else { return };
     let store = em.secret_manager().await.expect("secret manager client");
     let r = contract::secrets(&store, &env("gcp-secretmanager")).await;
     report("gcp", "cloud-contract-secrets", "gcp-secretmanager", &r, NO_GAPS);
@@ -69,7 +75,7 @@ async fn secret_manager_contract_on_floci_gcp() {
 
 #[tokio::test]
 async fn kms_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-encryption", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-encryption", PROJECT_A).await else { return };
     let kms = em.kms().await.expect("kms client");
     let key = kms.ensure_symmetric_key(PROJECT_A, "europe-west1", &format!("ring-{}", short_id()), "contract").await.expect("create key");
     let r = contract::encryption(&kms, &key, &env("gcp-kms")).await;
@@ -78,7 +84,7 @@ async fn kms_contract_on_floci_gcp() {
 
 #[tokio::test]
 async fn pubsub_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-queue", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-queue", PROJECT_A).await else { return };
     let q = em.pubsub().expect("pubsub client");
     let r = contract::message_queue(&q, &env("gcp-pubsub")).await;
     report("gcp", "cloud-contract-queue", "gcp-pubsub", &r, NO_GAPS);
@@ -91,7 +97,7 @@ async fn pubsub_nack_redelivers_immediately() {
     use axiom_cloud::MessageQueueProvider;
     use axiom_cloud::contract::poll_receive;
     use std::time::Duration;
-    let Some(em) = emulator("cloud-gcp-pubsub-nack", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-gcp-pubsub-nack", PROJECT_A).await else { return };
     let q = em.pubsub().expect("pubsub client");
     let name = format!("axiom-nack-{}", short_id());
     q.ensure_queue(&name).await.unwrap();
@@ -122,7 +128,7 @@ async fn pubsub_nack_after_ack_does_not_redeliver() {
     use axiom_cloud::MessageQueueProvider;
     use axiom_cloud::contract::poll_receive;
     use std::time::Duration;
-    let Some(em) = emulator("cloud-gcp-pubsub-nack", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-gcp-pubsub-nack", PROJECT_A).await else { return };
     let q = em.pubsub().expect("pubsub client");
     let name = format!("axiom-acknack-{}", short_id());
     q.ensure_queue(&name).await.unwrap();
@@ -149,7 +155,7 @@ async fn pubsub_nack_after_ack_does_not_redeliver() {
 async fn pubsub_redelivery_after_real_deadline() {
     use axiom_cloud::MessageQueueProvider;
     use std::time::{Duration, Instant};
-    let Some(em) = emulator("cloud-gcp-pubsub-deadline", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-gcp-pubsub-deadline", PROJECT_A).await else { return };
     let q = em.pubsub().expect("pubsub client");
     let name = format!("axiom-deadline-{}", short_id());
     q.ensure_queue(&name).await.unwrap();
@@ -188,8 +194,8 @@ async fn pubsub_redelivery_after_real_deadline() {
 /// isolation: floci-gcp enforces no IAM, so a caller can still name another project.
 #[tokio::test]
 async fn byoc_project_namespace_separation_on_floci_gcp() {
-    let Some(a) = emulator("cloud-byoc-gcp", PROJECT_A) else { return };
-    let b = emulator("cloud-byoc-gcp", PROJECT_B).expect("same endpoint");
+    let Some(a) = emulator("cloud-byoc-gcp", PROJECT_A).await else { return };
+    let b = emulator("cloud-byoc-gcp", PROJECT_B).await.expect("same endpoint");
 
     let name = format!("byoc-{}", short_id());
     let sa = a.secret_manager().await.unwrap();
@@ -227,4 +233,36 @@ async fn byoc_project_namespace_separation_on_floci_gcp() {
     st.put_object(&bucket_a, "doc.txt", Bytes::from_static(b"a"), PutOptions::default()).await.unwrap();
     let missing = st.get_object(&format!("byoc-b-{}", short_id()), "doc.txt").await;
     single("gcp", "cloud-byoc-gcp", "gcp-gcs", "BYOC-03-tenant-bucket-not-shared", missing.is_err(), format!("{:?}", missing.err()));
+}
+
+/// With `FLOCI_GCP_PROJECTS_STRICT=true` (Stage B sets it and `AXIOM_TEST_GCP_PROJECTS_STRICT=1`),
+/// a project that was never registered must be refused, so a mistyped or spoofed project id in a
+/// BYOC profile fails closed instead of silently creating state in a phantom project. Emulator
+/// logic, not IAM.
+#[tokio::test]
+async fn unknown_project_is_refused_in_strict_mode() {
+    use axiom_cloud::MessageQueueProvider;
+    let Ok(url) = std::env::var("AXIOM_TEST_GCP_ENDPOINT") else {
+        record_skipped("cloud-gcp-projects-strict", "gcp-floci", Target::Emulator, "AXIOM_TEST_GCP_ENDPOINT not set");
+        return;
+    };
+    if std::env::var("AXIOM_TEST_GCP_PROJECTS_STRICT").as_deref() != Ok("1") {
+        assert!(
+            std::env::var("AXIOM_REQUIRE_EMULATORS").as_deref() != Ok("1"),
+            "Stage B must run floci-gcp with FLOCI_GCP_PROJECTS_STRICT=true and set AXIOM_TEST_GCP_PROJECTS_STRICT=1"
+        );
+        record_skipped("cloud-gcp-projects-strict", "gcp-floci", Target::Emulator, "projects strict mode not enabled");
+        return;
+    }
+    let ghost = GcpEmulator::loopback(&url, &format!("axiom-ghost-{}", &short_id()[..6])).unwrap();
+    let q = ghost.pubsub().unwrap();
+    let r = q.ensure_queue("axiom-ghost-queue").await;
+    single(
+        "gcp",
+        "cloud-gcp-projects-strict",
+        "gcp-pubsub",
+        "GCP-STRICT-01-unregistered-project-refused",
+        matches!(r, Err(CloudError::PermissionDenied(_))),
+        format!("{:?}", r.err()),
+    );
 }
