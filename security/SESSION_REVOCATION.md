@@ -28,7 +28,7 @@ Spec: <https://openid.net/specs/openid-connect-backchannel-1_0.html>.
 Keycloak client configuration (the clients users sign in through, e.g. the web client):
 Clients → *client* → Settings → Logout settings → **Backchannel logout URL** =
 `https://<axiom host>/api/v1/auth/backchannel-logout`, **Backchannel logout session required** = On
-(sends `sid`). Keycloak documentation: <https://www.keycloak.org/docs/latest/server_admin/#_oidc-logout>.
+(sends `sid`). Keycloak Server Administration Guide, section "OIDC logout": <https://www.keycloak.org/docs/latest/server_admin/>.
 The API is constructed with `RevocationHub::new(set, vec!["<that client id>"], <max access-token lifespan>)
 .with_store(<runtime pool>)`, the same `RevocationSet` passed to `TokenValidator::new`, and
 `AppState::with_revocation_hub(hub)`.
