@@ -315,9 +315,8 @@ async fn start_run(cx: Cx, Path(id): Path<String>) -> Result<(StatusCode, Json<V
     let def = cx.onto(&mut tx).await;
     let sec = cx.security();
     let d = &rule.definition;
-    let side = |s: &str| s.to_string();
-    let left = records::side(&mut tx, &sec, def.as_ref(), &d.object_type, &side(&d.left.source_system)).await;
-    let right = records::side(&mut tx, &sec, def.as_ref(), &d.object_type, &side(&d.right.source_system)).await;
+    let left = records::side(&mut tx, &sec, def.as_ref(), &d.object_type, &d.left.source_system).await;
+    let right = records::side(&mut tx, &sec, def.as_ref(), &d.object_type, &d.right.source_system).await;
     let (left, right) = match (left, right) {
         (Ok(l), Ok(r)) => (l, r),
         (Err(e), _) | (_, Err(e)) => {
@@ -616,7 +615,11 @@ async fn create_plan(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>), A
         let keys: BTreeSet<String> = b
             .rows
             .get(&m.name)
-            .map(|rs| rs.iter().filter_map(|r| r.get(&m.key.source)).filter_map(|v| v.as_str().map(|s| s.trim().to_string()).or_else(|| v.as_number().map(|n| n.to_string()))).collect())
+            .map(|rs| rs.iter().filter_map(|r| r.get(&m.key.source)).filter_map(|v| match v {
+                Value::String(s) => Some(s.trim().to_string()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            }).collect())
             .unwrap_or_default();
         let ex = migrations::existing(&mut tx, &sec, &def, &m.target_object_type, &m.key.target, &keys).await.map_err(|e| cx.internal(&e.to_string()))?;
         existing.insert(m.name.clone(), ex);
