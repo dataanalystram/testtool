@@ -335,7 +335,17 @@ pub async fn drafts(tx: &mut TenantTx, status: Option<DraftStatus>, run: Option<
     rows.iter().map(draft_from).collect()
 }
 
-/// Requester edit: new parameters / rationale / diff; version + 1; back to pending approval.
+/// The labels a draft carries (recomputed from its parameters on every edit).
+#[derive(Debug, Clone)]
+pub struct DraftLabels<'a> {
+    pub classification: &'a str,
+    pub markings: &'a BTreeSet<String>,
+    pub risk_class: &'a str,
+}
+
+/// Requester edit: new parameters / rationale / diff / touched objects and the labels
+/// recomputed from them; version + 1; back to pending approval with any approval state reset.
+/// The `agent_draft_guard` trigger refuses labels lower than the stored ones.
 pub async fn edit_draft(
     tx: &mut TenantTx,
     id: Uuid,
@@ -344,10 +354,12 @@ pub async fn edit_draft(
     rationale: &str,
     diff: &Value,
     touched: &BTreeMap<Uuid, i32>,
+    labels: &DraftLabels<'_>,
 ) -> Result<i32, StoreError> {
     let v: Option<i32> = sqlx::query_scalar(
-        "UPDATE axiom.agent_drafts SET parameters = $3, rationale = $4, diff = $5, touched = $6, status = 'pending_approval',
-                version = version + 1, decided_by = NULL, decided_at = NULL, decision_comment = NULL
+        "UPDATE axiom.agent_drafts SET parameters = $3, rationale = $4, diff = $5, touched = $6, classification = $7, markings = $8,
+                risk_class = $9, status = 'pending_approval', version = version + 1, decided_by = NULL, decided_at = NULL,
+                decision_comment = NULL, approval_ref = NULL, approved_version = NULL
          WHERE id = $1 AND version = $2 AND status IN ('pending_approval', 'changes_requested') RETURNING version",
     )
     .bind(id)
@@ -356,6 +368,9 @@ pub async fn edit_draft(
     .bind(rationale)
     .bind(diff)
     .bind(touched_json(touched))
+    .bind(labels.classification)
+    .bind(labels.markings.iter().cloned().collect::<Vec<String>>())
+    .bind(labels.risk_class)
     .fetch_optional(tx.conn())
     .await?;
     v.ok_or_else(|| StoreError::Conflict("the draft changed or is no longer editable".into()))
