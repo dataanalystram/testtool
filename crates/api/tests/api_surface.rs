@@ -8,11 +8,11 @@
 
 use std::sync::Arc;
 
-use axiom_api::{AppState, RateLimits, router};
+use axiom_api::{AppState, RateLimits, RevocationHub, router};
 use axiom_authorization::Enforcer;
 use axiom_evidence::Evidence;
 use axiom_identity::testing::TestIssuer;
-use axiom_identity::{InMemoryRevocations, StaticJwks, TokenValidator, ValidatorConfig};
+use axiom_identity::{BACKCHANNEL_LOGOUT_EVENT, InMemoryRevocations, RevocationSet, StaticJwks, TokenValidator, ValidatorConfig};
 use axiom_tenancy::{BindingScope, Isolation, TenantBinder, TenantDb};
 use axum::Router;
 use axum::body::Body;
@@ -177,6 +177,75 @@ async fn no_cors_headers_by_default() {
             get.headers.keys().collect::<Vec<_>>(),
             preflight.status,
             preflight.headers.keys().collect::<Vec<_>>()
+        ),
+    );
+}
+
+/// App whose validator consults a RevocationSet fed by the back-channel logout route (no store).
+fn app_with_logout() -> (TestIssuer, Router) {
+    let issuer = TestIssuer::new(ISS, AUD);
+    let set = Arc::new(RevocationSet::new());
+    let validator = TokenValidator::new(ValidatorConfig::new(ISS, AUD), Arc::new(StaticJwks(issuer.jwks())), set.clone());
+    let scope = BindingScope::new("surface-test", Isolation::Pooled, "axiom_surface", "axiom_app").unwrap();
+    let binder = TenantBinder::new("surface-key", vec![7u8; 32], scope).unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_secs(1))
+        .connect_lazy("postgres://axiom_app@127.0.0.1:1/axiom_surface")
+        .unwrap();
+    let hub = Arc::new(RevocationHub::new(set, vec!["axiom-web".into()], 900));
+    let st = AppState::new(validator, Enforcer::new(), TenantDb::pooled(pool, binder), RateLimits::default()).with_revocation_hub(hub);
+    (issuer, router(st))
+}
+
+async fn post_form(app: &Router, path: &str, body: String) -> Resp {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(path)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("x-request-id", "surface-test-0001")
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let content_type = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    Resp { status, content_type, headers, body }
+}
+
+#[tokio::test]
+async fn backchannel_logout_revokes_the_session() {
+    let (issuer, app) = app_with_logout();
+    let tok = issuer.token("alice-surface", TENANT, &["axiom-analyst"]); // sid = sid-alice-surface
+    let before = call(&app, Method::GET, "/api/v1/me", Some(&tok), &[]).await;
+    let n = axiom_identity::testing::now();
+    let logout = issuer.sign(&serde_json::json!({
+        "iss": ISS, "aud": "axiom-web", "iat": n, "exp": n + 120, "jti": "bcl-surface-1",
+        "sid": "sid-alice-surface", "sub": "alice-surface", "events": { BACKCHANNEL_LOGOUT_EVENT: {} },
+    }));
+    let bad = post_form(&app, "/api/v1/auth/backchannel-logout", "logout_token=not.a.jwt".into()).await;
+    let ok_resp = post_form(&app, "/api/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
+    let replay = post_form(&app, "/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
+    let after = call(&app, Method::GET, "/api/v1/me", Some(&tok), &[]).await;
+    let (_, plain) = app();
+    let not_configured = post_form(&plain, "/api/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
+    let no_store = |r: &Resp| r.headers.get("cache-control").is_some_and(|v| v == "no-store");
+    let ok = before.status == StatusCode::OK
+        && is_problem(&bad, 400, "invalid_logout_token")
+        && no_store(&bad)
+        && ok_resp.status == StatusCode::OK
+        && no_store(&ok_resp)
+        && replay.status == StatusCode::OK
+        && is_problem(&after, 401, "unauthenticated")
+        && is_problem(&not_configured, 404, "not_found");
+    record(
+        "SURF-004-backchannel-logout",
+        "valid logout token -> 200 no-store and the session's access token is refused (401); invalid -> 400 problem no-store; replay idempotent; route 404 when not configured",
+        ok,
+        format!(
+            "before={} bad={} {} ok={} replay={} after={} not_configured={}",
+            before.status, bad.status, bad.body, ok_resp.status, replay.status, after.status, not_configured.status
         ),
     );
 }
