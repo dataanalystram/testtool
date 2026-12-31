@@ -429,6 +429,19 @@ async fn governed_write_path_end_to_end() {
             && v2 == v1,
         format!("replay={replay:?} again={again:?} v={v2}"),
     );
+    // DB-enforced: a human without MFA cannot mark an executed draft compensated.
+    let mut tx = as_human(&env.db, env.t, "olga", false, true).await;
+    let no_mfa = store::finish(&mut tx, d.id, DraftStatus::Compensated, d2.execution.as_ref(), d2.compensation.as_ref(), None).await;
+    let _ = tx.rollback().await;
+    let mut tx = as_service(&env.db, env.t).await;
+    let still = store::draft(&mut tx, d.id, false).await.unwrap().map(|x| x.status);
+    tx.rollback().await.unwrap();
+    record(
+        "AG-PG-005b-compensation-needs-mfa",
+        "the draft trigger refuses a non-MFA human's compensation; the draft stays executed",
+        no_mfa.is_err() && still == Some(DraftStatus::Executed),
+        format!("no_mfa={no_mfa:?} still={still:?}"),
+    );
     // Model-call audit holds hashes and counts only.
     let calls: Vec<(String, Option<String>, i32)> =
         sqlx::query_as("SELECT request_sha256, response_sha256, input_tokens FROM axiom.agent_model_calls WHERE run_id = $1")
