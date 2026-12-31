@@ -170,6 +170,12 @@ CREATE TABLE axiom.automation_runs (
     markings       text[] NOT NULL DEFAULT '{}',
     correlation_id text NOT NULL,
     simulated      boolean NOT NULL DEFAULT false CHECK (NOT simulated),
+    -- Manual starts: gating and the workflow condition are evaluated by the worker (never in the
+    -- start request), so the start answer is the same whatever the hidden data says.
+    condition_deferred  boolean NOT NULL DEFAULT false,
+    -- Whether the starter's view of the trigger covered the workflow principal's view when the
+    -- run was created; when false, a starter who is neither owner nor run reviewer sees no outcome.
+    starter_view_covers boolean NOT NULL DEFAULT true,
     created_at     timestamptz NOT NULL DEFAULT clock_timestamp(),
     started_at     timestamptz,
     finished_at    timestamptz,
@@ -192,10 +198,25 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'workflow runs change only with a bound principal' USING ERRCODE = '42501';
     END IF;
+    IF TG_OP = 'INSERT' THEN
+        -- The starter is the bound principal: a human starts as themselves; `trigger:<kind>` runs are
+        -- created only by a service principal (trigger ingestion).
+        IF NEW.started_by LIKE 'trigger:%' THEN
+            IF v_p.principal_kind <> 'service' THEN
+                RAISE EXCEPTION 'trigger runs are created only by the trigger service' USING ERRCODE = '42501';
+            END IF;
+        ELSIF v_p.principal_kind <> 'human' OR NEW.started_by <> v_p.principal_id THEN
+            RAISE EXCEPTION 'a run is started by the bound human' USING ERRCODE = '42501';
+        END IF;
+        IF NEW.status <> 'pending' THEN
+            RAISE EXCEPTION 'a run starts pending' USING ERRCODE = '42501';
+        END IF;
+    END IF;
     IF TG_OP = 'UPDATE' THEN
         IF NEW.id <> OLD.id OR NEW.workflow_id <> OLD.workflow_id OR NEW.version <> OLD.version OR NEW.trigger_key <> OLD.trigger_key
            OR NEW.trigger_ref <> OLD.trigger_ref OR NEW.started_by <> OLD.started_by OR NEW.created_at <> OLD.created_at
-           OR NEW.classification <> OLD.classification OR NEW.markings <> OLD.markings THEN
+           OR NEW.classification <> OLD.classification OR NEW.markings <> OLD.markings
+           OR NEW.condition_deferred <> OLD.condition_deferred OR NEW.starter_view_covers <> OLD.starter_view_covers THEN
             RAISE EXCEPTION 'workflow run identity is immutable' USING ERRCODE = '42501';
         END IF;
         IF OLD.status IN ('succeeded', 'compensated') AND NEW.status <> OLD.status THEN
@@ -234,7 +255,56 @@ CREATE TABLE axiom.automation_run_steps (
     UNIQUE (tenant_id, run_id, seq),
     FOREIGN KEY (tenant_id, run_id) REFERENCES axiom.automation_runs (tenant_id, id)
 );
-CREATE INDEX automation_steps_draft_idx ON axiom.automation_run_steps (tenant_id, draft_id) WHERE draft_id IS NOT NULL;
+CREATE UNIQUE INDEX automation_steps_draft_idx ON axiom.automation_run_steps (tenant_id, draft_id) WHERE draft_id IS NOT NULL;
+
+-- A step's success is tied to the evidence that justifies it (independent of the worker code):
+-- an action step succeeds only when its M5 draft was EXECUTED at its first version (an edited
+-- draft is not the certified action); an approval step only when its approval was approved.
+CREATE FUNCTION axiom.automation_step_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_p record;
+BEGIN
+    SELECT * INTO v_p FROM axiom.current_principal();
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'workflow run steps change only with a bound principal' USING ERRCODE = '42501';
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.status NOT IN ('pending', 'running') THEN
+            RAISE EXCEPTION 'a step starts pending or running' USING ERRCODE = '42501';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.run_id <> OLD.run_id OR NEW.name <> OLD.name OR NEW.seq <> OLD.seq OR NEW.kind <> OLD.kind
+       OR (OLD.draft_id IS NOT NULL AND NEW.draft_id IS DISTINCT FROM OLD.draft_id)
+       OR (OLD.approval_id IS NOT NULL AND NEW.approval_id IS DISTINCT FROM OLD.approval_id) THEN
+        RAISE EXCEPTION 'step identity is immutable' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.status = 'succeeded' AND OLD.status <> 'succeeded' THEN
+        IF NEW.kind = 'action' AND NOT EXISTS (
+               SELECT 1 FROM axiom.agent_drafts d
+               WHERE d.tenant_id = NEW.tenant_id AND d.id = NEW.draft_id AND d.status = 'executed' AND d.version = 1) THEN
+            RAISE EXCEPTION 'an action step succeeds only when its draft was executed as proposed' USING ERRCODE = '42501';
+        END IF;
+        IF NEW.kind = 'approval' AND NOT EXISTS (
+               SELECT 1 FROM axiom.automation_approvals a
+               WHERE a.tenant_id = NEW.tenant_id AND a.id = NEW.approval_id AND a.run_id = NEW.run_id AND a.status = 'approved') THEN
+            RAISE EXCEPTION 'an approval step succeeds only on a recorded approval' USING ERRCODE = '42501';
+        END IF;
+    END IF;
+    IF NEW.status = 'compensated' AND OLD.status <> 'compensated' AND NOT (
+           v_p.principal_kind = 'human' AND v_p.principal_mfa
+           AND EXISTS (SELECT 1 FROM axiom.agent_drafts d
+                       WHERE d.tenant_id = NEW.tenant_id AND d.id = NEW.draft_id AND d.status = 'compensated')) THEN
+        RAISE EXCEPTION 'a step is compensated only by an MFA human after its draft was compensated' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER automation_run_steps_guard BEFORE INSERT OR UPDATE ON axiom.automation_run_steps
+    FOR EACH ROW EXECUTE FUNCTION axiom.automation_step_guard();
 
 CREATE TABLE axiom.automation_approvals (
     tenant_id   uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
@@ -284,8 +354,21 @@ BEGIN
         v_ok := v_p.principal_kind = 'human' AND v_p.principal_mfa AND NOT (v_p.principal_id = ANY (OLD.excluded))
                 AND NEW.decided_by = v_p.principal_id AND NEW.decided_at IS NOT NULL
                 AND 'automation.approve' = ANY (coalesce(v_p.principal_caps, ARRAY[]::text[]));
-    ELSIF OLD.status = 'pending' AND NEW.status IN ('cancelled', 'expired') THEN
-        v_ok := NEW.decided_by IS NULL;
+    ELSIF OLD.status = 'pending' AND NEW.status = 'expired' THEN
+        -- Only the system (the worker) lets an approval expire.
+        v_ok := NEW.decided_by IS NULL AND v_p.principal_kind IN ('agent', 'service');
+    ELSIF OLD.status = 'pending' AND NEW.status = 'cancelled' THEN
+        -- The system, the workflow owner, the run's human starter, or an MFA automation
+        -- administrator (cancelling the run).
+        v_ok := NEW.decided_by IS NULL AND (
+            v_p.principal_kind IN ('agent', 'service')
+            OR (v_p.principal_kind = 'human' AND EXISTS (
+                    SELECT 1 FROM axiom.automation_runs r
+                    JOIN axiom.automation_workflows w ON w.tenant_id = r.tenant_id AND w.workflow_id = r.workflow_id
+                    WHERE r.tenant_id = OLD.tenant_id AND r.id = OLD.run_id
+                      AND v_p.principal_id IN (r.started_by, w.owner_id)))
+            OR (v_p.principal_kind = 'human' AND v_p.principal_mfa
+                AND 'automation.administer' = ANY (coalesce(v_p.principal_caps, ARRAY[]::text[]))));
     END IF;
     IF NOT v_ok THEN
         RAISE EXCEPTION 'automation approval % -> % refused for this principal', OLD.status, NEW.status USING ERRCODE = '42501';
@@ -312,6 +395,127 @@ CREATE TABLE axiom.automation_notifications (
     UNIQUE (tenant_id, run_id, step_name, recipient),
     FOREIGN KEY (tenant_id, run_id) REFERENCES axiom.automation_runs (tenant_id, id)
 );
+
+-- Owner attestation (freshness of the owner's authority). A run acts for its owner with the
+-- owner's rights as last ATTESTED from the owner's own validated token: the snapshot taken when the
+-- workflow was created, refreshed only by the owner (MFA) through the attest route. Runs and
+-- triggers use the attestation only while it is younger than the maximum age enforced in the store
+-- (24 h) and no session revocation of the owner was recorded after it; otherwise no run starts
+-- and in-flight runs pause until the owner re-attests (or the run times out).
+CREATE TABLE axiom.automation_owner_attestations (
+    tenant_id   uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
+    workflow_id text NOT NULL,
+    owner_id    text NOT NULL,
+    snapshot    jsonb NOT NULL CHECK (jsonb_typeof(snapshot) = 'object'),
+    mfa         boolean NOT NULL DEFAULT false,
+    attested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, workflow_id),
+    FOREIGN KEY (tenant_id, workflow_id) REFERENCES axiom.automation_workflows (tenant_id, workflow_id)
+);
+CREATE FUNCTION axiom.automation_attestation_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_p     record;
+    v_owner text;
+BEGIN
+    SELECT * INTO v_p FROM axiom.current_principal();
+    IF NOT FOUND OR v_p.principal_kind <> 'human' THEN
+        RAISE EXCEPTION 'an owner attestation is made only by the bound human owner' USING ERRCODE = '42501';
+    END IF;
+    SELECT w.owner_id INTO v_owner FROM axiom.automation_workflows w WHERE w.tenant_id = NEW.tenant_id AND w.workflow_id = NEW.workflow_id;
+    IF v_owner IS NULL OR v_owner <> v_p.principal_id OR NEW.owner_id <> v_p.principal_id
+       OR NEW.snapshot->>'id' IS DISTINCT FROM v_p.principal_id THEN
+        RAISE EXCEPTION 'only the workflow owner attests for themselves' USING ERRCODE = '42501';
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.workflow_id <> OLD.workflow_id OR NEW.tenant_id <> OLD.tenant_id THEN
+            RAISE EXCEPTION 'attestation identity is immutable' USING ERRCODE = '42501';
+        END IF;
+        IF NOT v_p.principal_mfa THEN
+            RAISE EXCEPTION 'refreshing an owner attestation needs MFA' USING ERRCODE = '42501';
+        END IF;
+    END IF;
+    NEW.mfa := v_p.principal_mfa;
+    NEW.attested_at := clock_timestamp();
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER automation_owner_attestations_guard BEFORE INSERT OR UPDATE ON axiom.automation_owner_attestations
+    FOR EACH ROW EXECUTE FUNCTION axiom.automation_attestation_guard();
+
+-- Simulation log: every simulation is recorded (who, which workflow, when) and the per-principal
+-- rate limit is counted from it.
+CREATE TABLE axiom.automation_simulations (
+    tenant_id    uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
+    id           uuid NOT NULL DEFAULT axiom.new_id(),
+    workflow_id  text NOT NULL,
+    principal_id text NOT NULL CHECK (length(principal_id) BETWEEN 1 AND 256),
+    at           timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, id),
+    FOREIGN KEY (tenant_id, workflow_id) REFERENCES axiom.automation_workflows (tenant_id, workflow_id)
+);
+CREATE INDEX automation_simulations_principal_idx ON axiom.automation_simulations (tenant_id, principal_id, at DESC);
+CREATE FUNCTION axiom.automation_simulation_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_p record;
+BEGIN
+    SELECT * INTO v_p FROM axiom.current_principal();
+    IF NOT FOUND OR NEW.principal_id <> v_p.principal_id THEN
+        RAISE EXCEPTION 'a simulation is logged for the bound principal' USING ERRCODE = '42501';
+    END IF;
+    NEW.at := clock_timestamp();
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER automation_simulations_guard BEFORE INSERT ON axiom.automation_simulations
+    FOR EACH ROW EXECUTE FUNCTION axiom.automation_simulation_guard();
+
+-- Separation of duties on the write path (M5 drafts a workflow run proposed). The M5 draft guard
+-- refuses the requester (= the workflow owner); this guard adds, for drafts referenced by a run
+-- step: the run's starter never decides the draft (approve / reject / request changes) and the
+-- owner never either; and such a draft is never edited by its requester (the certified definition
+-- is what gets approved). Joins through axiom.automation_run_steps (draft_id is unique per tenant).
+CREATE FUNCTION axiom.automation_draft_sod_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_p   record;
+    v_run record;
+BEGIN
+    IF NEW.status = OLD.status AND NEW.version = OLD.version THEN
+        RETURN NEW;
+    END IF;
+    SELECT r.started_by, w.owner_id INTO v_run
+    FROM axiom.automation_run_steps s
+    JOIN axiom.automation_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id
+    JOIN axiom.automation_workflows w ON w.tenant_id = r.tenant_id AND w.workflow_id = r.workflow_id
+    WHERE s.tenant_id = OLD.tenant_id AND s.draft_id = OLD.id;
+    IF NOT FOUND THEN
+        RETURN NEW;
+    END IF;
+    SELECT * INTO v_p FROM axiom.current_principal();
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'agent drafts change only with a bound principal' USING ERRCODE = '42501';
+    END IF;
+    IF OLD.status IN ('pending_approval', 'changes_requested') AND NEW.status IN ('approved', 'rejected', 'changes_requested')
+       AND v_p.principal_id IN (v_run.started_by, v_run.owner_id) THEN
+        RAISE EXCEPTION 'separation of duties: the workflow owner and the run starter never decide a draft their run proposed'
+            USING ERRCODE = '42501';
+    END IF;
+    IF NEW.version <> OLD.version THEN
+        RAISE EXCEPTION 'a draft proposed by a workflow run is decided as proposed; it cannot be edited' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER automation_agent_drafts_sod BEFORE UPDATE ON axiom.agent_drafts
+    FOR EACH ROW EXECUTE FUNCTION axiom.automation_draft_sod_guard();
 
 -- Durable job queue (same semantics as axiom.agent_jobs: SKIP LOCKED leases, attempts counted at
 -- claim, capped backoff, dead letter, idempotent enqueue).
@@ -350,12 +554,15 @@ CREATE TABLE axiom.automation_trigger_cursors (
 SELECT axiom.apply_tenant_rls(t) FROM unnest(ARRAY[
     'axiom.automation_workflows', 'axiom.automation_workflow_versions', 'axiom.automation_kill_switches',
     'axiom.automation_kill_switch_events', 'axiom.automation_runs', 'axiom.automation_run_steps', 'axiom.automation_approvals',
-    'axiom.automation_notifications', 'axiom.automation_jobs', 'axiom.automation_trigger_cursors'
+    'axiom.automation_notifications', 'axiom.automation_jobs', 'axiom.automation_trigger_cursors',
+    'axiom.automation_owner_attestations', 'axiom.automation_simulations'
 ]::regclass[]) AS t;
 
-GRANT SELECT, INSERT ON axiom.automation_workflows, axiom.automation_kill_switch_events, axiom.automation_notifications TO axiom_runtime;
+GRANT SELECT, INSERT ON axiom.automation_workflows, axiom.automation_kill_switch_events, axiom.automation_notifications,
+    axiom.automation_simulations TO axiom_runtime;
 GRANT SELECT, INSERT, UPDATE ON axiom.automation_workflow_versions, axiom.automation_kill_switches, axiom.automation_runs,
-    axiom.automation_run_steps, axiom.automation_approvals, axiom.automation_jobs, axiom.automation_trigger_cursors TO axiom_runtime;
+    axiom.automation_run_steps, axiom.automation_approvals, axiom.automation_jobs, axiom.automation_trigger_cursors,
+    axiom.automation_owner_attestations TO axiom_runtime;
 
 CREATE TRIGGER automation_kill_switch_events_append_only BEFORE UPDATE OR DELETE ON axiom.automation_kill_switch_events
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
@@ -366,6 +573,10 @@ CREATE TRIGGER automation_versions_no_delete BEFORE DELETE ON axiom.automation_w
 CREATE TRIGGER automation_runs_no_delete BEFORE DELETE ON axiom.automation_runs
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
 CREATE TRIGGER automation_run_steps_no_delete BEFORE DELETE ON axiom.automation_run_steps
+    FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
+CREATE TRIGGER automation_simulations_append_only BEFORE UPDATE OR DELETE ON axiom.automation_simulations
+    FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
+CREATE TRIGGER automation_owner_attestations_no_delete BEFORE DELETE ON axiom.automation_owner_attestations
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
 CREATE TRIGGER automation_approvals_no_delete BEFORE DELETE ON axiom.automation_approvals
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
