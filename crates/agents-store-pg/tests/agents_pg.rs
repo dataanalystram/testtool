@@ -471,7 +471,7 @@ async fn crash_recovery_of_in_flight_jobs() {
     let mid = execute(&mut tx, &env.enforcer, &env.agent, &run_row, &dl, Utc::now()).await;
     drop(tx); // crash: no commit
     let (_, v_mid) = customer_health(&env, customer).await;
-    let spent = count(&env, "SELECT count(*) FROM axiom.permit_redemptions WHERE resource_id = $1::text", d.id).await;
+    let spent = count(&env, "SELECT count(*) FROM axiom.permit_redemptions WHERE principal_id = 'risk-analyst' AND resource_id = $1::text", d.id).await;
     // (b) A worker claims the job and dies holding the lease.
     let mut tx = as_service(&env.db, env.t).await;
     let claimed = queue::claim(&mut tx, "w-dead", Duration::from_millis(300), &[JobKind::Execute]).await.unwrap();
