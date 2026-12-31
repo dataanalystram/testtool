@@ -346,6 +346,88 @@ pub struct AgentProfile {
     pub suspended: bool,
 }
 
+/// What an agent session is for (from the agent registry, server-side). Bounds the session in
+/// addition to the agent's [`AgentProfile`] and the human it acts for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentPurpose {
+    pub name: String,
+    /// Markings the purpose may use; the session holds `human markings ∩ allowed_markings`.
+    pub allowed_markings: BTreeSet<String>,
+    /// Highest classification the purpose needs; the session clearance is the lower of this and
+    /// the human's clearance.
+    pub max_classification: Classification,
+    /// `(resource_type, verb)` pairs the purpose allows.
+    pub allowed_actions: BTreeSet<(String, Verb)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AgentSessionError {
+    #[error("agent session expired")]
+    Expired,
+    #[error("an agent session must act for an authenticated human acting for themselves")]
+    NotAHuman,
+    #[error("agent session belongs to another tenant")]
+    TenantMismatch,
+    #[error("invalid agent session: {0}")]
+    Invalid(&'static str),
+}
+
+/// A scoped agent session: one agent, acting for one human, for one purpose, until `expires_at`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSession {
+    pub session_id: String,
+    pub agent_id: String,
+    pub tenant_id: Uuid,
+    pub human: Subject,
+    pub purpose: AgentPurpose,
+    pub expires_at: DateTime<Utc>,
+}
+
+impl AgentSession {
+    /// The principal to authorise the agent's calls with. Its effective access is the
+    /// intersection of: the agent's registry profile, the purpose (actions, markings, ceiling),
+    /// and the human (markings intersected here; every grant re-checked for the human through
+    /// `on_behalf_of`). The agent never gains MFA, and never more markings or clearance than either.
+    pub fn subject(&self, now: DateTime<Utc>) -> Result<Subject, AgentSessionError> {
+        if now >= self.expires_at {
+            return Err(AgentSessionError::Expired);
+        }
+        if self.human.kind != SubjectKind::Human || self.human.on_behalf_of.is_some() {
+            return Err(AgentSessionError::NotAHuman);
+        }
+        if self.human.tenant_id != self.tenant_id {
+            return Err(AgentSessionError::TenantMismatch);
+        }
+        if self.session_id.is_empty() || self.agent_id.is_empty() || self.session_id.contains(',') {
+            return Err(AgentSessionError::Invalid("empty or malformed session/agent id"));
+        }
+        if self.purpose.allowed_actions.iter().any(|(t, _)| t.contains(',') || t.contains(':') && !t.starts_with("tool:")) {
+            return Err(AgentSessionError::Invalid("malformed purpose action"));
+        }
+        let markings: BTreeSet<String> = self.human.markings().intersection(&self.purpose.allowed_markings).cloned().collect();
+        let mut attributes: BTreeMap<String, String> =
+            self.human.attributes.iter().filter(|(k, _)| !k.starts_with("axiom.")).map(|(k, v)| (k.clone(), v.clone())).collect();
+        attributes.insert(PURPOSE_ATTR.into(), self.purpose.name.clone());
+        attributes.insert(SESSION_ATTR.into(), self.session_id.clone());
+        attributes.insert(
+            PURPOSE_ACTIONS_ATTR.into(),
+            self.purpose.allowed_actions.iter().map(|(t, v)| format!("{t}:{}", v.as_str())).collect::<Vec<_>>().join(","),
+        );
+        let subject = Subject {
+            tenant_id: self.tenant_id,
+            id: self.agent_id.clone(),
+            kind: SubjectKind::Agent,
+            roles: self.human.roles.clone(),
+            attributes,
+            clearance: self.human.clearance.min(self.purpose.max_classification),
+            mfa: false,
+            agent_id: Some(self.agent_id.clone()),
+            on_behalf_of: Some(Box::new(self.human.clone())),
+        };
+        Ok(subject.with_markings(markings))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelegatedGrant {
     pub id: String,
@@ -658,6 +740,120 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
                 vec![Condition::OwnerOnly],
                 FieldRule::All,
             ),
+            // M0.2 resource types (C/E requests). Ceilings mirror the entity grants: evidence and
+            // relationships are read like entities (C request: evidence has entity-like ceilings).
+            g(
+                "ontology-admin-relationships",
+                "ontology_admin",
+                resource_types::RELATIONSHIP,
+                &[Verb::Read, Verb::List, Verb::Create, Verb::Update],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "ontology-admin-schema",
+                "ontology_admin",
+                resource_types::ONTOLOGY_SCHEMA,
+                &[Verb::Read, Verb::List, Verb::Create, Verb::Update],
+                Classification::Internal,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "ontology-admin-events",
+                "ontology_admin",
+                resource_types::BUSINESS_EVENT,
+                &[Verb::Read, Verb::List, Verb::Create],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "ontology-admin-evidence",
+                "ontology_admin",
+                resource_types::EVIDENCE,
+                &[Verb::Read, Verb::List, Verb::Create],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-graph",
+                "analyst",
+                resource_types::RELATIONSHIP,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-events",
+                "analyst",
+                resource_types::BUSINESS_EVENT,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-evidence",
+                "analyst",
+                resource_types::EVIDENCE,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-schema",
+                "analyst",
+                resource_types::ONTOLOGY_SCHEMA,
+                &[Verb::Read, Verb::List],
+                Classification::Internal,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-catalog",
+                "analyst",
+                resource_types::CATALOG_ASSET,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-own-access-requests",
+                "analyst",
+                resource_types::ACCESS_REQUEST,
+                &[Verb::Create, Verb::Read],
+                Classification::Confidential,
+                vec![Condition::OwnerOnly],
+                FieldRule::All,
+            ),
+            g("viewer-read-graph", "viewer", resource_types::RELATIONSHIP, &[Verb::Read, Verb::List], Classification::Public, vec![], FieldRule::All),
+            g("viewer-read-evidence", "viewer", resource_types::EVIDENCE, &[Verb::Read, Verb::List], Classification::Public, vec![], FieldRule::All),
+            g("any-read-markings", "analyst", resource_types::MARKING, &[Verb::Read, Verb::List], Classification::Internal, vec![], FieldRule::All),
+            // Access administration: humans with MFA only (and ExpandAccess is human-only anyway).
+            g(
+                "access-admin-requests",
+                "access_admin",
+                resource_types::ACCESS_REQUEST,
+                &[Verb::Read, Verb::List, Verb::Approve, Verb::ExpandAccess],
+                Classification::Restricted,
+                vec![Condition::RequireMfa],
+                FieldRule::All,
+            ),
+            g(
+                "access-admin-markings",
+                "access_admin",
+                resource_types::MARKING,
+                &[Verb::Read, Verb::List, Verb::ExpandAccess],
+                Classification::Restricted,
+                vec![Condition::RequireMfa],
+                FieldRule::All,
+            ),
             g(
                 "auditor-read",
                 "auditor",
@@ -671,7 +867,7 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
         denies: vec![DenyRule {
             id: "no-agent-export".into(),
             resource_type: "*".into(),
-            verbs: verbs(&[Verb::Export, Verb::Administer]),
+            verbs: verbs(&[Verb::Export, Verb::Administer, Verb::ExpandAccess]),
             roles: BTreeSet::new(),
             subject_kinds: [SubjectKindKey::Agent].into_iter().collect(),
         }],
