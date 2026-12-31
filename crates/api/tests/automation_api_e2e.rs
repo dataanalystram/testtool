@@ -38,8 +38,9 @@ const SUITE: &str = "automation-api-e2e";
 const CONTROLS: &[&str] =
     &["DIRECTIVE-M7-AUTOMATION", "SOC2-CC6.1", "SOC2-CC6.3", "SOC2-CC7.2", "SOC2-CC8.1", "ISO27001-A.5.15", "ISO27001-A.8.2", "OWASP-A01"];
 const REALM: &str = "axiom-automationapitest";
-const T_ALPHA: &str = "0193f5a0-0000-7000-8000-0000000a77a0";
-const T_BETA: &str = "0193f5a0-0000-7000-8000-0000000b77a0";
+// Tenant ids are the ones the test realm fixture puts in the users' tokens.
+const T_ALPHA: &str = "0193f5a0-0000-7000-8000-0000000a11a0";
+const T_BETA: &str = "0193f5a0-0000-7000-8000-0000000be7a0";
 const HARNESS: (&str, &str) = ("axiom-test-harness", "axiom-harness-local-only");
 const TOTP_SECRET: &[u8] = b"axiomcitotpsecret0123456789abcdef";
 

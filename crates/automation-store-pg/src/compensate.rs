@@ -45,7 +45,7 @@ pub async fn compensate_run(
     if steps.is_empty() {
         return Err(StoreError::Conflict("the run has no executed step to compensate".into()));
     }
-    steps.sort_by(|a, b| b.seq.cmp(&a.seq));
+    steps.sort_by_key(|s| std::cmp::Reverse(s.seq));
     let mut done = vec![];
     for s in steps {
         let Some(draft_id) = s.draft_id else { continue };

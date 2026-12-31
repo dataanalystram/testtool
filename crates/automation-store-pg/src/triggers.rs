@@ -329,8 +329,11 @@ impl Ingested {
     }
 }
 
-async fn cursor(tx: &mut TenantTx, source: &str) -> Result<(Option<DateTime<Utc>>, Option<Uuid>, Option<i64>), StoreError> {
-    let r: Option<(Option<DateTime<Utc>>, Option<Uuid>, Option<i64>)> =
+/// A source cursor: (last timestamp, last id, last sequence number).
+type Cursor = (Option<DateTime<Utc>>, Option<Uuid>, Option<i64>);
+
+async fn cursor(tx: &mut TenantTx, source: &str) -> Result<Cursor, StoreError> {
+    let r: Option<Cursor> =
         sqlx::query_as("SELECT last_at, last_id, last_seq FROM axiom.automation_trigger_cursors WHERE source = $1 FOR UPDATE")
             .bind(source)
             .fetch_optional(tx.conn())

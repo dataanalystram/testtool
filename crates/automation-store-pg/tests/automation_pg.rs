@@ -103,7 +103,7 @@ fn ontology() -> OntologyDefinition {
         target: "support_ticket".into(),
         parameters: vec![
             prop("ticket", DataType::ObjectRef { object_type: "support_ticket".into() }, true),
-            prop("status", DataType::String, true),
+            prop("status", DataType::Enum { values: vec!["open".into(), "closed".into()] }, true),
         ],
         requires_approval: true,
         rules: vec![ActionRule::ModifyObject {
