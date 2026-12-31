@@ -517,13 +517,10 @@ async fn edit_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Json<
         }
     };
     let rationale = b.rationale.unwrap_or_else(|| d.rationale.clone());
-    let version = match astore::edit_draft(&mut tx, id, b.version, &Value::Object(b.parameters.clone()), &rationale, &dr.plan.diff(), &dr.touched).await {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = tx.rollback().await;
-            return Err(cx.store_err(e, AGENT_DRAFT, Some(id.to_string()), "edit").await);
-        }
-    };
+    if let Err(e) = astore::edit_draft(&mut tx, id, b.version, &Value::Object(b.parameters.clone()), &rationale, &dr.plan.diff(), &dr.touched).await {
+        let _ = tx.rollback().await;
+        return Err(cx.store_err(e, AGENT_DRAFT, Some(id.to_string()), "edit").await);
+    }
     let ev = AuditEvent::new(AGENT_DRAFT, Some(id.to_string()), "edit", AuditDecision::Allow, Outcome::Success)
         .policy(policy_ref)
         .prev_state(d.diff.to_string().as_bytes())
@@ -531,7 +528,6 @@ async fn edit_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Json<
     append(&mut tx, &ev).await.map_err(|e| cx.internal(&e.to_string()))?;
     let (d2, role2) = load_visible(&cx, &mut tx, id, false).await?;
     tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
-    let _ = version;
     Ok(Json(draft_json(&d2, role2)))
 }
 
@@ -695,7 +691,7 @@ async fn compensate_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result
     let marks: BTreeSet<String> = d.markings.iter().cloned().collect();
     let res = action_resource(cx.tenant(), Some(d.id), &d.requested_by, class, &marks);
     let policy_ref = cx.permit_durable(Verb::Approve, &res, "compensate", &mut tx).await?;
-    let comps: Vec<Compensation> = d.compensation.clone().map(serde_json::from_value).transpose().map_err(|e| cx.internal(&e.to_string()))?.unwrap_or_default();
+    let comps: Vec<Compensation> = d.compensation.clone().map(serde_json::from_value::<Vec<Compensation>>).transpose().map_err(|e| cx.internal(&e.to_string()))?.unwrap_or_default();
     if let Err(e) = apply_compensation(&mut tx, id, &comps).await {
         let _ = tx.rollback().await;
         return Err(cx.store_err(e, ONTOLOGY_ACTION, Some(id.to_string()), "compensate").await);
