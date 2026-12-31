@@ -368,8 +368,8 @@ pub async fn ingest_business_events(tx: &mut TenantTx, enforcer: &Enforcer, now:
             out.add(start(tx, policy.clone(), c, &occ, now).await?);
         }
     }
-    let (_, _, _, at) = rows[rows.len() - 1];
-    save_cursor(tx, "business_events", Some(at), Some(rows[rows.len() - 1].0), None).await?;
+    let last = &rows[rows.len() - 1];
+    save_cursor(tx, "business_events", Some(last.3), Some(last.0), None).await?;
     Ok(out)
 }
 
