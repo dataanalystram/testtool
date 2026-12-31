@@ -100,3 +100,10 @@ CREATE INDEX relationships_target_valid_idx ON axiom.relationships (tenant_id, t
 
 SELECT axiom.apply_tenant_rls(t) FROM unnest(ARRAY['axiom.entity_history', 'axiom.business_events']::regclass[]) AS t;
 GRANT SELECT, INSERT ON axiom.entity_history, axiom.business_events TO axiom_runtime;
+
+-- 4. Reverse lookups for evidence (an evidence item is shown only when something citing it is
+--    visible to the caller).
+CREATE INDEX entity_sources_evidence_idx ON axiom.entity_sources (tenant_id, evidence_id) WHERE evidence_id IS NOT NULL;
+CREATE INDEX entities_provenance_evidence_idx ON axiom.entities (tenant_id, (provenance->>'evidence_id')) WHERE provenance ? 'evidence_id';
+CREATE INDEX business_events_evidence_idx ON axiom.business_events (tenant_id, evidence_id) WHERE evidence_id IS NOT NULL;
+CREATE INDEX relationships_evidence_idx ON axiom.relationships USING gin (evidence_ids);

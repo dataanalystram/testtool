@@ -324,11 +324,9 @@ async fn evidence(
     let id = parse_id(&rid, &id)?;
     let sec = sec_for(&st, &p);
     let mut tx = tx!(st, p, rid);
-    let e = store::secure_evidence(tx.conn(), &sec, &[id]).await.map_err(|e| onto_err(&rid, e))?;
+    let e = store::secure_evidence_item(tx.conn(), &sec, id).await.map_err(|e| onto_err(&rid, e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
-    e.into_iter()
-        .next()
-        .map(|e| Json(json!(e)))
+    e.map(|e| Json(json!(e)))
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "evidence not found", &rid))
 }
 

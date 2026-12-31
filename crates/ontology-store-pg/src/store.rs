@@ -758,6 +758,40 @@ pub async fn secure_evidence(conn: &mut PgConnection, sec: &SecurityContext, ids
     Ok(out)
 }
 
+/// How many referencing rows [`secure_evidence_item`] examines per kind of reference.
+const EVIDENCE_REF_LIMIT: i64 = 1_000;
+
+/// One evidence item by id, returned only when (a) the caller may see the evidence itself and
+/// (b) at least one object, link or event that cites it is visible to the caller (review #7):
+/// an object that cites it (source identity or provenance), a business event whose subject is
+/// visible, or a link whose two endpoints are visible. Otherwise `None`, identical to a missing id.
+/// Evidence is still decided with the `entity` grants until the authorization owner adds an
+/// `evidence` resource type (requested; see docs/ontology/M1_ONTOLOGY_ENGINE.md).
+pub async fn secure_evidence_item(conn: &mut PgConnection, sec: &SecurityContext, id: Uuid) -> Result<Option<EvidenceRecord>, OntologyError> {
+    let Some(e) = secure_evidence(conn, sec, &[id]).await?.into_iter().next() else { return Ok(None) };
+    let citing: Vec<Uuid> = sqlx::query_scalar(
+        "(SELECT entity_id FROM axiom.entity_sources WHERE evidence_id = $1 LIMIT $2)
+         UNION (SELECT id FROM axiom.entities WHERE provenance ? 'evidence_id' AND provenance->>'evidence_id' = $1::text LIMIT $2)
+         UNION (SELECT subject_entity_id FROM axiom.business_events WHERE evidence_id = $1 LIMIT $2)",
+    )
+    .bind(id)
+    .bind(EVIDENCE_REF_LIMIT)
+    .fetch_all(&mut *conn)
+    .await?;
+    if objects_by_id(conn, &citing).await?.iter().any(|o| sec.can_see(o)) {
+        return Ok(Some(e));
+    }
+    let pairs: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT source_entity_id, target_entity_id FROM axiom.relationships WHERE evidence_ids @> ARRAY[$1]::uuid[] LIMIT $2")
+            .bind(id)
+            .bind(EVIDENCE_REF_LIMIT)
+            .fetch_all(&mut *conn)
+            .await?;
+    let ends: Vec<Uuid> = pairs.iter().flat_map(|(a, b)| [*a, *b]).collect::<BTreeSet<_>>().into_iter().collect();
+    let visible: BTreeSet<Uuid> = objects_by_id(conn, &ends).await?.into_iter().filter(|o| sec.can_see(o)).map(|o| o.id).collect();
+    Ok(pairs.iter().any(|(a, b)| visible.contains(a) && visible.contains(b)).then_some(e))
+}
+
 /// Record a business event (append-only). The payload is validated against the event type and
 /// the subject must be an object of the event type's subject type. Idempotent on
 /// (source_system, event_type, source_id): a replay returns the id of the stored event.
