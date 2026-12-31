@@ -76,7 +76,6 @@ axiom-agents-store-pg = { path = "crates/agents-store-pg" }
 axiom-assurance = { path = "crates/assurance" }
 axiom-automation = { path = "crates/automation" }
 axiom-automation-store-pg = { path = "crates/automation-store-pg" }
-axiom-server = { path = "crates/server" }
 
 # external (versions resolved and locked in Cargo.lock; see docs/TECH_STACK.md)
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "net", "signal"] }

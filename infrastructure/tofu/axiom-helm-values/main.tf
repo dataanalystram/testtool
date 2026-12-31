@@ -98,6 +98,12 @@ variable "secret_store" {
   type        = string
 }
 
+variable "runtime_secret_k8s_name" {
+  description = "Name of the Kubernetes Secret the External Secrets Operator writes (a name, never a value)."
+  type        = string
+  default     = "axiom-runtime"
+}
+
 variable "secret_names" {
   description = "Secret-manager entry NAMES (never values): database_url, relay_database_url, migrator_database_url, binding_key."
   type        = map(string)
@@ -148,7 +154,7 @@ locals {
       telemetryMode = startswith(var.profile, "byoc-") ? "restricted" : ""
     }
     secrets = {
-      existingSecret = "axiom-runtime"
+      existingSecret = var.runtime_secret_k8s_name
       externalSecret = {
         enabled        = true
         secretStoreRef = { kind = "ClusterSecretStore", name = var.secret_store }

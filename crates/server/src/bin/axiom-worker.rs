@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use axiom_authorization::Enforcer;
 use axiom_authorization::durable::{PERMIT_RETENTION_DEFAULT_DAYS, run_permit_purge};
-use axiom_automation_store_pg::worker::Worker as AutomationWorker;
+use axiom_automation_store_pg::worker::AutomationWorker;
 use axiom_cloud::MessageQueueProvider;
 use axiom_cloud_gcp::{GcpEmulator, PubSubQueue};
 use axiom_config::{AppConfig, CloudProvider, EnvSnapshot, Redacted};

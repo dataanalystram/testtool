@@ -10,6 +10,7 @@
 //! * a schema NEWER than this binary (applied versions the binary does not embed) is refused, so
 //!   a rolled-back image never "migrates" a database forward or backward;
 //! * checksum drift of an applied migration is refused (sqlx verifies checksums).
+//!
 //! Rollback of the application is image-only: migrations are expand/contract, so the previous
 //! image runs against the newer schema (see docs/deploy/M8_DEPLOYMENT.md).
 
