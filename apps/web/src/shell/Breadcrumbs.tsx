@@ -5,8 +5,8 @@ export function Breadcrumbs() {
   const { pathname } = useLocation();
   const mod = moduleByPath(pathname);
   const crumbs: Array<{ label: string; to?: string }> = [{ label: "Axiom", to: "/" }];
-  if (mod && mod.path !== "/") crumbs.push({ label: mod.group }, { label: mod.title });
-  else if (mod) crumbs.push({ label: mod.title });
+  if (pathname === "/") crumbs.push({ label: "Home" });
+  else if (mod) crumbs.push({ label: mod.group }, { label: mod.title });
   else crumbs.push({ label: "Not found" });
   return (
     <nav aria-label="Breadcrumb" className="ax-breadcrumbs">
