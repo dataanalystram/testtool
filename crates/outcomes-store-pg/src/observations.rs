@@ -105,7 +105,7 @@ pub async fn measure(conn: &mut PgConnection, sec: &SecurityContext, name: &str,
             .bind(&res.spec_sha256)
             .bind(vec_of(&markings))
             .bind(classification_str(sec.subject.clearance))
-            .bind(&evidence)
+            .bind(evidence)
             .bind(&sec.subject.id)
             .fetch_one(&mut *conn)
             .await?;

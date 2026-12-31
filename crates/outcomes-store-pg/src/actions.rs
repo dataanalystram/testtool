@@ -81,7 +81,7 @@ pub async fn ingest(conn: &mut PgConnection, sec: &SecurityContext, ev: &ActionT
     .bind(ev.source.as_str())
     .bind(ev.status.as_str())
     .bind(ev.occurred_at)
-    .bind(&ev.outcome)
+    .bind(ev.outcome.clone())
     .bind(ev.recommendation_id)
     .bind(vec_of(&ev.markings))
     .bind(classification_str(ACTION_CLEARANCE))
