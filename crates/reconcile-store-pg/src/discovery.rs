@@ -6,15 +6,27 @@
 //! (`axiom_reconcile::discovery::inventory`: `discover_objects` / `describe_object` only), then
 //! (3) in one transaction stores a metadata-only snapshot when the schema fingerprint changed,
 //! records drift against the previous snapshot (one FACT row per changed object, plus a
-//! `connector.schema.drift_detected` outbox event with references only), enqueues the catalog's
-//! `connector.schema_discovered` event and consumes it into the M3 catalog (idempotent on the
-//! event id) when a catalog source of the same name is registered.
+//! `connector.schema.drift_detected` outbox event with references and the source's labels), and,
+//! ONLY for a source explicitly linked to an M3 catalog source at creation, enqueues the
+//! catalog's `connector.schema_discovered` event (named after the CATALOG source) and consumes it
+//! into the catalog (idempotent on the event id).
+//!
+//! Every run re-checks, before anything is stored:
+//! * the source's labels are at least the connection's (the host's [`ConnectorProvider::labels`];
+//!   unknown labels = refused), so a restricted connection's schema is never published lower;
+//! * for a linked source: the catalog source still has the same connector, the source's labels
+//!   are at least the catalog source's, and the frozen authority of the person who linked it is
+//!   still allowed to update that catalog source under the LIVE tenant policy. A failed link check
+//!   records the snapshot and drift but never touches the catalog (`catalog_refused`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use axiom_authorization::Classification;
+use axiom_agents::definition::HumanSnapshot;
+use axiom_authorization::{Action, Channel, Classification, Enforcer, RequestContext, Resource, Verb, authorize};
 use axiom_catalog::discovery::EVENT_TYPE as SCHEMA_DISCOVERED;
+use axiom_catalog::security::ASSET_RESOURCE;
+use axiom_catalog_store_pg::assets::SourceRow as CatalogSource;
 use axiom_catalog_store_pg::discovery::{IngestReport, ingest};
 use axiom_connector_sdk::Connector;
 use axiom_connector_sdk::runner::EVENT_SCHEMA_DRIFT;
@@ -40,6 +52,11 @@ pub struct SourceRow {
     pub interval_seconds: i32,
     pub classification: Classification,
     pub markings: Vec<String>,
+    /// The linked M3 catalog source (None = no catalog ingest).
+    pub catalog_source_id: Option<Uuid>,
+    /// The linker's frozen authority (never shown).
+    #[serde(skip)]
+    pub catalog_authority: Option<Value>,
     pub enabled: bool,
     pub next_due_at: DateTime<Utc>,
     pub last_run_at: Option<DateTime<Utc>>,
@@ -56,9 +73,13 @@ pub struct NewSource {
     pub interval_seconds: i32,
     pub classification: Classification,
     pub markings: BTreeSet<String>,
+    /// Explicit catalog link: the catalog source and the linker's authority snapshot (the caller
+    /// has checked catalog update rights, the connector and the label floor; the database checks
+    /// the connector and the floor again).
+    pub catalog: Option<(Uuid, HumanSnapshot)>,
 }
 
-const SRC_COLS: &str = "name, connector_id, interval_seconds, classification, markings, enabled, next_due_at, last_run_at, last_status, created_by, created_at";
+const SRC_COLS: &str = "name, connector_id, interval_seconds, classification, markings, catalog_source_id, catalog_authority, enabled, next_due_at, last_run_at, last_status, created_by, created_at";
 
 fn src_row(r: &sqlx::postgres::PgRow) -> Result<SourceRow, StoreError> {
     let class: String = r.try_get("classification")?;
@@ -68,6 +89,8 @@ fn src_row(r: &sqlx::postgres::PgRow) -> Result<SourceRow, StoreError> {
         interval_seconds: r.try_get("interval_seconds")?,
         classification: class_of(&class),
         markings: r.try_get("markings")?,
+        catalog_source_id: r.try_get("catalog_source_id")?,
+        catalog_authority: r.try_get("catalog_authority")?,
         enabled: r.try_get("enabled")?,
         next_due_at: r.try_get("next_due_at")?,
         last_run_at: r.try_get("last_run_at")?,
@@ -80,9 +103,14 @@ fn src_row(r: &sqlx::postgres::PgRow) -> Result<SourceRow, StoreError> {
 /// Register a source (the bound human is its creator). First run: immediately due.
 pub async fn create_source(tx: &mut TenantTx, s: &NewSource, creator: &str) -> Result<SourceRow, StoreError> {
     let sql = format!(
-        "INSERT INTO axiom.discovery_sources (name, connector_id, interval_seconds, classification, markings, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING {SRC_COLS}"
+        "INSERT INTO axiom.discovery_sources (name, connector_id, interval_seconds, classification, markings, created_by,
+             catalog_source_id, catalog_authority)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {SRC_COLS}"
     );
+    let authority = match &s.catalog {
+        Some((_, h)) => Some(serde_json::to_value(h).map_err(json_err)?),
+        None => None,
+    };
     let r = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(&s.name)
         .bind(&s.connector_id)
@@ -90,9 +118,56 @@ pub async fn create_source(tx: &mut TenantTx, s: &NewSource, creator: &str) -> R
         .bind(class_str(s.classification))
         .bind(s.markings.iter().cloned().collect::<Vec<String>>())
         .bind(creator)
+        .bind(s.catalog.as_ref().map(|(id, _)| *id))
+        .bind(authority)
         .fetch_one(tx.conn())
         .await?;
     src_row(&r)
+}
+
+/// A catalog source by id (raw; callers check rights).
+pub async fn catalog_source(tx: &mut TenantTx, id: Uuid) -> Result<Option<CatalogSource>, StoreError> {
+    let all = axiom_catalog_store_pg::assets::list_sources(tx.conn()).await.map_err(|e| StoreError::Database(format!("catalog: {e}")))?;
+    Ok(all.into_iter().find(|c| c.id == id))
+}
+
+/// The labels of a connection, as the host knows them (the floor for its discovery sources).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionLabels {
+    pub classification: Classification,
+    pub markings: BTreeSet<String>,
+}
+
+/// Whether labels `(class, markings)` are at least `floor`.
+pub fn labels_cover(class: Classification, markings: &[String], floor: &ConnectionLabels) -> bool {
+    class >= floor.classification && floor.markings.iter().all(|m| markings.contains(m))
+}
+
+/// Whether a catalog link is still sound: same connector, label floor, catalog source present.
+pub fn link_sound(src: &SourceRow, cat: &CatalogSource) -> Result<(), String> {
+    if cat.connector_id.as_deref() != Some(src.connector_id.as_str()) {
+        return Err("the catalog source's connector no longer matches".into());
+    }
+    if src.classification < cat.classification {
+        return Err("the source is labelled below its catalog source".into());
+    }
+    Ok(())
+}
+
+/// Whether `who` may update catalog source `cat` under the live policy of `tenant`.
+pub fn may_update_catalog(enforcer: &Enforcer, tenant: Uuid, who: &HumanSnapshot, cat: &CatalogSource) -> bool {
+    let res = Resource {
+        tenant_id: tenant,
+        resource_type: ASSET_RESOURCE.into(),
+        id: Some(cat.id.to_string()),
+        owner: None,
+        classification: cat.classification,
+        attributes: BTreeMap::new(),
+        fields: BTreeSet::new(),
+    };
+    let ctx = RequestContext { now: Utc::now(), channel: Channel::Job, approval_ref: None };
+    let policy = enforcer.policy_for(tenant);
+    authorize(&policy, &who.subject(tenant), &Action::new(Verb::Update, ASSET_RESOURCE), &res, &ctx).allowed
 }
 
 pub async fn source(tx: &mut TenantTx, name: &str) -> Result<Option<SourceRow>, StoreError> {
@@ -179,15 +254,37 @@ pub struct RunReport {
     pub snapshot_id: Option<Uuid>,
     pub drift: Vec<ObjectDrift>,
     pub catalog: Option<IngestReport>,
+    /// Why a linked source's catalog ingest was refused on this run (None = not linked or ingested).
+    pub catalog_refused: Option<String>,
 }
 
-/// Record one inventory of `src` (the bound principal is the runner).
-pub async fn record(tx: &mut TenantTx, src: &SourceRow, inv: &Inventory, actor: &str) -> Result<RunReport, StoreError> {
+impl RunReport {
+    fn bare(source: &str, status: String) -> Self {
+        Self { source: source.to_string(), status, snapshot_id: None, drift: vec![], catalog: None, catalog_refused: None }
+    }
+}
+
+fn labels_json(src: &SourceRow) -> (Value, Value) {
+    (json!(class_str(src.classification)), json!(src.markings))
+}
+
+/// Record one inventory of `src` (the bound principal is the runner). `catalog` is the linked
+/// catalog source when this run's link checks passed (None = no catalog ingest); `refused` says
+/// why a linked source's checks failed.
+pub async fn record(
+    tx: &mut TenantTx,
+    src: &SourceRow,
+    inv: &Inventory,
+    actor: &str,
+    catalog: Option<&CatalogSource>,
+    refused: Option<String>,
+) -> Result<RunReport, StoreError> {
     let fp = inv.fingerprint();
     let prev = latest_snapshot(tx, &src.name).await?;
     if prev.as_ref().is_some_and(|(_, p, _)| p.fingerprint() == fp) {
-        return Ok(RunReport { source: src.name.clone(), status: "unchanged".into(), snapshot_id: None, drift: vec![], catalog: None });
+        return Ok(RunReport::bare(&src.name, "unchanged".into()));
     }
+    let (class, marks) = labels_json(src);
     let doc = serde_json::to_value(inv).map_err(json_err)?;
     let snap: Uuid = sqlx::query_scalar(
         "INSERT INTO axiom.discovery_snapshots (source_name, inventory, fingerprint, object_count, taken_by) VALUES ($1, $2, $3, $4, $5)
@@ -221,10 +318,11 @@ pub async fn record(tx: &mut TenantTx, src: &SourceRow, inv: &Inventory, actor: 
             enqueue(
                 tx,
                 &NewEvent {
-                    aggregate_type: "discovery_source".into(),
+                    aggregate_type: "discovery_drift".into(),
                     aggregate_id: id,
                     event_type: EVENT_SCHEMA_DRIFT.into(),
-                    payload: json!({"drift_id": id, "source": src.name, "object": d.object, "change": d.change.as_str(), "breaking": d.breaking}),
+                    payload: json!({"drift_id": id, "source": src.name, "object": d.object, "change": d.change.as_str(), "breaking": d.breaking,
+                                    "classification": class, "markings": marks}),
                     idempotency_key: format!("discovery-drift-{id}"),
                 },
             )
@@ -232,19 +330,31 @@ pub async fn record(tx: &mut TenantTx, src: &SourceRow, inv: &Inventory, actor: 
             .map_err(|e| StoreError::Database(e.to_string()))?;
         }
     }
-    let payload = catalog_payload(&src.name, &snap.to_string(), inv);
-    let doc = serde_json::to_value(&payload).map_err(json_err)?;
-    // The outbox caps payloads (64 KiB): a large schema travels by reference (snapshot id) and is
-    // consumed into the catalog directly below with the same event id.
-    let (event_type, body) = if doc.to_string().len() <= axiom_connector_sdk::runner::MAX_INLINE_PAYLOAD {
-        (SCHEMA_DISCOVERED, doc)
-    } else {
-        (SNAPSHOT_RECORDED, json!({"source_name": src.name, "snapshot_id": snap, "fingerprint": fp, "objects": inv.objects.len()}))
+    // Only a linked source publishes the catalog's event, under the CATALOG source's name; an
+    // unlinked source records a reference-only snapshot event. Both carry the source's labels.
+    let reference = json!({"source_name": src.name, "snapshot_id": snap, "fingerprint": fp, "objects": inv.objects.len(),
+                           "classification": class, "markings": marks});
+    let mut ingest_with = None;
+    let (event_type, body) = match catalog {
+        Some(cat) => {
+            let payload = catalog_payload(&cat.name, &snap.to_string(), inv);
+            let mut doc = serde_json::to_value(&payload).map_err(json_err)?;
+            if let Some(o) = doc.as_object_mut() {
+                o.insert("classification".into(), class.clone());
+                o.insert("markings".into(), marks.clone());
+            }
+            // The outbox caps payloads (64 KiB): a large schema travels by reference (snapshot id)
+            // and is consumed into the catalog directly below with the same event id.
+            let inline = doc.to_string().len() <= axiom_connector_sdk::runner::MAX_INLINE_PAYLOAD;
+            ingest_with = Some(payload);
+            if inline { (SCHEMA_DISCOVERED, doc) } else { (SNAPSHOT_RECORDED, reference) }
+        }
+        None => (SNAPSHOT_RECORDED, reference),
     };
     let event_id = enqueue(
         tx,
         &NewEvent {
-            aggregate_type: "discovery_source".into(),
+            aggregate_type: "discovery_snapshot".into(),
             aggregate_id: snap,
             event_type: event_type.into(),
             payload: body,
@@ -253,19 +363,28 @@ pub async fn record(tx: &mut TenantTx, src: &SourceRow, inv: &Inventory, actor: 
     )
     .await
     .map_err(|e| StoreError::Database(e.to_string()))?;
-    let catalog = match axiom_catalog_store_pg::assets::source_by_name(tx.conn(), &src.name).await {
-        Ok(Some(_)) => Some(ingest(tx.conn(), event_id, &payload, actor).await.map_err(|e| StoreError::Conflict(format!("catalog: {e}")))?),
-        Ok(None) => None,
-        Err(e) => return Err(StoreError::Database(format!("catalog: {e}"))),
+    let catalog = match ingest_with {
+        Some(payload) => Some(ingest(tx.conn(), event_id, &payload, actor).await.map_err(|e| StoreError::Conflict(format!("catalog: {e}")))?),
+        None => None,
     };
     let status = if prev.is_none() { "baseline" } else { "drift" };
-    Ok(RunReport { source: src.name.clone(), status: status.into(), snapshot_id: Some(snap), drift: drifts, catalog })
+    Ok(RunReport {
+        source: src.name.clone(),
+        status: status.into(),
+        snapshot_id: Some(snap),
+        drift: drifts,
+        catalog,
+        catalog_refused: refused,
+    })
 }
 
 /// Supplies the M2 connector of a discovery source (the host wires real connectors with their
 /// secrets; tests supply synthetic ones). `None` = not available on this host.
 pub trait ConnectorProvider: Send + Sync {
     fn connector(&self, tenant: Uuid, source: &SourceRow) -> Option<Arc<dyn Connector>>;
+    /// The labels of the connection behind `source` (its data's classification and markings).
+    /// `None` = unknown: the run is refused (fail closed).
+    fn labels(&self, tenant: Uuid, source: &SourceRow) -> Option<ConnectionLabels>;
 }
 
 /// The scheduled read-only discovery runner (a service principal; never a human's authority).
@@ -274,6 +393,7 @@ pub struct DiscoveryRunner {
     tdb: TenantDb,
     provider: Arc<dyn ConnectorProvider>,
     actor: String,
+    enforcer: Option<Enforcer>,
 }
 
 impl std::fmt::Debug for DiscoveryRunner {
@@ -284,7 +404,31 @@ impl std::fmt::Debug for DiscoveryRunner {
 
 impl DiscoveryRunner {
     pub fn new(tdb: TenantDb, provider: Arc<dyn ConnectorProvider>, actor: &str) -> Self {
-        Self { tdb, provider, actor: actor.to_string() }
+        Self { tdb, provider, actor: actor.to_string(), enforcer: None }
+    }
+
+    /// The enforcer whose live policy re-checks a linked source's catalog authority on every run
+    /// (without one, linked sources never reach the catalog).
+    pub fn with_enforcer(mut self, enforcer: Enforcer) -> Self {
+        self.enforcer = Some(enforcer);
+        self
+    }
+
+    /// The catalog source a linked source may ingest into on this run, or why not.
+    async fn link(&self, tx: &mut TenantTx, tenant: Uuid, src: &SourceRow) -> Result<Option<CatalogSource>, String> {
+        let Some(cid) = src.catalog_source_id else { return Ok(None) };
+        let cat = catalog_source(tx, cid).await.map_err(|e| e.to_string())?.ok_or("the catalog source no longer exists")?;
+        link_sound(src, &cat)?;
+        let who: HumanSnapshot = src
+            .catalog_authority
+            .clone()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .ok_or("the link's authority is unreadable")?;
+        let e = self.enforcer.as_ref().ok_or("catalog authority cannot be checked on this runner")?;
+        if !may_update_catalog(e, tenant, &who, &cat) {
+            return Err("the person who linked the source may no longer update the catalog source".into());
+        }
+        Ok(Some(cat))
     }
 
     fn ctx(&self, tenant: Uuid) -> TenantContext {
@@ -319,24 +463,33 @@ impl DiscoveryRunner {
     }
 
     async fn run_one(&self, tenant: Uuid, src: &SourceRow) -> Result<RunReport, StoreError> {
-        let result = match self.provider.connector(tenant, src) {
-            None => Err("connector not available on this host".to_string()),
-            Some(c) if c.connector_id() != src.connector_id => Err("connector id does not match the source".to_string()),
-            Some(c) => inventory(c.as_ref()).await.map_err(|e| e.to_string()),
+        let floor = self.provider.labels(tenant, src);
+        let result = match (self.provider.connector(tenant, src), floor) {
+            (None, _) => Err("connector not available on this host".to_string()),
+            (Some(c), _) if c.connector_id() != src.connector_id => Err("connector id does not match the source".to_string()),
+            (_, None) => Err("the connection's labels are unknown".to_string()),
+            (_, Some(f)) if !labels_cover(src.classification, &src.markings, &f) => {
+                Err("the source is labelled below its connection".to_string())
+            }
+            (Some(c), Some(_)) => inventory(c.as_ref()).await.map_err(|e| e.to_string()),
         };
         let mut tx = self.tx(tenant).await?;
         let report = match result {
-            Ok(inv) => match record(&mut tx, src, &inv, &self.actor).await {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = tx.rollback().await;
-                    tx = self.tx(tenant).await?;
-                    RunReport { source: src.name.clone(), status: format!("failed: {e}"), snapshot_id: None, drift: vec![], catalog: None }
+            Ok(inv) => {
+                let (cat, refused) = match self.link(&mut tx, tenant, src).await {
+                    Ok(c) => (c, None),
+                    Err(why) => (None, Some(why)),
+                };
+                match record(&mut tx, src, &inv, &self.actor, cat.as_ref(), refused).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let _ = tx.rollback().await;
+                        tx = self.tx(tenant).await?;
+                        RunReport::bare(&src.name, format!("failed: {e}"))
+                    }
                 }
-            },
-            Err(e) => {
-                RunReport { source: src.name.clone(), status: format!("failed: {e}"), snapshot_id: None, drift: vec![], catalog: None }
             }
+            Err(e) => RunReport::bare(&src.name, format!("failed: {e}")),
         };
         let status: String = report.status.chars().take(400).collect();
         sqlx::query("UPDATE axiom.discovery_sources SET last_run_at = now(), last_status = $2 WHERE name = $1")
