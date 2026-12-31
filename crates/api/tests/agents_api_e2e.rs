@@ -520,12 +520,18 @@ async fn agents_api_governed_flow_end_to_end() {
     );
 
     // AGE-007 the worker executes it under the agent session.
+    // Audit and history record the token subject (Keycloak `sub`), not the username.
+    let bob_sub = call(&http, get.clone(), format!("{api}/v1/me"), Some(&bob), &[], None).await.body["subject"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     let before = health(&db, &customer).await;
     let exec = worker.run_until_idle(alpha, 5).await.unwrap();
     let after = health(&db, &customer).await;
     let shown = call(&http, get.clone(), a(&format!("/drafts/{did}")), Some(&olga), &[], None).await;
-    let approved_audit: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_id = $1 AND action = 'approved' AND approval_ref IS NOT NULL AND actor_id = 'bob'")
+    let approved_audit: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_id = $1 AND action = 'approved' AND approval_ref IS NOT NULL AND actor_id = $2")
         .bind(&did)
+        .bind(&bob_sub)
         .fetch_one(&db.admin)
         .await
         .unwrap_or(0);
@@ -536,9 +542,12 @@ async fn agents_api_governed_flow_end_to_end() {
             && after == 30
             && before != 30
             && shown.body["status"] == "executed"
-            && shown.body["history"].as_array().is_some_and(|h| h.iter().any(|x| x["event"] == "approved" && x["actor"] == "bob"))
+            && shown.body["history"]
+                .as_array()
+                .is_some_and(|h| h.iter().any(|x| x["event"] == "approved" && x["actor"] == bob_sub.as_str()))
+            && !bob_sub.is_empty()
             && approved_audit == 1,
-        format!("exec={exec:?} {before}->{after} status={} audit={approved_audit}", shown.body["status"]),
+        format!("exec={exec:?} {before}->{after} status={} audit={approved_audit} history={}", shown.body["status"], shown.body["history"]),
     );
 
     // AGE-008 an MFA steward cannot approve their OWN draft.
