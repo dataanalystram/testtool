@@ -47,6 +47,7 @@ pub struct Resource {
 pub struct OpenApiConnector {
     http: HttpClient,
     manifest: ConnectorManifest,
+    doc: Value,
     resources: BTreeMap<String, Resource>,
 }
 
@@ -188,7 +189,7 @@ impl OpenApiConnector {
             }
             resources.retain(|k, _| inc.contains(&k.as_str()));
         }
-        Ok(Self { http, manifest, resources })
+        Ok(Self { http, manifest, doc, resources })
     }
 
     pub fn resources(&self) -> impl Iterator<Item = &Resource> {
@@ -227,13 +228,14 @@ impl Connector for OpenApiConnector {
         let mut fields: Vec<FieldSchema> = Vec::new();
         if let Some(props) = r.item_schema.get("properties").and_then(Value::as_object) {
             for (name, s) in props {
-                // Field types come from the document; nested $refs are labelled, not expanded.
-                let label_src = match s.get("$ref").and_then(Value::as_str) {
+                // Field types come from the document; a direct $ref is labelled with its target,
+                // allOf compositions are resolved.
+                let resolved = match s.get("$ref").and_then(Value::as_str) {
                     Some(rf) => json!({"type": format!("ref:{}", rf.rsplit('/').next().unwrap_or(rf))}),
-                    None => s.clone(),
+                    None => resolve(&self.doc, s, 0)?,
                 };
-                let null = nullable(s) || !required.contains(&name.as_str());
-                fields.push(field(name, s.get("description").and_then(Value::as_str), &type_label(&label_src), null, false, vec![]));
+                let null = nullable(s) || nullable(&resolved) || !required.contains(&name.as_str());
+                fields.push(field(name, s.get("description").and_then(Value::as_str), &type_label(&resolved), null, false, vec![]));
             }
         }
         let pk = if fields.iter().any(|f| f.name == "id") { vec!["id".to_owned()] } else { vec![] };
