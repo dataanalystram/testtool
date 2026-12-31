@@ -8,10 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+axiom-config = { workspace = true }
 axiom-identity = { workspace = true }
 axiom-authorization = { workspace = true }
 axiom-tenancy = { workspace = true }
 axiom-audit = { workspace = true }
+axiom-ontology = { workspace = true }
+axiom-ontology-store-pg = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }

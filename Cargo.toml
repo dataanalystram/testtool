@@ -13,6 +13,8 @@ members = [
     "crates/cloud-local",
     "crates/cloud-aws",
     "crates/api",
+    "crates/ontology",
+    "crates/ontology-store-pg",
     "crates/cloud-gcp",
     "crates/cloud-azure",
     "crates/contracts",
@@ -42,6 +44,8 @@ axiom-cloud = { path = "crates/cloud" }
 axiom-cloud-local = { path = "crates/cloud-local" }
 axiom-cloud-aws = { path = "crates/cloud-aws" }
 axiom-api = { path = "crates/api" }
+axiom-ontology = { path = "crates/ontology" }
+axiom-ontology-store-pg = { path = "crates/ontology-store-pg" }
 axiom-cloud-gcp = { path = "crates/cloud-gcp" }
 axiom-cloud-azure = { path = "crates/cloud-azure" }
 axiom-contracts = { path = "crates/contracts" }
@@ -71,6 +75,8 @@ bytes = "1"
 aes-gcm = "0.10"
 rand = "0.8"
 proptest = "1"
+# Ontology YAML import/export (maintained serde_yaml fork; MIT OR Apache-2.0)
+serde_norway = "0.9"
 aws-lc-rs = "1"
 aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
 aws-sdk-sqs = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest", "default-https-client"] }
