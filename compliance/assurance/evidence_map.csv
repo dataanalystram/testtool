@@ -60,3 +60,4 @@ assurance-controls,ACC-DEPS-,AX-VUL-001,cargo audit (RustSec) and npm audit of t
 assurance-controls,ACC-SBOM-,AX-SDLC-003,CycloneDX SBOM generated for Rust (Cargo.lock) and npm (package-lock.json)
 assurance-controls,ACC-LICENSE-,AX-SDLC-005,Licence policy for Rust (cargo deny licenses) and npm (compliance/assurance/license_policy.json)
 assurance-controls,ACC-NAMES,AX-SDLC-007,Forbidden-name guard on added lines (hashed list; names are never committed)
+assurance-api-e2e,,AX-GOV-011,"Assurance API: only authorised principals read readiness data; denials and reads audited (assurance_api_e2e.rs)"
