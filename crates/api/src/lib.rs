@@ -555,14 +555,23 @@ async fn create_entity(
         }
     };
     let policy_ref = permit.decision().policy_ref();
-    let auth = st.inner.enforcer.redeem(permit, &subject, &action, &resource, &c).map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
+    // Mutations consume their permit in the durable ledger inside the business transaction
+    // (single use across API instances; spent only if the write commits).
+    let mut tx = st.inner.tdb.begin_as(&ctx, &bound_principal(&p)).await.map_err(|e| tenancy_err(&rid, e))?;
+    let auth = match st.inner.enforcer.redeem_durable(permit, &subject, &action, &resource, &c, &mut tx).await {
+        Ok(auth) => auth,
+        Err(e) => {
+            let _ = tx.rollback().await;
+            return Err(ApiError::internal(&rid, &e.to_string()));
+        }
+    };
     if auth.ensure_may_commit().is_err() {
+        let _ = tx.rollback().await;
         return Ok((
             StatusCode::OK,
             Json(json!({"dry_run": true, "would_create": {"object_type": object_type, "classification": class_s}})),
         ));
     }
-    let mut tx = st.inner.tdb.begin_as(&ctx, &bound_principal(&p)).await.map_err(|e| tenancy_err(&rid, e))?;
     let type_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM axiom.object_types WHERE api_name = $1 ORDER BY version DESC LIMIT 1")
         .bind(object_type)
         .fetch_optional(tx.conn())
