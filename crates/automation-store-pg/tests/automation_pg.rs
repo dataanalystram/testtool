@@ -28,12 +28,13 @@ use axiom_agents_store_pg::store::{self as astore, DraftRow};
 use axiom_agents_store_pg::worker::Worker;
 use axiom_authorization::durable::APPROVE_CAPABILITY as AUTHZ_APPROVE;
 use axiom_authorization::{
-    Action, ApprovalRequest, Channel, Classification, Enforcer, RequestContext, Subject, SubjectKind, Verb, default_policy,
+    Action, ApprovalRequest, Channel, Classification, Enforcer, FieldRule, RequestContext, RoleGrant, Subject, SubjectKind, Verb,
+    default_policy,
 };
 use axiom_automation::definition::WorkflowDefinition;
 use axiom_automation::policy::{ADMINISTER_CAPABILITY, APPROVE_CAPABILITY, CERTIFY_CAPABILITY, automation_grants};
 use axiom_automation::runtime::RunStatus;
-use axiom_automation_store_pg::context::RunContext;
+use axiom_automation_store_pg::context::{OwnerState, RunContext};
 use axiom_automation_store_pg::triggers::{self, Occurrence, StartOutcome};
 use axiom_automation_store_pg::worker::{AutomationWorker, Processed};
 use axiom_automation_store_pg::{StoreError, compensate, definitions, kill, queue, runs, simulate};
@@ -953,5 +954,321 @@ async fn ap_010_rejected_draft_fails_run_and_reports() {
         "a rejected M5 draft fails the run (nothing executed, so failed, not compensating) and reports action_taken status cancelled",
         rr.status == RunStatus::Failed && ev["status"] == "cancelled",
         format!("status={:?} ev={ev}", rr.status),
+    );
+}
+
+fn denied<T: std::fmt::Debug>(r: &Result<T, sqlx::Error>) -> bool {
+    matches!(r, Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("42501"))
+}
+
+/// Run raw SQL as a principal and roll back.
+async fn sql_as(env: &Env, who: &str, kind: ActorType, mfa: bool, caps: &[&str], sql: &str, id: Uuid) -> Result<u64, sqlx::Error> {
+    let mut p = BoundPrincipal::new(who, kind, mfa);
+    for c in caps {
+        p = p.with_capability(c);
+    }
+    let mut tx = env.db.tdb.begin_as(&tctx(env.t, who, kind), &p).await.unwrap();
+    let r = sqlx::query(sqlx::AssertSqlSafe(sql.to_string())).bind(id).execute(tx.conn()).await.map(|r| r.rows_affected());
+    let _ = tx.rollback().await;
+    r
+}
+
+#[tokio::test]
+async fn ap_011_run_starter_never_decides_their_runs_draft() {
+    let env = setup().await;
+    let customer = id_of(&env, "customer", "Customer November").await;
+    let ctx = publish(&env, &manual_wf("starter_sod", json!([lower_step()])), &olga(&[])).await;
+    // mira (MFA admin, holds the M5 reviewer grant) starts a run of olga's workflow.
+    let r = created(&start_manual(&env, &ctx, "k-011", json!({"customer": customer}), "mira").await);
+    let r2 = created(&start_manual(&env, &ctx, "k-011b", json!({"customer": customer}), "mira").await);
+    env.worker.run_until_idle(env.t, 5).await.unwrap();
+    let d = draft(&env, steps(&env, r).await[0].draft_id.unwrap()).await;
+    let mira = subject(env.t, "mira", "axiom_admin", Classification::Restricted, true);
+    let by_starter = approve_draft(&env, &d, &mira).await;
+    let raw_reject = sql_as(
+        &env,
+        "mira",
+        ActorType::Human,
+        true,
+        &[],
+        "UPDATE axiom.agent_drafts SET status = 'rejected', decided_by = 'mira', decided_at = now() WHERE id = $1",
+        d.id,
+    )
+    .await;
+    let raw_changes = sql_as(
+        &env,
+        "mira",
+        ActorType::Human,
+        true,
+        &[],
+        "UPDATE axiom.agent_drafts SET status = 'changes_requested', decided_by = 'mira', decided_at = now() WHERE id = $1",
+        d.id,
+    )
+    .await;
+    // m8: the requester (owner) cannot edit an automation draft before it is decided.
+    let owner_edit = sql_as(
+        &env,
+        "olga",
+        ActorType::Human,
+        false,
+        &[],
+        "UPDATE axiom.agent_drafts SET version = version + 1, parameters = parameters || '{\"new_health_score\": 1}'::jsonb WHERE id = $1",
+        d.id,
+    )
+    .await;
+    // m2: an action step cannot be marked succeeded while its draft is not executed.
+    let early = sql_as(
+        &env,
+        AGENT,
+        ActorType::Agent,
+        false,
+        &[],
+        "UPDATE axiom.automation_run_steps SET status = 'succeeded' WHERE run_id = $1 AND kind = 'action'",
+        r2,
+    )
+    .await;
+    let bob = subject(env.t, "bob", "axiom_admin", Classification::Restricted, true);
+    let by_bob = approve_draft(&env, &d, &bob).await;
+    env.m5.run_until_idle(env.t, 5).await.unwrap();
+    env.worker.wake_waiting(env.t).await.unwrap();
+    env.worker.run_until_idle(env.t, 5).await.unwrap();
+    let st = run(&env, r).await.status;
+    record(
+        "AP-011a-starter-sod",
+        "the run's starter (an MFA reviewer) cannot approve, reject or request changes on the draft their run proposed (DB 42501); the owner cannot edit it; an action step cannot succeed before its draft executed; a different MFA human approves and the run succeeds",
+        by_starter.is_err()
+            && denied(&raw_reject)
+            && denied(&raw_changes)
+            && denied(&owner_edit)
+            && denied(&early)
+            && by_bob.is_ok()
+            && st == RunStatus::Succeeded,
+        format!(
+            "starter={by_starter:?} reject={raw_reject:?} changes={raw_changes:?} edit={owner_edit:?} early={early:?} bob={by_bob:?} st={st:?}"
+        ),
+    );
+    // m3: a run's starter is the bound principal; trigger runs only by the trigger service.
+    let mut tx = as_human(&env.db, env.t, "mallory", false, &[]).await;
+    let occ = Occurrence {
+        kind: "manual".into(),
+        key: "manual:k-011c".into(),
+        trigger_ref: json!({"inputs": {"customer": customer}}),
+        started_by: "olga".into(),
+    };
+    let spoofed = triggers::start(&mut tx, env.enforcer.policy_for(env.t), &ctx, &occ, Utc::now()).await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "mallory", false, &[]).await;
+    let occ = Occurrence { started_by: "trigger:schedule".into(), key: "manual:k-011d".into(), ..occ };
+    let fake_trigger = triggers::start(&mut tx, env.enforcer.policy_for(env.t), &ctx, &occ, Utc::now()).await;
+    let _ = tx.rollback().await;
+    // m3: approval cancel / expire only by the system, the owner, the starter or an MFA admin.
+    let gate_wf = manual_wf("cancel_sod", json!([{"name": "gate", "kind": "approval", "summary": "hold (synthetic)"}]));
+    let gate = publish(&env, &gate_wf, &olga(&[])).await;
+    let g = created(&start_manual(&env, &gate, "k-011e", json!({"customer": customer}), "olga").await);
+    env.worker.run_until_idle(env.t, 5).await.unwrap();
+    let a = steps(&env, g).await[0].approval_id.unwrap();
+    let cancel_sql = "UPDATE axiom.automation_approvals SET status = 'cancelled' WHERE id = $1";
+    let by_other = sql_as(&env, "mallory", ActorType::Human, true, &[], cancel_sql, a).await;
+    let expire_sql = "UPDATE axiom.automation_approvals SET status = 'expired' WHERE id = $1";
+    let expire_by_owner = sql_as(&env, "olga", ActorType::Human, false, &[], expire_sql, a).await;
+    let by_owner = sql_as(&env, "olga", ActorType::Human, false, &[], cancel_sql, a).await;
+    let by_admin = sql_as(&env, "bob", ActorType::Human, true, &[ADMINISTER_CAPABILITY], cancel_sql, a).await;
+    record(
+        "AP-011b-starter-binding-and-cancel",
+        "a human cannot start a run as someone else or as a trigger (DB 42501); a pending approval is cancelled only by the owner / starter / MFA admin / system, and expired only by the system",
+        matches!(spoofed, Err(StoreError::Forbidden(_)))
+            && matches!(fake_trigger, Err(StoreError::Forbidden(_)))
+            && denied(&by_other)
+            && denied(&expire_by_owner)
+            && matches!(by_owner, Ok(1))
+            && matches!(by_admin, Ok(1)),
+        format!("spoofed={spoofed:?} fake={fake_trigger:?} other={by_other:?} expire={expire_by_owner:?} owner={by_owner:?} admin={by_admin:?}"),
+    );
+}
+
+#[tokio::test]
+async fn ap_012_hidden_fields_never_reach_a_reader() {
+    let env = setup().await;
+    let customer = id_of(&env, "customer", "Customer November").await;
+    // Two certified workflows whose conditions disagree over health_score.
+    let mut lo = manual_wf("leak_lo", json!([{"name": "tell", "kind": "notify", "recipients": ["owner", "initiator"], "message": "x"}]));
+    lo["condition"] = json!("inputs.customer.properties.health_score < 1000");
+    let mut hi = lo.clone();
+    hi["id"] = json!("leak_hi");
+    hi["condition"] = json!("inputs.customer.properties.health_score < 0");
+    let lo = publish(&env, &lo, &olga(&[])).await;
+    let hi = publish(&env, &hi, &olga(&[])).await;
+    // rita reads customers with health_score redacted (role field rule); olga sees it.
+    let mut p = default_policy(env.t);
+    p.roles.push(RoleGrant {
+        id: "redacted-reader".into(),
+        role: "redacted_reader".into(),
+        resource_type: "entity".into(),
+        verbs: [Verb::Read, Verb::List].into_iter().collect(),
+        max_classification: Classification::Confidential,
+        conditions: vec![],
+        fields: FieldRule::Except(["health_score".to_string()].into_iter().collect()),
+    });
+    let rita_s = subject(env.t, "rita", "redacted_reader", Classification::Confidential, false);
+    let rita = SecurityContext::new(rita_s, Arc::new(p), BTreeSet::new());
+    let owner = SecurityContext::new(
+        subject(env.t, "olga", "ontology_admin", Classification::Confidential, false),
+        env.enforcer.policy_for(env.t),
+        BTreeSet::new(),
+    );
+    let inputs = json!({"inputs": {"customer": customer}});
+    let mut tx = as_human(&env.db, env.t, "rita", false, &[]).await;
+    let pol = env.enforcer.policy_for(env.t);
+    let r_lo = simulate::simulate(&mut tx, pol.clone(), &lo, &rita, "manual", &inputs, Utc::now()).await.unwrap();
+    let r_hi = simulate::simulate(&mut tx, pol.clone(), &hi, &rita, "manual", &inputs, Utc::now()).await.unwrap();
+    let o_lo = simulate::simulate(&mut tx, pol.clone(), &lo, &owner, "manual", &inputs, Utc::now()).await.unwrap();
+    let o_hi = simulate::simulate(&mut tx, pol.clone(), &hi, &owner, "manual", &inputs, Utc::now()).await.unwrap();
+    tx.rollback().await.unwrap();
+    let strip = |s: &simulate::Simulation| (s.condition_holds, s.steps.clone(), s.result.clone(), s.proposed_drafts, s.withheld.clone());
+    record(
+        "AP-012a-simulation-withholds",
+        "for a reader with the field redacted, simulations of workflows whose conditions differ on that field are indistinguishable (result withheld, no condition, no steps); the owner sees condition true / false",
+        strip(&r_lo) == strip(&r_hi)
+            && r_lo.result == "withheld"
+            && r_lo.condition_holds.is_none()
+            && r_lo.steps.is_empty()
+            && o_lo.condition_holds == Some(true)
+            && o_hi.condition_holds == Some(false)
+            && o_hi.result == "condition_false",
+        format!("r_lo={r_lo:?} r_hi={r_hi:?} o_lo={o_lo:?} o_hi={o_hi:?}"),
+    );
+    // Manual starts: the same outcome whatever the condition says; the coverage is recorded.
+    let s_lo = start_as(&env, &lo, "rita", "manual:k-012a", &rita, json!({"customer": customer})).await;
+    let s_hi = start_as(&env, &hi, "rita", "manual:k-012b", &rita, json!({"customer": customer})).await;
+    let s_own = start_as(&env, &hi, "olga", "manual:k-012c", &owner, json!({"customer": customer})).await;
+    let again = start_as(&env, &hi, "olga", "manual:k-012c", &owner, json!({"customer": customer})).await;
+    let reused = start_as(&env, &hi, "olga", "manual:k-012c", &owner, json!({"customer": customer, "note": "other body"})).await;
+    let (id_lo, id_hi, id_own) = (created(&s_lo), created(&s_hi), created(&s_own));
+    env.worker.run_until_idle(env.t, 10).await.unwrap();
+    let (rl, rh, ro) = (run(&env, id_lo).await, run(&env, id_hi).await, run(&env, id_own).await);
+    let rita_notes = count(&env, "SELECT count(*) FROM axiom.automation_notifications WHERE tenant_id = $1 AND recipient = 'rita'").await;
+    record(
+        "AP-012b-start-is-uniform",
+        "both starts are Created whatever the condition; rita's view did not cover the principal's (recorded), olga's did; the worker evaluates the condition (succeeded vs cancelled:condition_false); rita gets no notification; same key + same body = Duplicate, different body = KeyReused",
+        rl.condition_deferred
+            && !rl.starter_view_covers
+            && !rh.starter_view_covers
+            && ro.starter_view_covers
+            && rl.status == RunStatus::Succeeded
+            && rh.status == RunStatus::Cancelled
+            && rh.outcome.as_deref() == Some("condition_false")
+            && rita_notes == 0
+            && again == StartOutcome::Duplicate(id_own)
+            && reused == StartOutcome::KeyReused(id_own),
+        format!("lo={:?}/{} hi={:?}/{:?}/{} own={} notes={rita_notes} again={again:?} reused={reused:?}", rl.status, rl.starter_view_covers, rh.status, rh.outcome, rh.starter_view_covers, ro.starter_view_covers),
+    );
+}
+
+async fn load_ctx(env: &Env, wf: &str) -> RunContext {
+    let mut tx = as_service(&env.db, env.t).await;
+    let v = definitions::published(&mut tx, wf).await.unwrap().unwrap();
+    let c = RunContext::load(&mut tx, v).await.unwrap();
+    tx.rollback().await.unwrap();
+    c
+}
+
+async fn start_as(env: &Env, ctx: &RunContext, who: &str, key: &str, sec: &SecurityContext, inputs: Value) -> StartOutcome {
+    let mut tx = as_human(&env.db, env.t, who, false, &[]).await;
+    let occ = Occurrence { kind: "manual".into(), key: key.into(), trigger_ref: json!({"inputs": inputs}), started_by: who.into() };
+    let o = triggers::start_manual(&mut tx, env.enforcer.policy_for(env.t), ctx, &occ, sec, Utc::now()).await.unwrap();
+    tx.commit().await.unwrap();
+    o
+}
+
+async fn backdate_attestation(env: &Env, wf: &str, hours: i64) {
+    let mut c = env.db.admin.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *c).await.unwrap();
+    let sql = "UPDATE axiom.automation_owner_attestations SET attested_at = now() - make_interval(hours => $2)
+               WHERE tenant_id = $1 AND workflow_id = $3";
+    sqlx::query(sql).bind(env.t).bind(i32::try_from(hours).unwrap()).bind(wf).execute(&mut *c).await.unwrap();
+    c.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn ap_013_owner_authority_must_stay_fresh() {
+    let env = setup().await;
+    let customer = id_of(&env, "customer", "Customer November").await;
+    let wf = manual_wf("fresh_check", json!([{"name": "gate", "kind": "approval", "summary": "hold (synthetic)"}]));
+    let ctx = publish(&env, &wf, &olga(&[])).await;
+    let r1 = created(&start_manual(&env, &ctx, "k-013a", json!({"customer": customer}), "olga").await);
+    env.worker.run_until_idle(env.t, 5).await.unwrap();
+    // The attestation passes its maximum age: no new run; the in-flight run pauses.
+    backdate_attestation(&env, "fresh_check", 25).await;
+    let ctx = load_ctx(&env, "fresh_check").await;
+    let expired = start_manual(&env, &ctx, "k-013b", json!({"customer": customer}), "olga").await;
+    env.worker.wake_waiting(env.t).await.unwrap();
+    let paused = env.worker.run_until_idle(env.t, 1).await.unwrap();
+    let marker = run(&env, r1).await.outcome;
+    // Only the owner refreshes, and only with MFA.
+    let mut tx = as_human(&env.db, env.t, "olga", false, &[]).await;
+    let no_mfa = definitions::attest(&mut tx, "fresh_check", &olga(&[])).await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "bob", true, &[]).await;
+    let mut b = olga(&[]);
+    b.id = "bob".into();
+    let foreign = definitions::attest(&mut tx, "fresh_check", &b).await;
+    let _ = tx.rollback().await;
+    let raw_foreign = sql_as(
+        &env,
+        "bob",
+        ActorType::Human,
+        true,
+        &[],
+        "UPDATE axiom.automation_owner_attestations SET attested_at = now() WHERE workflow_id = 'fresh_check' AND $1 IS NOT NULL",
+        Uuid::nil(),
+    )
+    .await;
+    let mut tx = as_human(&env.db, env.t, "olga", true, &[]).await;
+    let refreshed = definitions::attest(&mut tx, "fresh_check", &olga(&[])).await;
+    tx.commit().await.unwrap();
+    env.worker.wake_waiting(env.t).await.unwrap();
+    env.worker.run_until_idle(env.t, 1).await.unwrap();
+    let resumed = run(&env, r1).await;
+    record(
+        "AP-013a-attestation-max-age",
+        "after 24 h without re-attestation no run starts (OwnerStale) and the in-flight run pauses with outcome paused:owner_attestation_expired; refresh needs the owner with MFA (DB 42501 otherwise); after it the run resumes",
+        expired == StartOutcome::OwnerStale(OwnerState::Expired)
+            && matches!(paused.as_slice(), [Processed::Paused { .. }])
+            && marker.as_deref() == Some("paused:owner_attestation_expired")
+            && matches!(no_mfa, Err(StoreError::Forbidden(_)))
+            && matches!(foreign, Err(StoreError::Forbidden(_)))
+            && denied(&raw_foreign)
+            && refreshed.is_ok()
+            && resumed.outcome.is_none()
+            && resumed.status == RunStatus::WaitingForApproval,
+        format!("expired={expired:?} paused={paused:?} marker={marker:?} no_mfa={no_mfa:?} foreign={foreign:?} raw={raw_foreign:?} refreshed={refreshed:?} resumed={:?}/{:?}", resumed.status, resumed.outcome),
+    );
+    // A session revocation recorded for the owner after the attestation stops the workflow too.
+    let revoke = "SELECT axiom.record_session_revocation('https://idp.example.test/realms/axiom', NULL, 'olga', 'logout-ap013',
+                  clock_timestamp(), 3600)";
+    sqlx::query(revoke).execute(&env.db.admin).await.unwrap();
+    let ctx = load_ctx(&env, "fresh_check").await;
+    let revoked = start_manual(&env, &ctx, "k-013c", json!({"customer": customer}), "olga").await;
+    env.worker.wake_waiting(env.t).await.unwrap();
+    env.worker.run_until_idle(env.t, 1).await.unwrap();
+    let marker2 = run(&env, r1).await.outcome;
+    let mut tx = as_human(&env.db, env.t, "olga", true, &[]).await;
+    definitions::attest(&mut tx, "fresh_check", &olga(&[])).await.unwrap();
+    tx.commit().await.unwrap();
+    let ctx = load_ctx(&env, "fresh_check").await;
+    let again = start_manual(&env, &ctx, "k-013d", json!({"customer": customer}), "olga").await;
+    let suppressed = count(
+        &env,
+        "SELECT count(*) FROM axiom.audit_events WHERE tenant_id = $1 AND action = 'trigger_suppressed' AND decision_policy LIKE 'automation:owner_%'",
+    )
+    .await;
+    record(
+        "AP-013b-owner-revocation",
+        "a session revocation of the owner after the attestation: no run starts (OwnerStale Revoked), in-flight runs pause (paused:owner_session_revoked), audited; a fresh attestation resumes",
+        revoked == StartOutcome::OwnerStale(OwnerState::Revoked)
+            && marker2.as_deref() == Some("paused:owner_session_revoked")
+            && matches!(again, StartOutcome::Created(_))
+            && suppressed >= 2,
+        format!("revoked={revoked:?} marker={marker2:?} again={again:?} suppressed={suppressed}"),
     );
 }
