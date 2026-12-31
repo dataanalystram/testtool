@@ -152,7 +152,7 @@ impl Worker {
             Ok(s) => s,
             Err(e) => {
                 let mut tx = self.svc_tx(tenant, &corr).await?;
-                store::set_run_status(&mut tx, run.id, "failed", Some(&format!("session:{e}")), None, run.tokens).await?;
+                store::set_run_status(&mut tx, run.id, "failed", Some(format!("session:{e}").as_str()), None, run.tokens).await?;
                 let done = queue::complete(&mut tx, job.id, &self.worker_id).await?;
                 if !done {
                     tx.rollback().await?;
@@ -229,7 +229,7 @@ impl Worker {
             RunStatus::ModelUnavailable(_) => "failed",
         };
         let tokens = i64::try_from(outcome.tokens).unwrap_or(i64::MAX);
-        store::set_run_status(&mut tx, run.id, status, Some(&outcome.status.code()), Some(&outcome.summary), tokens).await?;
+        store::set_run_status(&mut tx, run.id, status, Some(outcome.status.code().as_str()), Some(outcome.summary.as_str()), tokens).await?;
         let ev = AuditEvent::new(AGENT_RUN, Some(run.id.to_string()), "plan", AuditDecision::Allow, Outcome::Success)
             .policy(outcome.status.code());
         append(&mut tx, &ev).await?;
@@ -280,7 +280,7 @@ impl Worker {
                 let mut tx = self.agent_tx(tenant, &agent.def.agent_id, &corr).await?;
                 let current = store::draft(&mut tx, draft.id, true).await?.ok_or(StoreError::NotFound)?;
                 if current.status == DraftStatus::Approved {
-                    store::finish(&mut tx, draft.id, DraftStatus::Failed, None, None, Some(&reason)).await?;
+                    store::finish(&mut tx, draft.id, DraftStatus::Failed, None, None, Some(reason.as_str())).await?;
                     enqueue(
                         &mut tx,
                         &NewEvent {
