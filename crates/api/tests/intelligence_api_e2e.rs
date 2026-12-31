@@ -430,14 +430,8 @@ async fn intelligence_routes_http_security() {
     // intelligence route family.
     let customer_path = format!("/v1/intelligence/customers/{customer}");
     let mut statuses = Vec::new();
-    for (i, path) in [
-        "/v1/intelligence/questions",
-        "/v1/intelligence/insights",
-        &format!("/v1/intelligence/customers/{customer}"),
-        "/v1/intelligence/metrics",
-    ]
-    .iter()
-    .enumerate()
+    for (i, path) in
+        ["/v1/intelligence/questions", "/v1/intelligence/insights", customer_path.as_str(), "/v1/intelligence/metrics"].iter().enumerate()
     {
         let corr = format!("corr-ia-tenant-mm-{i}");
         let r =
