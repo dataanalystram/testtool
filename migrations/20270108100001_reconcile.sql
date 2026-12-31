@@ -44,6 +44,85 @@ CREATE TABLE axiom.reconcile_rules (
 CREATE TRIGGER reconcile_rules_author BEFORE INSERT ON axiom.reconcile_rules
     FOR EACH ROW EXECUTE FUNCTION axiom.reconcile_actor_guard('created_by', 'human');
 
+-- Explicit edit grants: the author of a rule's CURRENT latest version lets another person add the
+-- next version. A grant names the version it was given on, so it lapses when a newer version is
+-- added (the new version's author decides again).
+CREATE TABLE axiom.reconcile_rule_editors (
+    tenant_id    uuid NOT NULL DEFAULT axiom.current_tenant() REFERENCES axiom.tenants (id),
+    rule_id      text NOT NULL,
+    rule_version integer NOT NULL,
+    principal_id text NOT NULL CHECK (length(principal_id) BETWEEN 1 AND 256),
+    granted_by   text NOT NULL CHECK (length(granted_by) BETWEEN 1 AND 256),
+    granted_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, rule_id, rule_version, principal_id),
+    FOREIGN KEY (tenant_id, rule_id, rule_version) REFERENCES axiom.reconcile_rules (tenant_id, rule_id, version),
+    CHECK (principal_id <> granted_by)
+);
+CREATE TRIGGER reconcile_rule_editors_granter BEFORE INSERT ON axiom.reconcile_rule_editors
+    FOR EACH ROW EXECUTE FUNCTION axiom.reconcile_actor_guard('granted_by', 'human');
+
+-- Only the author of the latest version may grant, and only on the latest version.
+CREATE FUNCTION axiom.reconcile_rule_editor_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_latest record;
+BEGIN
+    SELECT version, created_by INTO v_latest FROM axiom.reconcile_rules
+     WHERE tenant_id = NEW.tenant_id AND rule_id = NEW.rule_id ORDER BY version DESC LIMIT 1;
+    IF NOT FOUND OR v_latest.version <> NEW.rule_version OR v_latest.created_by IS DISTINCT FROM NEW.granted_by THEN
+        RAISE EXCEPTION 'only the author of a rule''s latest version grants edits on it' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER reconcile_rule_editors_guard BEFORE INSERT ON axiom.reconcile_rule_editors
+    FOR EACH ROW EXECUTE FUNCTION axiom.reconcile_rule_editor_guard();
+
+-- A rule id is taken by its first version. A later version must be the next number and come from
+-- the author of the current latest version or a person that author granted edits on it. A
+-- version number at or below the latest is a unique violation (409 on the API); anything else is
+-- refused (42501). The API creates new rules under server-generated ids, so a caller never learns
+-- whether an id they cannot see exists.
+CREATE FUNCTION axiom.reconcile_rule_version_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_p      record;
+    v_latest record;
+BEGIN
+    SELECT * INTO v_p FROM axiom.current_principal();
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'rule versions are written only with a bound principal' USING ERRCODE = '42501';
+    END IF;
+    SELECT version, created_by INTO v_latest FROM axiom.reconcile_rules
+     WHERE tenant_id = NEW.tenant_id AND rule_id = NEW.rule_id ORDER BY version DESC LIMIT 1;
+    IF NOT FOUND THEN
+        IF NEW.version <> 1 THEN
+            RAISE EXCEPTION 'a new rule starts at version 1' USING ERRCODE = '42501';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.version <= v_latest.version THEN
+        RAISE EXCEPTION 'rule version already exists' USING ERRCODE = '23505';
+    END IF;
+    IF NEW.version <> v_latest.version + 1 THEN
+        RAISE EXCEPTION 'rule versions are contiguous' USING ERRCODE = '42501';
+    END IF;
+    IF v_latest.created_by = v_p.principal_id OR EXISTS (
+        SELECT 1 FROM axiom.reconcile_rule_editors e
+         WHERE e.tenant_id = NEW.tenant_id AND e.rule_id = NEW.rule_id AND e.rule_version = v_latest.version
+           AND e.principal_id = v_p.principal_id) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'only the author of the latest version (or a person they granted edits) adds a version' USING ERRCODE = '42501';
+END
+$$;
+CREATE TRIGGER reconcile_rules_version_guard BEFORE INSERT ON axiom.reconcile_rules
+    FOR EACH ROW EXECUTE FUNCTION axiom.reconcile_rule_version_guard();
+
 -- A run: what its starter saw. `input_entities` lists every record that was visible to the
 -- starter and compared (a later reader sees the run only when they can see all of them).
 CREATE TABLE axiom.reconcile_runs (
@@ -108,16 +187,55 @@ CREATE TABLE axiom.discovery_sources (
     interval_seconds integer NOT NULL CHECK (interval_seconds BETWEEN 300 AND 604800),
     classification   text NOT NULL CHECK (classification IN ('public', 'internal', 'confidential', 'restricted')),
     markings         text[] NOT NULL DEFAULT '{}',
+    -- The M3 catalog source this source feeds (NULL = snapshots and drift only, no catalog
+    -- ingest). Set only at creation, by a person holding catalog update rights on it, and only
+    -- when its connector matches; `catalog_authority` is that person's frozen authority
+    -- (re-checked against the live policy on every run).
+    catalog_source_id uuid,
+    catalog_authority jsonb CHECK (catalog_authority IS NULL OR jsonb_typeof(catalog_authority) = 'object'),
     enabled          boolean NOT NULL DEFAULT true,
     next_due_at      timestamptz NOT NULL DEFAULT now(),
     last_run_at      timestamptz,
     last_status      text CHECK (last_status IS NULL OR length(last_status) <= 400),
     created_by       text NOT NULL,
     created_at       timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (tenant_id, name)
+    PRIMARY KEY (tenant_id, name),
+    FOREIGN KEY (tenant_id, catalog_source_id) REFERENCES axiom.catalog_sources (tenant_id, id),
+    CHECK ((catalog_source_id IS NULL) = (catalog_authority IS NULL))
 );
 CREATE TRIGGER discovery_sources_creator BEFORE INSERT ON axiom.discovery_sources
     FOR EACH ROW EXECUTE FUNCTION axiom.reconcile_actor_guard('created_by', 'human');
+
+-- Classification order (unknown = above restricted: fail closed).
+CREATE FUNCTION axiom.reconcile_class_rank(p text) RETURNS integer
+    LANGUAGE sql IMMUTABLE
+    SET search_path = pg_catalog, pg_temp
+AS $$ SELECT COALESCE(array_position(ARRAY['public', 'internal', 'confidential', 'restricted'], p), 99) $$;
+
+-- A catalog link needs the catalog source's connector and labels at least the catalog source's.
+CREATE FUNCTION axiom.discovery_source_link_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_c record;
+BEGIN
+    IF NEW.catalog_source_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+    SELECT connector_id, classification INTO v_c FROM axiom.catalog_sources
+     WHERE tenant_id = NEW.tenant_id AND id = NEW.catalog_source_id;
+    IF NOT FOUND OR v_c.connector_id IS DISTINCT FROM NEW.connector_id THEN
+        RAISE EXCEPTION 'a discovery source links only to a catalog source of the same connector' USING ERRCODE = '42501';
+    END IF;
+    IF axiom.reconcile_class_rank(NEW.classification) < axiom.reconcile_class_rank(v_c.classification) THEN
+        RAISE EXCEPTION 'a discovery source is labelled at least as high as its catalog source' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER discovery_sources_link_guard BEFORE INSERT ON axiom.discovery_sources
+    FOR EACH ROW EXECUTE FUNCTION axiom.discovery_source_link_guard();
 
 -- Snapshots of a source's schema (metadata only: names, types, nullability; never records).
 CREATE TABLE axiom.discovery_snapshots (
@@ -180,15 +298,17 @@ CREATE TRIGGER migration_plans_author BEFORE INSERT ON axiom.migration_plans
     FOR EACH ROW EXECUTE FUNCTION axiom.reconcile_actor_guard('created_by', 'human');
 
 SELECT axiom.apply_tenant_rls(t) FROM unnest(ARRAY[
-    'axiom.reconcile_rules', 'axiom.reconcile_runs', 'axiom.reconcile_findings', 'axiom.reconcile_fix_proposals',
+    'axiom.reconcile_rules', 'axiom.reconcile_rule_editors', 'axiom.reconcile_runs', 'axiom.reconcile_findings', 'axiom.reconcile_fix_proposals',
     'axiom.discovery_sources', 'axiom.discovery_snapshots', 'axiom.discovery_drift', 'axiom.migration_plans'
 ]::regclass[]) AS t;
 
-GRANT SELECT, INSERT ON axiom.reconcile_rules, axiom.reconcile_runs, axiom.reconcile_findings, axiom.reconcile_fix_proposals,
+GRANT SELECT, INSERT ON axiom.reconcile_rules, axiom.reconcile_rule_editors, axiom.reconcile_runs, axiom.reconcile_findings, axiom.reconcile_fix_proposals,
     axiom.discovery_snapshots, axiom.discovery_drift, axiom.migration_plans TO axiom_runtime;
 GRANT SELECT, INSERT, UPDATE ON axiom.discovery_sources TO axiom_runtime;
 
 CREATE TRIGGER reconcile_rules_append_only BEFORE UPDATE OR DELETE ON axiom.reconcile_rules
+    FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
+CREATE TRIGGER reconcile_rule_editors_append_only BEFORE UPDATE OR DELETE ON axiom.reconcile_rule_editors
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
 CREATE TRIGGER reconcile_runs_append_only BEFORE UPDATE OR DELETE ON axiom.reconcile_runs
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
@@ -205,7 +325,7 @@ CREATE TRIGGER migration_plans_append_only BEFORE UPDATE OR DELETE ON axiom.migr
 CREATE TRIGGER discovery_sources_no_delete BEFORE DELETE ON axiom.discovery_sources
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
 
--- Discovery sources: identity and labels are immutable once created; the runner advances only
+-- Discovery sources: identity, labels and catalog link are immutable once created; the runner advances only
 -- the schedule / status columns.
 CREATE FUNCTION axiom.discovery_source_update_guard() RETURNS trigger
     LANGUAGE plpgsql
@@ -213,7 +333,8 @@ CREATE FUNCTION axiom.discovery_source_update_guard() RETURNS trigger
 AS $$
 BEGIN
     IF NEW.name <> OLD.name OR NEW.connector_id <> OLD.connector_id OR NEW.classification <> OLD.classification
-       OR NEW.markings <> OLD.markings OR NEW.created_by <> OLD.created_by OR NEW.created_at <> OLD.created_at THEN
+       OR NEW.markings <> OLD.markings OR NEW.created_by <> OLD.created_by OR NEW.created_at <> OLD.created_at
+       OR NEW.catalog_source_id IS DISTINCT FROM OLD.catalog_source_id OR NEW.catalog_authority IS DISTINCT FROM OLD.catalog_authority THEN
         RAISE EXCEPTION 'a discovery source''s identity and labels are immutable' USING ERRCODE = '42501';
     END IF;
     RETURN NEW;
