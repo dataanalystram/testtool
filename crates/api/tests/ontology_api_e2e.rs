@@ -334,8 +334,15 @@ async fn ontology_routes_http_security() {
         ["/v1/ontology".to_string(), format!("/v1/objects/{customer}"), format!("/v1/objects/{customer}/graph")].iter().enumerate()
     {
         let corr = format!("corr-oa-tenant-mm-{i}");
-        let r =
-            call(&http, Method::GET, format!("{local}{path}"), &alice, &[("x-axiom-tenant", T_BETA), ("x-request-id", &corr)], None).await;
+        let r = call(
+            &http,
+            Method::GET,
+            format!("{local}{path}"),
+            &alice,
+            &[("x-axiom-tenant", T_BETA), ("x-request-id", corr.as_str())],
+            None,
+        )
+        .await;
         statuses.push((r.status, code(&r).to_string(), corr));
     }
     let rows = audit_rows(&db, T_ALPHA).await;
