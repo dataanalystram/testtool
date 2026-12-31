@@ -27,8 +27,8 @@ axiom-agents-store-pg = { workspace = true }
 axiom-assurance = { workspace = true }
 axiom-automation = { workspace = true }
 axiom-automation-store-pg = { workspace = true }
-axiom-reconcile = { path = "../reconcile" }
-axiom-reconcile-store-pg = { path = "../reconcile-store-pg" }
+axiom-reconcile = { workspace = true }
+axiom-reconcile-store-pg = { workspace = true }
 axiom-events = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
@@ -57,7 +57,7 @@ axiom-identity = { workspace = true, features = ["test-support"] }
 tower = { workspace = true }
 hmac = "0.12"
 sha2 = { workspace = true }
-axiom-connector-sdk = { path = "../connector-sdk" }
+axiom-connector-sdk = { workspace = true }
 
 [lints]
 workspace = true

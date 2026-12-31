@@ -8,13 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-axiom-reconcile = { path = "../reconcile" }
+axiom-reconcile = { workspace = true }
 axiom-agents = { workspace = true }
 axiom-agents-store-pg = { workspace = true }
 axiom-authorization = { workspace = true }
 axiom-catalog = { workspace = true }
 axiom-catalog-store-pg = { workspace = true }
-axiom-connector-sdk = { path = "../connector-sdk" }
+axiom-connector-sdk = { workspace = true }
 axiom-events = { workspace = true }
 axiom-ontology = { workspace = true }
 axiom-tenancy = { workspace = true }

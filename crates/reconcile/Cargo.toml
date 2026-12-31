@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 axiom-authorization = { workspace = true }
 axiom-ontology = { workspace = true }
-axiom-connector-sdk = { path = "../connector-sdk" }
+axiom-connector-sdk = { workspace = true }
 axiom-catalog = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
