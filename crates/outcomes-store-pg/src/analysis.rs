@@ -7,6 +7,7 @@ use axiom_outcomes::actions::{ActionTaken, Recommendation};
 use axiom_outcomes::attribution::{self, Attribution};
 use axiom_outcomes::observe::Observation;
 use axiom_outcomes::progress::{self, Progress};
+use axiom_outcomes::spec::Window;
 use chrono::NaiveDate;
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -54,4 +55,18 @@ pub async fn report_for(
     let progress = progress::evaluate(&ov.spec, &o, &a, today);
     let attribution = attribution::attribute(&ov.spec, &o, &a, &rc);
     Ok(OutcomeReport { outcome: ov, progress, attribution, observations: obs, actions: acts, recommendations: recs })
+}
+
+/// The contracted basis of one billing period for one reader: the attribution computed from
+/// the reader-visible observations and actions dated inside `period` only (an action or a
+/// measurement outside the period never moves the period's fee).
+pub async fn contract_basis(conn: &mut PgConnection, sec: &SecurityContext, ov: &OutcomeVersion, period: Window) -> Result<Attribution, Error> {
+    let r = reader(sec);
+    let obs = observations::visible_for(conn, &r, &ov.name, ov.version).await?;
+    let acts = actions::visible_for(conn, &r, &ov.name).await?;
+    let recs = recommendations::visible_for(conn, &r, &ov.name).await?;
+    let o: Vec<&Observation> = obs.iter().filter(|o| period.contains(o.observed_at.date_naive())).collect();
+    let a: Vec<&ActionTaken> = acts.iter().filter(|a| period.contains(a.event.occurred_at.date_naive())).collect();
+    let rc: Vec<&Recommendation> = recs.iter().collect();
+    Ok(attribution::attribute(&ov.spec, &o, &a, &rc))
 }

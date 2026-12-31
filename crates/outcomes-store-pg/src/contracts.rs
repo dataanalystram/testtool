@@ -70,9 +70,11 @@ fn visible(sec: &SecurityContext, c: &ContractVersion) -> bool {
 /// Validate and save a new version of the contract the document names, authored by the caller.
 pub async fn save(conn: &mut PgConnection, sec: &SecurityContext, body: &[u8]) -> Result<ContractVersion, Error> {
     let spec = OutcomeContractSpec::parse_json(body).map_err(Error::Invalid)?;
-    if definitions::get(conn, sec, &spec.outcome, Some(spec.outcome_version)).await?.is_none() {
+    let Some(ov) = definitions::get(conn, sec, &spec.outcome, Some(spec.outcome_version)).await? else {
         return Err(Error::Invalid(vec![Issue::new("outcome", "no such outcome version")]));
-    }
+    };
+    // Currency / unit reconciliation: no implicit exchange rate.
+    spec.check_outcome(&ov.spec, ov.version).map_err(Error::Invalid)?;
     // A name whose newest version is hidden from the caller cannot be extended.
     if get(conn, sec, &spec.name, None).await?.is_none() {
         let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.outcome_contracts WHERE name = $1)")
