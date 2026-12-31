@@ -30,7 +30,13 @@ impl RevocationHub {
     /// clients users sign in through, e.g. the web client). `max_token_lifetime_secs`: the longest
     /// access-token lifetime in the realm (revocations are kept at least that long).
     pub fn new(set: Arc<RevocationSet>, audiences: Vec<String>, max_token_lifetime_secs: i64) -> Self {
-        Self { set, store: None, audiences, max_token_lifetime_secs: max_token_lifetime_secs.clamp(60, 172_800), last_id: AtomicI64::new(0) }
+        Self {
+            set,
+            store: None,
+            audiences,
+            max_token_lifetime_secs: max_token_lifetime_secs.clamp(60, 172_800),
+            last_id: AtomicI64::new(0),
+        }
     }
 
     /// Share revocations through PostgreSQL (runtime role; no tenant binding needed).

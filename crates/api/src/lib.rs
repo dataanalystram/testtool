@@ -265,8 +265,7 @@ async fn backchannel_logout(State(st): State<AppState>, req: Request) -> Respons
     };
     let invalid = |why: &str| {
         tracing::warn!(correlation_id = %rid.0, reason = %why, "back-channel logout rejected");
-        let mut r =
-            ApiError::new(StatusCode::BAD_REQUEST, error_codes::INVALID_LOGOUT_TOKEN, "invalid logout token", &rid).into_response();
+        let mut r = ApiError::new(StatusCode::BAD_REQUEST, error_codes::INVALID_LOGOUT_TOKEN, "invalid logout token", &rid).into_response();
         r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         r
     };

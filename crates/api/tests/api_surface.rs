@@ -216,18 +216,18 @@ async fn post_form(app: &Router, path: &str, body: String) -> Resp {
 
 #[tokio::test]
 async fn backchannel_logout_revokes_the_session() {
-    let (issuer, app) = app_with_logout();
+    let (issuer, srv) = app_with_logout();
     let tok = issuer.token("alice-surface", TENANT, &["axiom-analyst"]); // sid = sid-alice-surface
-    let before = call(&app, Method::GET, "/api/v1/me", Some(&tok), &[]).await;
+    let before = call(&srv, Method::GET, "/api/v1/me", Some(&tok), &[]).await;
     let n = axiom_identity::testing::now();
     let logout = issuer.sign(&serde_json::json!({
         "iss": ISS, "aud": "axiom-web", "iat": n, "exp": n + 120, "jti": "bcl-surface-1",
         "sid": "sid-alice-surface", "sub": "alice-surface", "events": { BACKCHANNEL_LOGOUT_EVENT: {} },
     }));
-    let bad = post_form(&app, "/api/v1/auth/backchannel-logout", "logout_token=not.a.jwt".into()).await;
-    let ok_resp = post_form(&app, "/api/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
-    let replay = post_form(&app, "/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
-    let after = call(&app, Method::GET, "/api/v1/me", Some(&tok), &[]).await;
+    let bad = post_form(&srv, "/api/v1/auth/backchannel-logout", "logout_token=not.a.jwt".into()).await;
+    let ok_resp = post_form(&srv, "/api/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
+    let replay = post_form(&srv, "/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
+    let after = call(&srv, Method::GET, "/api/v1/me", Some(&tok), &[]).await;
     let (_, plain) = app();
     let not_configured = post_form(&plain, "/api/v1/auth/backchannel-logout", format!("logout_token={logout}")).await;
     let no_store = |r: &Resp| r.headers.get("cache-control").is_some_and(|v| v == "no-store");

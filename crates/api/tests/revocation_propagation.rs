@@ -31,8 +31,15 @@ async fn logout_on_one_instance_revokes_everywhere() {
     let b = RevocationHub::new(Arc::new(RevocationSet::new()), vec!["axiom-web".into()], 900)
         .with_store(db.pool_for("axiom_app", 2, None).await);
     let iss = "https://id.test.invalid/realms/axiom".to_string();
-    let ev = LogoutEvent { issuer: iss.clone(), session_id: Some("sid-p1".into()), subject: Some("u1".into()), token_id: "jti-p1".into(), issued_at: now() };
-    let sub_only = LogoutEvent { issuer: iss.clone(), session_id: None, subject: Some("u2".into()), token_id: "jti-p2".into(), issued_at: now() };
+    let ev = LogoutEvent {
+        issuer: iss.clone(),
+        session_id: Some("sid-p1".into()),
+        subject: Some("u1".into()),
+        token_id: "jti-p1".into(),
+        issued_at: now(),
+    };
+    let sub_only =
+        LogoutEvent { issuer: iss.clone(), session_id: None, subject: Some("u2".into()), token_id: "jti-p2".into(), issued_at: now() };
 
     let b_before = b.set().is_revoked(Some("sid-p1"), None);
     a.record(&ev).await.unwrap();
