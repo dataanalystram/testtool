@@ -551,6 +551,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-agents-store-pg"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-agents",
+ "axiom-audit",
+ "axiom-authorization",
+ "axiom-catalog",
+ "axiom-catalog-store-pg",
+ "axiom-events",
+ "axiom-evidence",
+ "axiom-model-gateway",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-api"
 version = "0.1.0"
 dependencies = [
