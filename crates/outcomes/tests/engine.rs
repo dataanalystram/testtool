@@ -187,7 +187,10 @@ fn attribution_golden_before_after() {
     // Contracted: 2% of the measured improvement valued at 0.01 EUR per KPI unit = 960.00 EUR, DERIVED.
     let c = contract();
     let e = ledger::contracted(&s, 1, &c, 1, &r).unwrap();
-    assert_eq!((e.kind, e.amount.to_string(), e.label, e.currency.as_str()), (EntryKind::Contracted, "960.000000".into(), Label::Derived, "EUR"));
+    assert_eq!(
+        (e.kind, e.amount.to_string(), e.label, e.currency.as_str()),
+        (EntryKind::Contracted, "960.000000".into(), Label::Derived, "EUR")
+    );
     assert!(e.markings.contains("finance"));
 }
 

@@ -187,7 +187,12 @@ pub fn from_outcome(name: &str, version: i32, title: &str, p: &Progress, today: 
         created_at: day_start(today),
         status: FeedStatus::Open,
         remind_at: None,
-        links: vec![LinkRef { kind: "outcome", id: name.to_string(), label: title.to_string(), preview: format!("Outcome {name} v{version}") }],
+        links: vec![LinkRef {
+            kind: "outcome",
+            id: name.to_string(),
+            label: title.to_string(),
+            preview: format!("Outcome {name} v{version}"),
+        }],
         label,
         markings: p.markings.clone(),
     })
@@ -210,7 +215,5 @@ pub fn apply_state(items: &mut [FeedItem], states: &BTreeMap<String, (FeedStatus
 
 /// Order: Signal first, then open before reminded before done, then newest, then id.
 pub fn sort(items: &mut [FeedItem]) {
-    items.sort_by(|a, b| {
-        b.signal.cmp(&a.signal).then(a.status.cmp(&b.status)).then(b.created_at.cmp(&a.created_at)).then(a.id.cmp(&b.id))
-    });
+    items.sort_by(|a, b| b.signal.cmp(&a.signal).then(a.status.cmp(&b.status)).then(b.created_at.cmp(&a.created_at)).then(a.id.cmp(&b.id)));
 }

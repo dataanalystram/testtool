@@ -94,7 +94,13 @@ pub struct Attribution {
     pub clearance: Classification,
 }
 
-fn latest_in<'a>(obs: &[&'a Observation], series: Series, from: DateTime<Utc>, to: DateTime<Utc>, from_inclusive: bool) -> Option<&'a Observation> {
+fn latest_in<'a>(
+    obs: &[&'a Observation],
+    series: Series,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    from_inclusive: bool,
+) -> Option<&'a Observation> {
     obs.iter()
         .copied()
         .filter(|o| o.series == series)

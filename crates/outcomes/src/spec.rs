@@ -212,7 +212,10 @@ pub struct OutcomeSpec {
 /// `^[a-z][a-z0-9_]{0,62}$` (the same rule as metric and ontology names).
 pub fn valid_name(s: &str) -> bool {
     let b = s.as_bytes();
-    !b.is_empty() && b.len() <= 63 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+    !b.is_empty()
+        && b.len() <= 63
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
 fn text(issues: &mut Vec<Issue>, path: &str, v: &str, min: usize, max: usize) {
@@ -375,7 +378,9 @@ impl OutcomeSpec {
         match self.direction {
             MetricDirection::Increase => v >= self.target.value,
             MetricDirection::Decrease => v <= self.target.value,
-            MetricDirection::Maintain => v.checked_sub(self.target.value).and_then(Decimal::checked_abs).is_ok_and(|d| d <= self.target.tolerance),
+            MetricDirection::Maintain => {
+                v.checked_sub(self.target.value).and_then(Decimal::checked_abs).is_ok_and(|d| d <= self.target.tolerance)
+            }
         }
     }
 }
