@@ -42,8 +42,8 @@ pub enum FeedKind {
 #[serde(rename_all = "snake_case")]
 pub enum FeedStatus {
     Open,
-    Done,
     Reminded,
+    Done,
 }
 
 impl FeedStatus {
