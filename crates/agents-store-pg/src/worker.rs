@@ -8,6 +8,11 @@
 //!   principal; effects and job completion commit together. A refusal is final (draft
 //!   `failed`, audited as a denial); a storage error is retried with backoff and dead-lettered
 //!   after `max_attempts`.
+//! * **Execute-only mode** ([`Worker::execute_only`], M0.5): the worker claims ONLY `execute`
+//!   jobs, so approved drafts (agent runs and M7 automation drafts alike) execute in a deployment
+//!   with no model provider. `plan` jobs stay queued for a planning worker; the model client is
+//!   [`NoModelProvider`], which refuses every call. Execution itself needs no model: it re-checks
+//!   the kill switch, the session, the single-use approval permit and the reviewed diff.
 //! * A worker that crashes leaves its lease to expire; any worker then reclaims the job, and
 //!   because effects and completion are one transaction, nothing is applied twice.
 
@@ -57,6 +62,24 @@ pub struct Worker {
     pub worker_id: String,
     pub lease: Duration,
     pub retry_base: Duration,
+    /// Job kinds this worker claims (`plan` + `execute` by default; `execute` only in
+    /// execute-only mode).
+    pub claim_kinds: Vec<JobKind>,
+}
+
+/// The model client of an execute-only worker: no provider is configured, every call is refused.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoModelProvider;
+
+#[async_trait::async_trait]
+impl ModelClient for NoModelProvider {
+    async fn chat(
+        &self,
+        _cx: &axiom_model_gateway::CallContext,
+        _req: axiom_model_gateway::types::ChatRequest,
+    ) -> axiom_model_gateway::GatewayResult<axiom_model_gateway::types::ChatResponse> {
+        Err(axiom_model_gateway::GatewayError::ProviderDisabled("none"))
+    }
 }
 
 impl std::fmt::Debug for Worker {
@@ -79,7 +102,15 @@ impl Worker {
             worker_id: worker_id.to_string(),
             lease: Duration::from_secs(60),
             retry_base: Duration::from_secs(2),
+            claim_kinds: vec![JobKind::Plan, JobKind::Execute],
         }
+    }
+
+    /// A worker that claims only `execute` jobs and has no model provider (M0.5).
+    pub fn execute_only(tdb: TenantDb, enforcer: Enforcer, worker_id: &str) -> Self {
+        let mut w = Self::new(tdb, enforcer, Arc::new(NoModelProvider), worker_id);
+        w.claim_kinds = vec![JobKind::Execute];
+        w
     }
 
     async fn svc_tx(&self, tenant: Uuid, corr: &str) -> Result<TenantTx, StoreError> {
@@ -102,12 +133,12 @@ impl Worker {
     /// Claim and process at most one due job of `tenant`.
     pub async fn run_once(&self, tenant: Uuid) -> Result<Processed, StoreError> {
         let mut tx = self.svc_tx(tenant, "agent-worker-claim").await?;
-        let job = queue::claim(&mut tx, &self.worker_id, self.lease, &[JobKind::Plan, JobKind::Execute]).await?;
+        let job = queue::claim(&mut tx, &self.worker_id, self.lease, &self.claim_kinds).await?;
         tx.commit().await?;
         let Some(job) = job else { return Ok(Processed::Idle) };
         let res = match job.kind {
-            JobKind::Plan => self.plan_job(tenant, &job).await,
-            JobKind::Execute => self.execute_job(tenant, &job).await,
+            JobKind::Plan if self.claim_kinds.contains(&JobKind::Plan) => self.plan_job(tenant, &job).await,
+            JobKind::Execute if self.claim_kinds.contains(&JobKind::Execute) => self.execute_job(tenant, &job).await,
             _ => Err(StoreError::Invalid("job kind not handled by this worker".into())),
         };
         match res {
