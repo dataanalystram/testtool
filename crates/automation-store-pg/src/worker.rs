@@ -33,7 +33,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::context::RunContext;
+use crate::context::{OwnerState, RunContext};
 use crate::queue::{self, FailOutcome, Job};
 use crate::runs::{self, RunRow, StepUpdate};
 use crate::{StoreError, WORKER_PRINCIPAL, class_str, definitions, kill, triggers};
@@ -355,6 +355,16 @@ impl AutomationWorker {
             let wait = self.poll.max(Duration::from_secs(1));
             return self.finish_job(tx, job, Some(wait), Processed::Paused { run: run.id }).await;
         }
+        // Owner freshness before every advance: a stale or revoked owner attestation pauses the
+        // run (visible as `outcome = paused:<reason>`) until the owner re-attests.
+        let owner = ctx.owner_state(&mut tx, now).await?;
+        if owner != OwnerState::Fresh {
+            runs::set_paused(&mut tx, run.id, Some(owner.reason())).await?;
+            audit_run(&mut tx, run.id, "pause", Outcome::Denied, &format!("automation:{}", owner.reason())).await?;
+            let wait = self.poll.max(Duration::from_secs(1));
+            return self.finish_job(tx, job, Some(wait), Processed::Paused { run: run.id }).await;
+        }
+        runs::set_paused(&mut tx, run.id, None).await?;
         let limits = ctx.compiled.def.limits;
         if now > run.created_at + chrono_secs(limits.run_timeout_seconds) {
             let st = fail_status(&mut tx, run.id).await?;
@@ -363,17 +373,6 @@ impl AutomationWorker {
             audit_run(&mut tx, run.id, "fail", Outcome::Failure, "automation:run_timeout").await?;
             finished_event(&mut tx, &ctx, run.id, st).await?;
             return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: st }).await;
-        }
-        if run.status == RunStatus::Pending {
-            let active = runs::active_count(&mut tx, &run.workflow_id).await?;
-            let tenant_active: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM axiom.automation_runs WHERE status IN ('running', 'waiting_for_approval')")
-                    .fetch_one(tx.conn())
-                    .await?;
-            if active >= i64::from(limits.max_concurrent_runs) || tenant_active >= TENANT_MAX_ACTIVE_RUNS {
-                let wait = self.poll.max(Duration::from_millis(50));
-                return self.finish_job(tx, job, Some(wait), Processed::Throttled { run: run.id }).await;
-            }
         }
         tx.commit().await?;
 
@@ -385,11 +384,25 @@ impl AutomationWorker {
         if run.status.is_terminal() || run.status == RunStatus::Compensating {
             return self.finish_job(tx, job, None, Processed::Skipped { job: job.id }).await;
         }
+        let mut first_advance = false;
         if run.status == RunStatus::Pending {
+            // Admission (per-workflow concurrency and the tenant cap) is count-then-act: serialise
+            // it per tenant with a transaction-scoped advisory lock held until this advance commits.
+            runs::admission_lock(&mut tx, "admit").await?;
+            let active = runs::active_count(&mut tx, &run.workflow_id).await?;
+            let tenant_active: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM axiom.automation_runs WHERE status IN ('running', 'waiting_for_approval')")
+                    .fetch_one(tx.conn())
+                    .await?;
+            if active >= i64::from(limits.max_concurrent_runs) || tenant_active >= TENANT_MAX_ACTIVE_RUNS {
+                let wait = self.poll.max(Duration::from_millis(50));
+                return self.finish_job(tx, job, Some(wait), Processed::Throttled { run: run.id }).await;
+            }
             let first = ctx.compiled.def.steps.first().map(|s| s.name.clone());
             runs::set_status(&mut tx, run.id, RunStatus::Running, first.as_deref(), None, None).await?;
             run.status = RunStatus::Running;
             run.current_step = first;
+            first_advance = true;
         }
         let policy = self.enforcer.policy_for(tenant);
         let sec = ctx.security(tenant, policy.clone(), now)?;
@@ -399,7 +412,23 @@ impl AutomationWorker {
             let st = self.fail_run(&mut tx, &ctx, &run, "trigger", "the trigger is no longer visible to the workflow's principal").await?;
             return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: st }).await;
         };
+        // Manual starts: the condition is evaluated here, never in the start request.
+        if first_advance
+            && run.condition_deferred
+            && let Some(c) = &ctx.compiled.condition
+            && !c.holds(&scope)
+        {
+            runs::set_status(&mut tx, run.id, RunStatus::Cancelled, None, Some("condition_false"), None).await?;
+            audit_run(&mut tx, run.id, "condition_false", Outcome::Success, "automation:condition_false").await?;
+            finished_event(&mut tx, &ctx, run.id, RunStatus::Cancelled).await?;
+            return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: RunStatus::Cancelled }).await;
+        }
         for _ in 0..MAX_STEPS_PER_ADVANCE {
+            // The kill switch is re-checked before EVERY step, inside this transaction.
+            if kill::engaged(&mut tx, &run.workflow_id).await? {
+                let wait = self.poll.max(Duration::from_secs(1));
+                return self.finish_job(tx, job, Some(wait), Processed::Paused { run: run.id }).await;
+            }
             let Some(name) = run.current_step.clone() else {
                 runs::set_status(&mut tx, run.id, RunStatus::Succeeded, None, Some("completed"), None).await?;
                 audit_run(&mut tx, run.id, "complete", Outcome::Success, "automation:completed").await?;
@@ -494,10 +523,17 @@ impl AutomationWorker {
             StepKind::Notify { recipients, message } => {
                 let mut to: BTreeSet<String> = BTreeSet::new();
                 for r in recipients {
-                    to.insert(match r {
-                        Recipient::Owner => ctx.version.owner_id.clone(),
-                        Recipient::Initiator => initiator(ctx, run),
-                    });
+                    match r {
+                        Recipient::Owner => {
+                            to.insert(ctx.version.owner_id.clone());
+                        }
+                        // A starter whose view did not cover the principal's is not told how the
+                        // run progresses (that would reveal the condition over hidden data).
+                        Recipient::Initiator if run.starter_view_covers || initiator(ctx, run) == ctx.version.owner_id => {
+                            to.insert(initiator(ctx, run));
+                        }
+                        Recipient::Initiator => {}
+                    }
                 }
                 for p in &to {
                     runs::notify(tx, run.id, name, &def.id, p, message, &ctx.version.classification, &ctx.version.markings).await?;
@@ -508,7 +544,8 @@ impl AutomationWorker {
                         aggregate_type: RUN_RESOURCE.into(),
                         aggregate_id: run.id,
                         event_type: NOTIFICATION_EVENT_TYPE.into(),
-                        payload: json!({"run_id": run.id, "workflow_id": def.id, "step": name, "recipients": to, "channel": "in_app"}),
+                        payload: json!({"run_id": run.id, "workflow_id": def.id, "step": name, "recipients": to, "channel": "in_app",
+                            "classification": ctx.version.classification, "markings": ctx.version.markings}),
                         idempotency_key: format!("automation-notify-{}-{name}", run.id),
                     },
                 )
@@ -612,6 +649,13 @@ impl AutomationWorker {
                         .await;
                 };
                 let d = astore::draft(tx, draft_id, false).await?.ok_or(StoreError::NotFound)?;
+                if d.version != 1 {
+                    // Not the certified action any more (also refused by the database guard).
+                    let msg = "the draft was edited after the workflow proposed it";
+                    runs::update_step(tx, run.id, name, &StepUpdate { status: Some(StepStatus::Failed), error: Some(msg), ..StepUpdate::default() })
+                        .await?;
+                    return Ok(Step::Fail(name.into(), msg.into()));
+                }
                 let obs = DraftObservation::parse(d.status.as_str()).ok_or_else(|| StoreError::Corrupt("draft status".into()))?;
                 let to = transition(row.status, StepEvent::Draft(obs))?;
                 let markings: BTreeSet<String> = d.markings.iter().cloned().collect();
@@ -816,7 +860,8 @@ async fn finished_event(tx: &mut TenantTx, ctx: &RunContext, run: Uuid, status: 
             aggregate_type: RUN_RESOURCE.into(),
             aggregate_id: run,
             event_type: RUN_FINISHED_EVENT_TYPE.into(),
-            payload: json!({"run_id": run, "workflow_id": ctx.version.workflow_id, "version": ctx.version.version, "status": status.as_str()}),
+            payload: json!({"run_id": run, "workflow_id": ctx.version.workflow_id, "version": ctx.version.version, "status": status.as_str(),
+                "classification": ctx.version.classification, "markings": ctx.version.markings}),
             idempotency_key: format!("automation-run-finished-{run}-{}", status.as_str()),
         },
     )
