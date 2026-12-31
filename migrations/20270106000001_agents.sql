@@ -190,7 +190,6 @@ CREATE FUNCTION axiom.agent_draft_guard() RETURNS trigger
 AS $$
 DECLARE
     v_p     record;
-    v_event text;
     v_ok    boolean := false;
 BEGIN
     SELECT * INTO v_p FROM axiom.current_principal();
@@ -201,8 +200,6 @@ BEGIN
         IF NEW.status <> 'pending_approval' OR NEW.version <> 1 OR NEW.decided_by IS NOT NULL OR NEW.approval_ref IS NOT NULL THEN
             RAISE EXCEPTION 'a draft starts pending approval' USING ERRCODE = '42501';
         END IF;
-        INSERT INTO axiom.agent_draft_events (tenant_id, draft_id, event, actor, actor_kind, from_status, to_status, version)
-        VALUES (NEW.tenant_id, NEW.id, 'proposed', v_p.principal_id, v_p.principal_kind, NULL, NEW.status, NEW.version);
         RETURN NEW;
     END IF;
     IF NEW.id <> OLD.id OR NEW.run_id <> OLD.run_id OR NEW.agent_id <> OLD.agent_id OR NEW.requested_by <> OLD.requested_by
@@ -210,38 +207,50 @@ BEGIN
         RAISE EXCEPTION 'draft identity is immutable' USING ERRCODE = '42501';
     END IF;
     IF OLD.status IN ('pending_approval', 'changes_requested') AND NEW.status = 'pending_approval' THEN
-        v_event := 'edited';
         v_ok := v_p.principal_kind = 'human' AND v_p.principal_id = OLD.requested_by AND NEW.version = OLD.version + 1
                 AND NEW.decided_by IS NULL AND NEW.approval_ref IS NULL;
     ELSIF OLD.status = 'pending_approval' AND NEW.status IN ('approved', 'changes_requested')
        OR OLD.status IN ('pending_approval', 'changes_requested') AND NEW.status = 'rejected' THEN
-        v_event := NEW.status;
         v_ok := v_p.principal_kind = 'human' AND v_p.principal_mfa AND v_p.principal_id <> OLD.requested_by
                 AND NEW.decided_by = v_p.principal_id AND NEW.version = OLD.version
                 AND (NEW.status <> 'approved' OR (NEW.approval_ref IS NOT NULL AND NEW.approved_version = OLD.version));
     ELSIF OLD.status IN ('pending_approval', 'changes_requested') AND NEW.status = 'cancelled' THEN
-        v_event := 'cancelled';
         v_ok := v_p.principal_kind = 'human' AND v_p.principal_id = OLD.requested_by;
     ELSIF OLD.status = 'approved' AND NEW.status IN ('executed', 'failed') THEN
-        v_event := NEW.status;
         v_ok := v_p.principal_kind IN ('agent', 'service') AND NEW.approval_ref = OLD.approval_ref
                 AND NEW.approved_version = OLD.approved_version AND NEW.version = OLD.version
                 AND NEW.parameters = OLD.parameters;
     ELSIF OLD.status = 'executed' AND NEW.status = 'compensated' THEN
-        v_event := 'compensated';
         v_ok := v_p.principal_kind IN ('agent', 'service', 'human');
     END IF;
     IF NOT v_ok THEN
         RAISE EXCEPTION 'agent draft transition % -> % refused for this principal', OLD.status, NEW.status USING ERRCODE = '42501';
     END IF;
     NEW.updated_at := now();
-    INSERT INTO axiom.agent_draft_events (tenant_id, draft_id, event, actor, actor_kind, from_status, to_status, version)
-    VALUES (NEW.tenant_id, NEW.id, v_event, v_p.principal_id, v_p.principal_kind, OLD.status, NEW.status, NEW.version);
     RETURN NEW;
 END
 $$;
 CREATE TRIGGER agent_drafts_guard BEFORE INSERT OR UPDATE ON axiom.agent_drafts
     FOR EACH ROW EXECUTE FUNCTION axiom.agent_draft_guard();
+
+-- Every accepted change is logged (AFTER, so the event can reference the draft row).
+CREATE FUNCTION axiom.agent_draft_log() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_p record;
+BEGIN
+    SELECT * INTO v_p FROM axiom.current_principal();
+    INSERT INTO axiom.agent_draft_events (tenant_id, draft_id, event, actor, actor_kind, from_status, to_status, version)
+    VALUES (NEW.tenant_id, NEW.id,
+            CASE WHEN TG_OP = 'INSERT' THEN 'proposed' WHEN NEW.status = 'pending_approval' THEN 'edited' ELSE NEW.status END,
+            v_p.principal_id, v_p.principal_kind, CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.status END, NEW.status, NEW.version);
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER agent_drafts_log AFTER INSERT OR UPDATE ON axiom.agent_drafts
+    FOR EACH ROW EXECUTE FUNCTION axiom.agent_draft_log();
 
 -- Durable agent job queue: claimed with FOR UPDATE SKIP LOCKED under a lease; an expired lease
 -- is reclaimable (crash recovery); attempts are counted at claim; a job that reaches
