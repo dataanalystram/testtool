@@ -1,6 +1,7 @@
 //! First business use case: customer financial exposure across multiple (synthetic) systems.
 //!
-//! Systems represented (all data SYNTHETIC, flagged `synthetic = true` and named "(synthetic)"):
+//! Systems represented (all data SYNTHETIC, flagged `synthetic = true` and named "(synthetic)";
+//! customers use phonetic-alphabet placeholder names and do not refer to any real organisation):
 //! "CRM A" (Account, Contact, Contract, Opportunity), "Marketing C" (companies, contacts),
 //! "CS platform B" (Company, Person, CTA), a billing system (invoices), a delivery tool (projects),
 //! a support desk (tickets) and product telemetry (usage). Field mappings are modelled
@@ -383,11 +384,11 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
     use Assertion::*;
     // (key, name, segment, arr, currency, health, region)
     let customers = [
-        ("n", "Customer N Logistics (synthetic)", "enterprise", 48_000_000, "EUR", 42, "emea"),
-        ("c", "Customer C Health (synthetic)", "enterprise", 61_000_000, "USD", 81, "amer"),
-        ("f", "Customer F Retail (synthetic)", "mid_market", 9_500_000, "GBP", 55, "emea"),
-        ("t", "Customer T Air (synthetic)", "mid_market", 12_000_000, "GBP", 70, "emea"),
-        ("a", "Customer A Energy (synthetic)", "smb", 3_200_000, "EUR", 66, "emea"),
+        ("n", "Customer November (synthetic)", "enterprise", 48_000_000, "EUR", 42, "emea"),
+        ("c", "Customer Charlie (synthetic)", "enterprise", 61_000_000, "USD", 81, "amer"),
+        ("f", "Customer Foxtrot (synthetic)", "mid_market", 9_500_000, "GBP", 55, "emea"),
+        ("t", "Customer Tango (synthetic)", "mid_market", 12_000_000, "GBP", 70, "emea"),
+        ("a", "Customer Alfa (synthetic)", "smb", 3_200_000, "EUR", 66, "emea"),
     ];
     let mut cust = BTreeMap::new();
     let mut contracts = BTreeMap::new();

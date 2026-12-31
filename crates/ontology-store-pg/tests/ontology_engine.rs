@@ -271,7 +271,7 @@ async fn ontology_store_security_and_use_case() {
     let names: Vec<&str> = rep_fin.exposed_customers.iter().map(|c| c.customer.as_str()).collect();
     let nw = rep_fin.exposed_customers.iter().find(|c| c.customer.starts_with("Customer N"));
     let ts = rep_fin.exposed_customers.iter().find(|c| c.customer.starts_with("Customer T"));
-    let ok = names == vec!["Customer F Retail (synthetic)", "Customer N Logistics (synthetic)", "Customer T Air (synthetic)"]
+    let ok = names == vec!["Customer Foxtrot (synthetic)", "Customer November (synthetic)", "Customer Tango (synthetic)"]
         && nw.is_some_and(|c| {
             c.overdue_by_currency.get("EUR") == Some(&4_800_000)
                 && c.contributing_projects.len() == 2
@@ -310,7 +310,7 @@ async fn ontology_store_security_and_use_case() {
     tx.rollback().await.unwrap();
     let names_an: Vec<&str> = rep_an.exposed_customers.iter().map(|c| c.customer.as_str()).collect();
     let leaks_invoice = g.nodes.iter().any(|n| n.object.object_type == "invoice") || g.edges.iter().any(|e| e.link_type == "invoice_for");
-    let ok = names_an == vec!["Customer F Retail (synthetic)", "Customer N Logistics (synthetic)"]
+    let ok = names_an == vec!["Customer Foxtrot (synthetic)", "Customer November (synthetic)"]
         && rep_an.exposed_customers.iter().all(|c| c.overdue_by_currency.is_empty())
         && rep_an.not_visible_types == vec!["invoice".to_string()]
         && !counts_an.contains_key("invoice")

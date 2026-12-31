@@ -86,7 +86,7 @@ pub struct PropertyDef {
     pub markings: Vec<String>,
 }
 
-/// Where a property comes from in a source system (Gainsight, Salesforce, HubSpot, ...).
+/// Where a property comes from in a source system (a CRM, customer-success, billing or support tool, ...).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SourceMapping {
     pub system: String,
