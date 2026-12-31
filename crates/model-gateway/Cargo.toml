@@ -25,7 +25,6 @@ thiserror = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-axiom-model-gateway = { path = ".", features = ["test-impls"] }
 proptest = { workspace = true }
 tokio = { workspace = true }
 

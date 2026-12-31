@@ -12,7 +12,8 @@
 //! * [`executor`] - typed action-rule planning for M1 action types: dry-run diff, edits,
 //!   compensation record.
 //! * [`policy`] - resource types and grants for agents.
-//! * `eval` (feature `test-impls`) - golden tasks and a script-driven fake model.
+//! * [`eval`] - golden tasks and their scoring (the deterministic scripted model used to run them
+//!   lives with the tests, `tests/support/script.rs`).
 //!
 //! Agents never authorise themselves: every decision is `axiom_authorization::authorize` with
 //! the AgentSession subject (agent ∩ purpose ∩ human), and every write needs a recorded human
@@ -26,7 +27,6 @@ pub mod planner;
 pub mod policy;
 pub mod tools;
 
-#[cfg(any(test, feature = "test-impls"))]
 pub mod eval;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -47,6 +47,3 @@ pub enum AgentError {
     #[error("storage error: {0}")]
     Storage(String),
 }
-
-#[cfg(test)]
-mod tests;

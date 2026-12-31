@@ -534,10 +534,8 @@ name = "axiom-agents"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "axiom-agents",
  "axiom-authorization",
  "axiom-catalog",
- "axiom-config",
  "axiom-contracts",
  "axiom-model-gateway",
  "axiom-ontology",
@@ -922,7 +920,6 @@ dependencies = [
  "async-trait",
  "axiom-authorization",
  "axiom-config",
- "axiom-model-gateway",
  "chrono",
  "hex",
  "proptest",

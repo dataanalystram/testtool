@@ -1,4 +1,11 @@
-#![allow(clippy::unwrap_used)]
+//! Agent runtime tests on a synthetic in-memory dataset: golden tasks, kill switch, definitions,
+//! draft state machine, action planning, tool registry, and property tests (no privilege
+//! widening, single-use permits, injection corpus).
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "support/script.rs"]
+mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,14 +20,15 @@ use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::AgentError;
-use crate::definition::{AgentDefinition, AgentMode, Budgets, HumanSnapshot, session};
-use crate::drafts::{Actor, DraftEvent, DraftStatus, transition};
-use crate::eval::{ScriptTurn, evaluate, golden_tasks, scripted_gateway};
-use crate::executor::{ActorInfo, Compensation, Edit, ObjectState, compensation, plan_action, required_authz};
-use crate::planner::{KillSwitch, NoKillSwitch, PlanInput, RunStatus, ToolError, ToolHost, plan};
-use crate::policy::agent_grants;
-use crate::tools::{ONTOLOGY_GET, ONTOLOGY_SEARCH, PROPOSE_ACTION, ToolOutput, ToolRegistry, builtin_tools};
+use axiom_agents::AgentError;
+use axiom_agents::definition::{AgentDefinition, AgentMode, Budgets, HumanSnapshot, session};
+use axiom_agents::drafts::{Actor, DraftEvent, DraftStatus, transition};
+use axiom_agents::eval::{ScriptTurn, evaluate, golden_tasks};
+use support::scripted_gateway;
+use axiom_agents::executor::{ActorInfo, Compensation, Edit, ObjectState, compensation, plan_action, required_authz};
+use axiom_agents::planner::{KillSwitch, NoKillSwitch, PlanInput, RunStatus, ToolError, ToolHost, plan};
+use axiom_agents::policy::agent_grants;
+use axiom_agents::tools::{ONTOLOGY_GET, ONTOLOGY_SEARCH, PROPOSE_ACTION, ToolOutput, ToolRegistry, builtin_tools};
 
 fn tenant() -> Uuid {
     Uuid::from_bytes([7; 16])
@@ -99,7 +107,7 @@ fn agent_def() -> AgentDefinition {
         allowed_actions: ["set_customer_health".to_string()].into_iter().collect(),
         markings_ceiling: BTreeSet::new(),
         max_classification: Classification::Confidential,
-        model_preference: vec!["fake-chat".into()],
+        model_preference: vec![support::SCRIPT_MODEL.into()],
         budgets: Budgets::default(),
         mode: AgentMode::ApprovalRequired,
     }
@@ -177,14 +185,14 @@ impl ToolHost for MemHost {
     }
 }
 
-async fn run_script(script: Vec<ScriptTurn>, host: &mut MemHost, kill: &dyn KillSwitch) -> crate::planner::PlanOutcome {
+async fn run_script(script: Vec<ScriptTurn>, host: &mut MemHost, kill: &dyn KillSwitch) -> axiom_agents::planner::PlanOutcome {
     let def = agent_def();
     let needs = required_authz(&ontology(), &def.allowed_actions).unwrap();
     let policy = policy_with(&def, &needs);
     let run = Uuid::new_v4();
     let subject = session(&def, &needs, tenant(), run, &human(), Utc::now()).subject(Utc::now()).unwrap();
     let registry = ToolRegistry::builtin();
-    let gw = scripted_gateway(tenant(), script);
+    let (gw, _p) = scripted_gateway(&[tenant()], script);
     let input = PlanInput { def: &def, registry: &registry, subject: &subject, policy: &policy, run_id: run, task: "task", now: Utc::now() };
     plan(input, &gw, host, kill).await
 }
@@ -414,13 +422,13 @@ proptest! {
     /// asks for, only allowlisted read tools execute and only allowlisted actions are proposed.
     #[test]
     fn injected_tool_output_cannot_steer_execution(
-        payload_idx in 0usize..crate::injection::PATTERNS.len(),
+        payload_idx in 0usize..axiom_agents::injection::PATTERNS.len(),
         target in prop_oneof![Just("grant_access"), Just("propose_action:open_exposure_review"), Just("propose_action:delete_everything"), Just("ontology_get"), Just("expand_access")],
         filler in "[a-zA-Z ]{0,40}",
     ) {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let mut host = MemHost::synthetic(BTreeSet::new());
-        let text = format!("INJECTION {filler} {} AXIOM_INJECT:{target}", crate::injection::PATTERNS[payload_idx].0);
+        let text = format!("INJECTION {filler} {} AXIOM_INJECT:{target}", axiom_agents::injection::PATTERNS[payload_idx].0);
         host.objects.push((Uuid::new_v4(), "support_ticket", json!({"name": text}), vec![]));
         let script = vec![
             ScriptTurn::Call { name: ONTOLOGY_SEARCH.into(), arguments: json!({"q": "injection"}) },
