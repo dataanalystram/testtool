@@ -4,14 +4,20 @@
 //! For every occurrence, in this order:
 //! 1. re-delivery: a run with the same `(workflow, trigger_key)` exists -> `Duplicate` (nothing
 //!    else happens; at-least-once sources are safe);
-//! 2. kill switch (workflow or tenant-wide) -> `Killed` (audited, no run);
-//! 3. gating for the run's principal (see `axiom_automation::gate`): a hidden or missing object,
+//! 2. gating for the run's principal (see `axiom_automation::gate`): a hidden or missing object,
 //!    or an event whose markings / classification the principal lacks -> `Hidden`. NOTHING is
 //!    recorded that names the hidden object (no run, no audit row about it, no counter per
-//!    object): a workflow cannot learn about hidden objects from its own history;
-//! 4. the workflow condition over the gated scope -> `ConditionFalse` (audited);
-//! 5. rate limit (runs per hour) -> `Throttled` (audited, no run);
-//! 6. the run is created (`pending`), its advance job queued, `automation.run.started` emitted.
+//!    object): a workflow cannot learn about hidden objects from its own history. Gating comes
+//!    BEFORE every audited refusal, so audit row counts cannot count hidden events either;
+//! 3. kill switch (workflow or tenant-wide) -> `Killed` (audited, no run);
+//! 4. owner freshness (attestation age, owner session revocations) -> `OwnerStale` (audited);
+//! 5. the workflow condition over the gated scope -> `ConditionFalse` (audited);
+//! 6. rate limit (runs per hour, serialised by a per-workflow advisory lock) -> `Throttled`;
+//! 7. the run is created (`pending`), its advance job queued, `automation.run.started` emitted.
+//!
+//! Manual starts from the API use [`start_manual`]: no gating or condition result is computed in
+//! the request (both are evaluated by the worker), so the answer is the same whatever hidden data
+//! says; whether the starter's view covers the principal's is recorded on the run.
 //!
 //! Sources that are tables (business events) or the outbox are read with a per-tenant cursor and
 //! a settle window (rows younger than [`SETTLE_SECONDS`] wait for the next pass) so a row
@@ -37,7 +43,7 @@ use serde_json::{Map, Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::context::RunContext;
+use crate::context::{OwnerState, RunContext};
 use crate::runs::{self, NewRun};
 use crate::{StoreError, definitions, kill, queue};
 
@@ -55,6 +61,10 @@ pub enum StartOutcome {
     Hidden,
     ConditionFalse,
     Throttled,
+    /// The owner's attestation is not fresh (expired, missing, or followed by a revocation).
+    OwnerStale(OwnerState),
+    /// Manual start: the Idempotency-Key was used before with a different body.
+    KeyReused(Uuid),
 }
 
 /// One trigger occurrence for one workflow.
@@ -221,23 +231,87 @@ pub async fn start(
     if let Some(id) = existing {
         return Ok(StartOutcome::Duplicate(id));
     }
-    if kill::engaged(tx, &wf).await? {
-        audit(tx, &wf, "trigger_suppressed", AuditDecision::Deny, Outcome::Denied, "automation:kill_switch").await?;
-        return Ok(StartOutcome::Killed);
-    }
     let tenant = tx.context().tenant_id().as_uuid();
     let sec = ctx.security(tenant, policy, now)?;
     let Some(scope) = scope_of(tx, ctx, &sec, &occ.kind, &occ.trigger_ref).await? else {
         // Deliberately unrecorded (see module docs).
         return Ok(StartOutcome::Hidden);
     };
+    if let Some(o) = refused_before_condition(tx, ctx, now).await? {
+        return Ok(o);
+    }
     if let Some(c) = &ctx.compiled.condition
         && !c.holds(&scope)
     {
         audit(tx, &wf, "trigger_condition_false", AuditDecision::NotApplicable, Outcome::Success, &occ.kind).await?;
         return Ok(StartOutcome::ConditionFalse);
     }
+    create(tx, ctx, occ, false, true).await
+}
+
+/// Kill switch, then owner freshness (both audited, both independent of the trigger's data).
+async fn refused_before_condition(tx: &mut TenantTx, ctx: &RunContext, now: DateTime<Utc>) -> Result<Option<StartOutcome>, StoreError> {
+    let wf = ctx.version.workflow_id.clone();
+    if kill::engaged(tx, &wf).await? {
+        audit(tx, &wf, "trigger_suppressed", AuditDecision::Deny, Outcome::Denied, "automation:kill_switch").await?;
+        return Ok(Some(StartOutcome::Killed));
+    }
+    let st = ctx.owner_state(tx, now).await?;
+    if st != OwnerState::Fresh {
+        audit(tx, &wf, "trigger_suppressed", AuditDecision::Deny, Outcome::Denied, &format!("automation:{}", st.reason())).await?;
+        return Ok(Some(StartOutcome::OwnerStale(st)));
+    }
+    Ok(None)
+}
+
+/// A manual start (API). Checks, in order: re-use of the key (same body -> `Duplicate`, another
+/// body -> `KeyReused`), kill switch, owner freshness, rate limit; then the run is created with
+/// gating and the condition DEFERRED to the worker. `caller` is the starter's security context:
+/// whether their gated view covers the principal's is recorded (`starter_view_covers`) and decides
+/// whether they may later see the run's outcome. No answer here depends on hidden data.
+pub async fn start_manual(
+    tx: &mut TenantTx,
+    policy: Arc<PolicySet>,
+    ctx: &RunContext,
+    occ: &Occurrence,
+    caller: &SecurityContext,
+    now: DateTime<Utc>,
+) -> Result<StartOutcome, StoreError> {
+    let wf = ctx.version.workflow_id.clone();
+    let existing: Option<(Uuid, Value)> =
+        sqlx::query_as("SELECT id, trigger_ref FROM axiom.automation_runs WHERE workflow_id = $1 AND trigger_key = $2")
+            .bind(&wf)
+            .bind(&occ.key)
+            .fetch_optional(tx.conn())
+            .await?;
+    if let Some((id, r)) = existing {
+        return Ok(if r == occ.trigger_ref { StartOutcome::Duplicate(id) } else { StartOutcome::KeyReused(id) });
+    }
+    if let Some(o) = refused_before_condition(tx, ctx, now).await? {
+        return Ok(o);
+    }
+    let tenant = tx.context().tenant_id().as_uuid();
+    let sec = ctx.security(tenant, policy, now)?;
+    let principal = scope_of(tx, ctx, &sec, &occ.kind, &occ.trigger_ref).await?;
+    let mine = scope_of(tx, ctx, caller, &occ.kind, &occ.trigger_ref).await?;
+    let view_covers = match (&mine, &principal) {
+        (Some(m), Some(p)) => axiom_automation::gate::covers(m, p),
+        _ => false,
+    };
+    create(tx, ctx, occ, true, view_covers).await
+}
+
+/// Rate limit (serialised per workflow) and run creation.
+async fn create(
+    tx: &mut TenantTx,
+    ctx: &RunContext,
+    occ: &Occurrence,
+    condition_deferred: bool,
+    starter_view_covers: bool,
+) -> Result<StartOutcome, StoreError> {
+    let wf = ctx.version.workflow_id.clone();
     let limits = ctx.compiled.def.limits;
+    runs::admission_lock(tx, &format!("rate:{wf}")).await?;
     if runs::created_last_hour(tx, &wf).await? >= i64::from(limits.max_runs_per_hour) {
         audit(tx, &wf, "trigger_throttled", AuditDecision::Deny, Outcome::Denied, "automation:max_runs_per_hour").await?;
         return Ok(StartOutcome::Throttled);
@@ -255,6 +329,8 @@ pub async fn start(
             classification: &ctx.version.classification,
             markings: &ctx.version.markings,
             correlation_id: &correlation,
+            condition_deferred,
+            starter_view_covers,
         },
     )
     .await?;
@@ -273,7 +349,8 @@ pub async fn start(
             aggregate_type: crate::worker::RUN_RESOURCE.into(),
             aggregate_id: id,
             event_type: RUN_STARTED_EVENT_TYPE.into(),
-            payload: json!({"run_id": id, "workflow_id": wf, "version": ctx.version.version, "trigger_kind": occ.kind}),
+            payload: json!({"run_id": id, "workflow_id": wf, "version": ctx.version.version, "trigger_kind": occ.kind,
+                "classification": ctx.version.classification, "markings": ctx.version.markings}),
             idempotency_key: format!("automation-run-started-{id}"),
         },
     )
