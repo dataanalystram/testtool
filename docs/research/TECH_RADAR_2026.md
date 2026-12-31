@@ -51,7 +51,7 @@ Reviewed 2026-12-30. Rings: **Adopt** (use now), **Trial** (spike in a branch wi
 | Unrestricted SQL/Cypher/shell tools for agents | Directive §18 |
 | RDF/OWL/SHACL as the internal model | Export only if a signed customer needs it (Mother doc) |
 
-## Open ADR question for Ram — durable workflow engine (directive §22)
+## Open ADR question for the owner — durable workflow engine (directive §22)
 
 | Option | Facts (run 1) | For | Against |
 |---|---|---|---|
@@ -60,7 +60,7 @@ Reviewed 2026-12-30. Rings: **Adopt** (use now), **Trial** (spike in a branch wi
 | **apalis** 1.5.0 | Rust job queue with PG backend | Simple, Tokio-native, PG-only | Job queue, not full workflow/replay; build saga/compensation ourselves |
 | **pg-boss** (Mother doc choice) | Node; one maintainer; 5 security notices Dec 2026 (Mother doc) | Already chosen for TS pilot | Wrong language if backend is Rust; maintainer risk |
 
-Recommendation for the ADR (assumption, for Ram to decide): start with **outbox + apalis (or DBOS) on PostgreSQL** for M0–M2 connectors and syncs, behind a `WorkflowEngine` trait, and run a **Temporal trial** at M5 when agent executions need multi-step approval waits, compensation and replay. Revisit if DBOS Rust reaches 1.0. Never claim exactly-once across external systems (directive §22).
+Recommendation for the ADR (assumption, for the owner to decide): start with **outbox + apalis (or DBOS) on PostgreSQL** for M0–M2 connectors and syncs, behind a `WorkflowEngine` trait, and run a **Temporal trial** at M5 when agent executions need multi-step approval waits, compensation and replay. Revisit if DBOS Rust reaches 1.0. Never claim exactly-once across external systems (directive §22).
 
 ## Related open ADRs
 - ADR-001 backend language for the April pilot: Rust (directive) vs TypeScript (Mother doc).

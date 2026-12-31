@@ -11,7 +11,7 @@
 
 ## 2. Transcripts learned (YouTube)
 
-| Video | ID | Key takeaways for Wigmore Axiom |
+| Video | ID | Key takeaways for Axiom |
 |---|---|---|
 | Quarkus Insights #256, the Floci creator | `VFYZUZbjzd4` | Floci is a Quarkus-native, fast-start emulator. Container-backed services (RDS, EKS, Lambda) use real engines through the Docker socket, which is why the socket is needed and why fidelity is high for those services. |
 | Better Stack, Floci demo | `7s462S-qRY4` | Typical flow is `floci start` → `floci env` → point the SDK/CLI at the endpoint. This confirms the endpoint-override pattern our Rust adapters must support through validated env config. |

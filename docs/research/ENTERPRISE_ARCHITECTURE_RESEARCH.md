@@ -1,8 +1,8 @@
-# Enterprise architecture research for Wigmore Axiom
+# Enterprise architecture research for Axiom
 
 Status: research deliverable, branch `research/enterprise`. Reviewed 2026-12-30.
 Scope: directive (2) §3–5 (goals, reference architectures, stack), §10–18 (connectors, Gainsight, other platforms, ontology, discovery, catalog, entity resolution, agents, MCP), §23 (UI).
-Reconciled against Ram's own research note *Mother: end-to-end architecture, tech stack and build plan* (28 Dec 2026, "Mother doc" below).
+Reconciled against the owner's own research note *Mother: end-to-end architecture, tech stack and build plan* (28 Dec 2026, "Mother doc" below).
 
 Conventions
 - **Fact** = stated in the cited public source, paraphrased. **Assumption** = our architectural inference; never treat as vendor fact.
@@ -64,16 +64,16 @@ Facts (docs.atlan.com architecture reference; see FINDINGS run 1): single-tenant
 
 | Topic | Mother doc | Directive (2) | This research | Status |
 |---|---|---|---|---|
-| Backend language | TypeScript/Node/Fastify (medium confidence) | Rust/Axum/Tokio/SQLx | Mother's own argument (I/O-bound server) is valid for the April pilot; directive mandates Rust for the platform | **Disagreement — Ram to decide in ADR-001** |
+| Backend language | TypeScript/Node/Fastify (medium confidence) | Rust/Axum/Tokio/SQLx | Mother's own argument (I/O-bound server) is valid for the April pilot; directive mandates Rust for the platform | **Disagreement — the owner to decide in ADR-001** |
 | Job/workflow engine | pg-boss (one maintainer, 5 advisories Dec 2026) | Temporal "when justified" | Temporal Rust SDK GA (Sep 2026) and Atlan's move to Temporal weaken Mother's exclusion; DBOS Rust 0.7 and apalis 1.5 are PG-native alternatives | **Open ADR question** (`TECH_RADAR_2026.md`) |
-| Identity | Customer's own Microsoft/Google SSO; Keycloak rejected (9.6 CVE) | Keycloak | Keycloak is the directive; Mother's CVE concern argues for pinned patch levels and a WAF'd admin console, not for exclusion | Disagreement, flag to Ram |
+| Identity | Customer's own Microsoft/Google SSO; Keycloak rejected (9.6 CVE) | Keycloak | Keycloak is the directive; Mother's CVE concern argues for pinned patch levels and a WAF'd admin console, not for exclusion | Disagreement, flag to the owner |
 | Graph DB | No Neo4j for April | Neo4j optional, storage-independent graph interface | Agree. Both Palantir (dataset-backed objects + search index) and Databricks (metadata-only relationships) avoid a graph engine as source of truth | **Agreement** |
 | Atlan graph | "Removed its graph database in 2026 and moved to Cassandra" | — | Atlan still runs **Apache Atlas** (a graph-shaped metadata model) on Cassandra + ES; storage engine changed, graph modelling did not | **Correction to Mother doc** |
 | Canonical schema | 11 shared ideas, schema only grows, mappings separate | §13 canonical entities, preserve vendor props | Compatible; Mother's "never rename/reuse" rule (from Microsoft CDM) adopted | Agreement |
 | Agent DB access | Fixed read-only functions, no agent SQL | §18 no unrestricted SQL/Cypher | Agreement; matches Databricks MCP surface | Agreement |
 | Approvals | Person decides every recommendation | §17 approval service | Agreement | Agreement |
 | RDF/OWL/SHACL | Not used internally; export only | silent | Agree; neither Palantir nor Databricks expose RDF as core | Agreement |
-| Model vendor | Claude via Vertex EU, no own abstraction layer | §17 model portability, multiple adapters | Disagreement: directive requires adapters; Mother rejects "a layer of our own" | Flag to Ram |
+| Model vendor | Claude via Vertex EU, no own abstraction layer | §17 model portability, multiple adapters | Disagreement: directive requires adapters; Mother rejects "a layer of our own" | Flag to the owner |
 
 ---
 

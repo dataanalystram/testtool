@@ -11,7 +11,7 @@
 | Last edited | 2026-12-30 |
 | Related controls | AX-AST-001, AX-AST-002, AX-AST-003, AX-AST-004, AX-AST-005, AX-AST-006, AX-AST-007, AX-PRIV-001, AX-PRIV-002, AX-PRIV-003, AX-PRIV-004, AX-PRIV-005, AX-PRIV-006, AX-PRIV-007, AX-PRIV-008, AX-PRIV-009, AX-PRIV-010, AX-PRIV-011, AX-DATA-001, AX-DATA-002, AX-DATA-003, AX-DATA-004, AX-DATA-005, AX-DATA-006, AX-DATA-007 |
 
-> This is a template prepared for Wigmore management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
+> This is a template prepared for the provider's management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
 
 ## 1. Purpose and scope
 

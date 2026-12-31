@@ -46,7 +46,7 @@ use google_cloud_kms_v1::client::KeyManagementService;
 use google_cloud_secretmanager_v1::client::SecretManagerService;
 use google_cloud_storage::client::{Storage, StorageControl};
 
-/// Regions approved for Wigmore-managed GCP data (owner decision, 30 Dec 2026). A DR region is
+/// Regions approved for provider-managed GCP data (owner decision, 30 Dec 2026). A DR region is
 /// an open owner/counsel decision (docs/GCP_SANDBOX_PLAN.md).
 pub const APPROVED_REGIONS: &[&str] = &["europe-west1"];
 

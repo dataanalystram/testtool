@@ -1,4 +1,4 @@
-# Wigmore Axiom ("Mother") — Competitive & Architectural Landscape
+# Axiom — Competitive & Architectural Landscape
 
 **Date:** 30 Dec 2026 · **Scope:** 70+ players (counting each YC/seed company) and 9 open standards/projects across 8 groups · **Sources:** `LANDSCAPE_SOURCES.md` (IDs `S01`…`S190`).
 **Extends, does not repeat:** `MOTHER_E2E_ARCHITECTURE_PDF.md` §"The market, and who else is in it" (Outlit, FunnelStory/Odie/Velaris, Gainsight, ZoomInfo, Agentwork, Graphlit, YC company-brain table) and `rx/FINDINGS_RUN1.md` (Palantir / Databricks / Atlan / Celonis / Edra internals). Those players appear here only with *new* facts.

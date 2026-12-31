@@ -18,7 +18,7 @@ This plan is how those claims get real evidence.
 
 ## 1. Scope and guardrails
 
-- **One project**, created by the owner in a Wigmore organisation sandbox folder, with no
+- **One project**, created by the owner in a provider organisation sandbox folder, with no
   production data and no customer data. Synthetic tenants only (`sandbox_tenants`, default
   `["sandbox-a"]`; add `sandbox-b` for the cross-tenant tests).
 - **Region:** `europe-west1` (St. Ghislain, Belgium) only. Enforced three ways: the `region`
@@ -45,7 +45,7 @@ This plan is how those claims get real evidence.
     rename or transfer);
   - `assertion.ref == 'refs/heads/main'`.
   The repo and environment names are literals in the condition; the matching variables carry
-  validations, so a tfvars override cannot widen trust. Moving the repo to a Wigmore org is a
+  validations, so a tfvars override cannot widen trust. Moving the repo to a provider org is a
   reviewed code change.
 - **Token lifetime:** `google-github-actions/auth` with `access_token_lifetime` 900 s for plan,
   1800 s for apply/destroy. Nothing is cached between jobs.
@@ -152,4 +152,4 @@ Each result is an evidence record with `target = real`. A check counts only when
 | D-1 | Authorise Stage C at all; budget amount; sandbox project and billing account | owner |
 | D-2 | TTL destroy unattended or approval-gated | owner |
 | D-3 | DR region (currently none; must stay null) | owner + counsel |
-| D-4 | Repo ownership move to a Wigmore org (changes the WIF literal) and branch protection on `main` | Wigmore owner |
+| D-4 | Repo ownership move to a provider org (changes the WIF literal) and branch protection on `main` | The provider's owner |
