@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { E2E_TENANT, expectAccessible, signIn, snap, watchPage } from "./helpers";
 
 /** Modules wired to the real M1 ontology API (covered by ontology.spec.ts); every other module is honestly pending. */
-const REAL_MODULES = new Set(["/ontology/studio", "/ontology/graph", "/ontology/entities", "/intelligence/financial"]);
+const REAL_MODULES = new Set(["/ontology/studio", "/ontology/graph", "/ontology/entities", "/intelligence/financial", "/data/catalog", "/data/glossary", "/data/lineage"]);
 
 const MODULE_PATHS: Array<[string, string]> = [
   ["/overview", "Executive Overview"], ["/outcomes", "Outcomes"], ["/ontology/studio", "Ontology Studio"], ["/ontology/graph", "Knowledge Graph"],

@@ -1,6 +1,9 @@
 import { BackendPending, PageHeader } from "@axiom/ui";
 import { useAuth } from "@/auth/AuthContext";
 import type { ModuleDef } from "@/modules/registry";
+import { CatalogView } from "@/catalog/CatalogView";
+import { GlossaryView } from "@/catalog/GlossaryView";
+import { LineageView } from "@/catalog/LineageView";
 import { ExplorerView } from "@/ontology/ExplorerView";
 import { ExposureView } from "@/ontology/ExposureView";
 import { GraphExplorer } from "@/ontology/GraphExplorer";
@@ -53,5 +56,11 @@ function RealModuleView({ view }: { view: NonNullable<ModuleDef["realView"]> }) 
       return <GraphExplorer />;
     case "exposure":
       return <ExposureView />;
+    case "catalog":
+      return <CatalogView />;
+    case "glossary":
+      return <GlossaryView />;
+    case "lineage":
+      return <LineageView />;
   }
 }
