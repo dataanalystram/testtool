@@ -26,9 +26,13 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
  && sed -e "s|@@CSP@@|${csp}; frame-ancestors 'none'|" -e "s|@@API_UPSTREAM@@|${API_UPSTREAM}|" /tmp/nginx.conf.template > /tmp/nginx.conf \
  && ! grep -q '@@' /tmp/nginx.conf
 
-FROM docker.io/nginxinc/nginx-unprivileged:1.29.4-alpine@sha256:a6c4f61f456b85b8fdf7ec7ab28cc3e299440e6fb4a9dea520e5fd8fd440025e AS web
+FROM docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS web
 LABEL org.opencontainers.image.title="axiom-web" \
       org.opencontainers.image.source="https://github.com/dataanalystram/testtool"
+# The pinned digest can lag Alpine security releases: apply the fixed packages at build time
+# (trivy fails the build on any fixable HIGH/CRITICAL), then drop back to the unprivileged user.
+USER 0:0
+RUN apk upgrade --no-cache && rm -rf /var/cache/apk/*
 COPY --from=build --chown=0:0 --chmod=0444 /tmp/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build --chown=0:0 /src/apps/web/dist /usr/share/nginx/html
 USER 101:101
