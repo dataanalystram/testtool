@@ -4,17 +4,26 @@ use std::collections::BTreeSet;
 
 use axiom_ontology::model::OntologyDefinition;
 use axiom_ontology::security::{ObjectRecord, SecurityContext};
-use axiom_reconcile::engine::SourceRecord;
+use axiom_reconcile::engine::{SourceRecord, reader_view};
 use axiom_reconcile::rule::MAX_RECORDS_PER_SIDE;
 use axiom_tenancy::TenantTx;
 use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{StoreError, class_of};
+use crate::StoreError;
 
-/// Raw rows read for one side before visibility filtering (an operational bound).
-pub const MAX_RAW_ROWS_PER_SIDE: i64 = 100_000;
+/// Rows fetched per page while scanning one side (keyset pagination on the entity id).
+pub const PAGE_ROWS: i64 = 5_000;
+/// Operational ceiling on rows SCANNED for one side (hidden rows included). Reaching it gives the
+/// SAME error as too many visible records, so the message never tells a reader whether hidden
+/// rows exist; reaching it at all is the documented one-bit residual (see M7B_RECONCILE.md).
+pub const MAX_SCANNED_ROWS_PER_SIDE: usize = 2_000_000;
+
+/// The one message for a side that is too large (visible limit or scan ceiling).
+pub fn too_many() -> StoreError {
+    StoreError::Invalid(format!("more than {MAX_RECORDS_PER_SIDE} records on one side; narrow the rule"))
+}
 
 const COLS: &str = "e.id, t.api_name, e.classification, e.markings, e.owner_id, e.properties, e.provenance, e.valid_from, e.valid_to,
     e.synthetic, e.version, e.external_id";
@@ -39,27 +48,15 @@ fn record(r: &sqlx::postgres::PgRow) -> Result<(ObjectRecord, Option<String>), S
     ))
 }
 
-/// The reader's view of one record (`None` = hidden, retired or not current).
+/// The reader's view of one record: [`axiom_reconcile::engine::reader_view`] (the same function
+/// the RC-P1 property test drives).
 fn view(
     sec: &SecurityContext,
     def: Option<&OntologyDefinition>,
     o: &ObjectRecord,
     source_id: Option<String>,
 ) -> Option<(SourceRecord, Vec<String>)> {
-    if !sec.is_current(o.valid_from, o.valid_to, sec.now) {
-        return None;
-    }
-    let v = sec.present(o, def)?;
-    Some((
-        SourceRecord {
-            entity_id: o.id,
-            source_id,
-            properties: v.object.properties,
-            classification: class_of(&o.classification),
-            markings: o.markings.iter().cloned().collect(),
-        },
-        v.redacted_fields,
-    ))
+    reader_view(sec, def, o, source_id)
 }
 
 /// The records of `object_type` from `source_system` that `sec` may see, as it sees them.
@@ -70,28 +67,41 @@ pub async fn side(
     object_type: &str,
     source_system: &str,
 ) -> Result<Vec<SourceRecord>, StoreError> {
+    // Page through the side by entity id and count only what the reader sees: hidden rows never
+    // change the outcome or the error (m1).
     let sql = format!(
         "SELECT {COLS} FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
-         WHERE t.api_name = $1 AND e.external_source = $2 ORDER BY e.id LIMIT $3"
+         WHERE t.api_name = $1 AND e.external_source = $2 AND e.id > $3 ORDER BY e.id LIMIT $4"
     );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(object_type)
-        .bind(source_system)
-        .bind(MAX_RAW_ROWS_PER_SIDE + 1)
-        .fetch_all(tx.conn())
-        .await?;
-    if rows.len() as i64 > MAX_RAW_ROWS_PER_SIDE {
-        return Err(StoreError::Invalid(format!("a side holds more than {MAX_RAW_ROWS_PER_SIDE} records; narrow the rule")));
-    }
     let mut out = Vec::new();
-    for r in &rows {
-        let (o, sid) = record(r)?;
-        if let Some((rec, _)) = view(sec, def, &o, sid) {
-            out.push(rec);
+    let mut after = Uuid::nil();
+    let mut scanned = 0usize;
+    loop {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            .bind(object_type)
+            .bind(source_system)
+            .bind(after)
+            .bind(PAGE_ROWS)
+            .fetch_all(tx.conn())
+            .await?;
+        let n = rows.len();
+        for r in &rows {
+            let (o, sid) = record(r)?;
+            after = o.id;
+            if let Some((rec, _)) = view(sec, def, &o, sid) {
+                out.push(rec);
+                if out.len() > MAX_RECORDS_PER_SIDE {
+                    return Err(too_many());
+                }
+            }
         }
-    }
-    if out.len() > MAX_RECORDS_PER_SIDE {
-        return Err(StoreError::Invalid(format!("more than {MAX_RECORDS_PER_SIDE} visible records on one side; narrow the rule")));
+        scanned += n;
+        if scanned >= MAX_SCANNED_ROWS_PER_SIDE {
+            return Err(too_many());
+        }
+        if (n as i64) < PAGE_ROWS {
+            break;
+        }
     }
     Ok(out)
 }
