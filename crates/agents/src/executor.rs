@@ -84,16 +84,23 @@ impl ActionPlan {
     }
 }
 
-/// An inverse edit, applied by a compensation run.
+/// An inverse edit, applied by a compensation run. `version` is the object's version right after
+/// the execution: a compensation is refused when the object changed since (no lost update).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Compensation {
     /// Restore the previous values of the modified properties (Null = property was absent).
-    Restore { object: Uuid, properties: BTreeMap<String, Value> },
+    Restore { object: Uuid, properties: BTreeMap<String, Value>, version: i32 },
     /// End the validity of an object the action created.
-    Retire { object: Uuid },
-    /// Restore an object the action retired.
-    Revive { object: Uuid },
+    Retire { object: Uuid, version: i32 },
+    /// Restore an object the action retired, and re-create the links (relationship ids) that
+    /// were ended with it.
+    Revive {
+        object: Uuid,
+        version: i32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        links: Vec<Uuid>,
+    },
     /// End a link the action created.
     Unlink { link_type: String, source: Uuid, target: Uuid },
     /// Re-create a link the action ended.
@@ -237,16 +244,21 @@ impl Resolver<'_> {
     fn values(&self, set: &BTreeMap<String, ValueSource>) -> Result<BTreeMap<String, Value>, AgentError> {
         set.iter().map(|(k, v)| Ok((k.clone(), self.value(v)?))).collect()
     }
-    /// An object-reference parameter (existing object) or an alias created earlier.
-    fn obj(&self, name: &str, created: &BTreeMap<String, String>) -> Result<ObjRef, AgentError> {
-        if let Some((id, _)) = self.refs.get(name) {
-            return Ok(ObjRef::Existing(*id));
+    /// A link endpoint: an object-reference parameter naming an existing object the session can
+    /// see (hidden == missing: `NotFound` BEFORE any type check, so a hidden object never yields a
+    /// type-mismatch answer), or an alias created by an earlier rule. Returns the endpoint and its
+    /// object type.
+    fn obj(&self, name: &str, created: &BTreeMap<String, String>) -> Result<(ObjRef, String), AgentError> {
+        if self.refs.contains_key(name) {
+            let o = self.existing(name)?;
+            return Ok((ObjRef::Existing(o.id), o.object_type.clone()));
         }
-        if created.contains_key(name) {
-            return Ok(ObjRef::Created(name.to_string()));
+        if let Some(t) = created.get(name) {
+            return Ok((ObjRef::Created(name.to_string()), t.clone()));
         }
         Err(AgentError::Invalid(format!("rule references {name}, which is neither an object parameter nor an earlier alias")))
     }
+    /// An existing object parameter: visible first (absent from `objects` = `NotFound`), then typed.
     fn existing(&self, name: &str) -> Result<&ObjectState, AgentError> {
         let (id, ty) = self.refs.get(name).ok_or_else(|| AgentError::Invalid(format!("{name} is not an object parameter")))?;
         let o = self.objects.get(id).ok_or(AgentError::NotFound)?;
@@ -312,18 +324,20 @@ pub fn plan_action(
                 edits.push(Edit::Delete { object: o.id, object_type: o.object_type.clone(), expected_version: o.version });
             }
             ActionRule::CreateLink { link_type, source, target } => {
-                def.link_type(link_type).ok_or_else(|| AgentError::Invalid(format!("unknown link type {link_type}")))?;
-                edits.push(Edit::CreateLink {
-                    link_type: link_type.clone(),
-                    source: r.obj(source, &created)?,
-                    target: r.obj(target, &created)?,
-                });
+                let lt = def.link_type(link_type).ok_or_else(|| AgentError::Invalid(format!("unknown link type {link_type}")))?;
+                let (s, st) = r.obj(source, &created)?;
+                let (t, tt) = r.obj(target, &created)?;
+                endpoint_types(link_type, &lt.source, &lt.target, &st, &tt)?;
+                edits.push(Edit::CreateLink { link_type: link_type.clone(), source: s, target: t });
             }
             ActionRule::DeleteLink { link_type, source, target } => {
-                def.link_type(link_type).ok_or_else(|| AgentError::Invalid(format!("unknown link type {link_type}")))?;
-                let (ObjRef::Existing(s), ObjRef::Existing(t)) = (r.obj(source, &created)?, r.obj(target, &created)?) else {
+                let lt = def.link_type(link_type).ok_or_else(|| AgentError::Invalid(format!("unknown link type {link_type}")))?;
+                let (s, st) = r.obj(source, &created)?;
+                let (t, tt) = r.obj(target, &created)?;
+                let (ObjRef::Existing(s), ObjRef::Existing(t)) = (s, t) else {
                     return Err(AgentError::Invalid("delete_link needs existing objects".into()));
                 };
+                endpoint_types(link_type, &lt.source, &lt.target, &st, &tt)?;
                 edits.push(Edit::DeleteLink { link_type: link_type.clone(), source: s, target: t });
             }
             ActionRule::Notify { recipients, template } => {
@@ -337,6 +351,14 @@ pub fn plan_action(
     Ok(ActionPlan { action_type: action.to_string(), edits })
 }
 
+/// Link endpoint types (checked only after both endpoints resolved as visible).
+fn endpoint_types(link_type: &str, want_s: &str, want_t: &str, s: &str, t: &str) -> Result<(), AgentError> {
+    if s != want_s || t != want_t {
+        return Err(AgentError::Invalid(format!("{link_type} endpoints must be {want_s} -> {want_t}")));
+    }
+    Ok(())
+}
+
 fn modify(def: &OntologyDefinition, o: &ObjectState, set: BTreeMap<String, Value>) -> Result<Edit, AgentError> {
     let mut full = o.properties.clone();
     let mut before = BTreeMap::new();
@@ -348,19 +370,24 @@ fn modify(def: &OntologyDefinition, o: &ObjectState, set: BTreeMap<String, Value
     Ok(Edit::Modify { object: o.id, object_type: o.object_type.clone(), before, after: set, expected_version: o.version })
 }
 
-/// The inverse of an executed plan. `created` maps each created alias to its new object id.
-pub fn compensation(plan: &ActionPlan, created: &BTreeMap<String, Uuid>) -> Vec<Compensation> {
+/// The inverse of an executed plan. `created` maps each created alias to its new object id;
+/// `versions` holds each touched or created object's version right after the execution (an
+/// object missing from it gets version 0, which never matches, so its compensation is refused).
+pub fn compensation(plan: &ActionPlan, created: &BTreeMap<String, Uuid>, versions: &BTreeMap<Uuid, i32>) -> Vec<Compensation> {
     let id = |r: &ObjRef| match r {
         ObjRef::Existing(u) => Some(*u),
         ObjRef::Created(a) => created.get(a).copied(),
     };
+    let ver = |u: &Uuid| versions.get(u).copied().unwrap_or(0);
     let mut out: Vec<Compensation> = plan
         .edits
         .iter()
         .filter_map(|e| match e {
-            Edit::Create { alias, .. } => created.get(alias).map(|u| Compensation::Retire { object: *u }),
-            Edit::Modify { object, before, .. } => Some(Compensation::Restore { object: *object, properties: before.clone() }),
-            Edit::Delete { object, .. } => Some(Compensation::Revive { object: *object }),
+            Edit::Create { alias, .. } => created.get(alias).map(|u| Compensation::Retire { object: *u, version: ver(u) }),
+            Edit::Modify { object, before, .. } => {
+                Some(Compensation::Restore { object: *object, properties: before.clone(), version: ver(object) })
+            }
+            Edit::Delete { object, .. } => Some(Compensation::Revive { object: *object, version: ver(object), links: vec![] }),
             Edit::CreateLink { link_type, source, target } => {
                 Some(Compensation::Unlink { link_type: link_type.clone(), source: id(source)?, target: id(target)? })
             }
