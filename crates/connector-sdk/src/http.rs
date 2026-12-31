@@ -1,5 +1,6 @@
 //! Vendor HTTP client: authentication, client-side rate limiting, `Retry-After`, jittered
-//! retries, one token refresh on 401, same-origin enforcement and the read-only guard.
+//! retries, one token refresh on 401, same-origin enforcement, the egress (SSRF) guard and the
+//! read-only guard.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,9 +11,10 @@ use url::Url;
 
 use crate::ConnectorError;
 use crate::auth::Authenticator;
+use crate::egress::GuardedClient;
 use crate::ratelimit::TokenBucket;
 use crate::retry::{RetryPolicy, parse_retry_after, status_is_retryable};
-use crate::write_gate::{Access, WriteGate};
+use crate::write_gate::{Access, WriteGate, WriteTarget};
 
 /// One request. `access` declares intent; the client refuses `Write` on a read-only connection.
 #[derive(Debug, Clone)]
@@ -22,15 +24,17 @@ pub struct HttpRequest {
     pub access: Access,
     pub query: Vec<(String, String)>,
     pub json: Option<Value>,
+    /// For `Access::Write`: the object and operation, matched against the write grant.
+    pub write_target: Option<WriteTarget>,
 }
 
 impl HttpRequest {
     pub fn get(url: Url) -> Self {
-        Self { method: Method::GET, url, access: Access::Read, query: Vec::new(), json: None }
+        Self { method: Method::GET, url, access: Access::Read, query: Vec::new(), json: None, write_target: None }
     }
     /// A `POST` that only reads (query/search endpoints).
     pub fn post_read(url: Url, body: Value) -> Self {
-        Self { method: Method::POST, url, access: Access::Read, query: Vec::new(), json: Some(body) }
+        Self { method: Method::POST, url, access: Access::Read, query: Vec::new(), json: Some(body), write_target: None }
     }
     pub fn query(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
         self.query.push((k.into(), v.into()));
@@ -42,8 +46,6 @@ impl HttpRequest {
 pub struct HttpClientConfig {
     pub base_url: Url,
     pub retry: RetryPolicy,
-    /// Plain `http://` is refused unless this is set (local fixture servers only).
-    pub allow_insecure_http: bool,
     /// Response-body markers meaning "quota exhausted, stop the run" on non-429 statuses
     /// (Salesforce answers `403` with `REQUEST_LIMIT_EXCEEDED`).
     pub quota_markers: Vec<String>,
@@ -55,7 +57,6 @@ impl HttpClientConfig {
         Self {
             base_url,
             retry: RetryPolicy::default(),
-            allow_insecure_http: false,
             quota_markers: Vec::new(),
             timeout: Duration::from_secs(60),
         }
@@ -65,34 +66,22 @@ impl HttpClientConfig {
 #[derive(Debug)]
 pub struct HttpClient {
     cfg: HttpClientConfig,
-    client: reqwest::Client,
+    client: GuardedClient,
     auth: Arc<Authenticator>,
     limiter: Arc<TokenBucket>,
     gate: WriteGate,
 }
 
-/// Build the shared reqwest client (rustls, no redirects so credentials never follow a hop).
-pub fn build_reqwest(timeout: Duration) -> Result<reqwest::Client, ConnectorError> {
-    reqwest::Client::builder()
-        .timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(concat!("axiom-connector-sdk/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| ConnectorError::Config(format!("http client: {e}")))
-}
-
 impl HttpClient {
+    /// `client` carries the connection's egress policy; the base URL must pass it (scheme,
+    /// host, IP literal). Host names are checked again at connect time by its resolver.
     pub fn new(
         cfg: HttpClientConfig,
-        client: reqwest::Client,
+        client: GuardedClient,
         auth: Arc<Authenticator>,
         limiter: Arc<TokenBucket>,
     ) -> Result<Self, ConnectorError> {
-        match cfg.base_url.scheme() {
-            "https" => {}
-            "http" if cfg.allow_insecure_http => {}
-            other => return Err(ConnectorError::Config(format!("refusing base URL scheme {other}"))),
-        }
+        client.policy().check_url(&cfg.base_url)?;
         Ok(Self { cfg, client, auth, limiter, gate: WriteGate::read_only() })
     }
 
@@ -124,19 +113,21 @@ impl HttpClient {
                 next.origin().ascii_serialization()
             )));
         }
+        self.client.policy().check_url(&next)?;
         Ok(next)
     }
 
     /// Send and decode JSON (an empty body decodes to `null`).
     pub async fn send_json(&self, req: &HttpRequest) -> Result<Value, ConnectorError> {
-        self.gate.guard(req.access)?;
+        self.gate.guard(req.access, req.write_target.as_ref())?;
         let max = self.cfg.retry.max_attempts.max(1);
         let mut refreshed = false;
         let mut attempt = 0u32;
         loop {
             attempt += 1;
             self.limiter.acquire().await;
-            let mut rb = self.client.request(req.method.clone(), req.url.clone());
+            let mut rb = self.client.request(req.method.clone(), &req.url)?;
+            rb = rb.timeout(self.cfg.timeout);
             if !req.query.is_empty() {
                 rb = rb.query(&req.query);
             }
@@ -225,10 +216,10 @@ mod tests {
 
     #[test]
     fn join_keeps_base_prefix() {
-        let b = Url::parse("https://acme.my.salesforce.com/").unwrap();
+        let b = Url::parse("https://org.example.invalid/").unwrap();
         assert_eq!(
             join_url(&b, "/services/data/v66.0/sobjects/").unwrap().as_str(),
-            "https://acme.my.salesforce.com/services/data/v66.0/sobjects/"
+            "https://org.example.invalid/services/data/v66.0/sobjects/"
         );
         let b = Url::parse("http://127.0.0.1:9999/prefix").unwrap();
         assert_eq!(join_url(&b, "/v1/x").unwrap().as_str(), "http://127.0.0.1:9999/prefix/v1/x");

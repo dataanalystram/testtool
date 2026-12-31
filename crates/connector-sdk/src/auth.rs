@@ -4,6 +4,10 @@
 //! [`SecretProvider`] (AWS Secrets Manager / GCP Secret Manager / Azure Key Vault / local) at
 //! the moment they are needed, held in memory only, and redacted from `Debug`.
 //!
+//! Token exchanges use the connection's [`GuardedClient`]: the `token_url` must pass the egress
+//! policy (https outside local profiles, no internal / metadata destinations, checked again at
+//! connect time) and redirects are never followed, so client secrets cannot be sent elsewhere.
+//!
 //! Supported methods and the vendor documents they follow:
 //! * API key header: Gainsight `Accesskey` header,
 //!   <https://support.gainsight.com/docs/company-api-documentation> ("Authentication").
@@ -28,6 +32,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::ConnectorError;
+use crate::egress::GuardedClient;
 
 /// A secret held in memory. `Debug` never prints it.
 #[derive(Clone, PartialEq, Eq)]
@@ -45,6 +50,12 @@ impl SecretString {
 impl fmt::Debug for SecretString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("SecretString(<redacted>)")
+    }
+}
+
+impl<'de> Deserialize<'de> for SecretString {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d).map(SecretString)
     }
 }
 
@@ -132,9 +143,10 @@ struct CachedToken {
     expires_at: Instant,
 }
 
+/// Token endpoint answer. `access_token` is a [`SecretString`], so `Debug` never prints it.
 #[derive(Debug, Deserialize)]
 struct TokenResponse {
-    access_token: String,
+    access_token: SecretString,
     #[serde(default)]
     instance_url: Option<String>,
     #[serde(default)]
@@ -145,7 +157,7 @@ struct TokenResponse {
 pub struct Authenticator {
     config: AuthConfig,
     secrets: Arc<dyn SecretProvider>,
-    http: reqwest::Client,
+    http: GuardedClient,
     signer: Arc<dyn JwtSigner>,
     cache: Mutex<Option<CachedToken>>,
     /// Lifetime assumed when a token endpoint omits `expires_in` (Salesforce does).
@@ -163,7 +175,8 @@ impl fmt::Debug for Authenticator {
 }
 
 impl Authenticator {
-    pub fn new(config: AuthConfig, secrets: Arc<dyn SecretProvider>, http: reqwest::Client) -> Self {
+    /// `http` is the connection's egress-guarded client (no redirects, guarded resolver).
+    pub fn new(config: AuthConfig, secrets: Arc<dyn SecretProvider>, http: GuardedClient) -> Self {
         Self {
             config,
             secrets,
@@ -281,9 +294,10 @@ impl Authenticator {
             _ => return Err(ConnectorError::Config("token exchange requested for a non-OAuth connection".into())),
         };
         let url = url::Url::parse(token_url).map_err(|_| ConnectorError::Config("token_url is not a valid URL".into()))?;
+        // Egress policy: scheme, host and IP literal now; resolved addresses at connect time.
         let resp = self
             .http
-            .post(url)
+            .request(reqwest::Method::POST, &url)?
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(form.expose().to_owned())
             .send()
@@ -296,7 +310,7 @@ impl Authenticator {
         }
         let tr: TokenResponse = resp.json().await.map_err(|_| ConnectorError::Auth("token endpoint returned an unreadable body".into()))?;
         let ttl = tr.expires_in.map(Duration::from_secs).unwrap_or(self.default_token_ttl);
-        Ok(CachedToken { token: SecretString::new(tr.access_token), instance_url: tr.instance_url, expires_at: Instant::now() + ttl })
+        Ok(CachedToken { token: tr.access_token, instance_url: tr.instance_url, expires_at: Instant::now() + ttl })
     }
 }
 
@@ -320,6 +334,16 @@ mod tests {
         let bad =
             serde_json::from_value::<AuthConfig>(serde_json::json!({"method": "bearer", "token_secret": "n", "token": "inline-secret"}));
         assert!(bad.is_err(), "inline secret values must be rejected");
+    }
+
+    #[test]
+    fn token_response_debug_never_prints_the_token() {
+        let tr: TokenResponse =
+            serde_json::from_value(serde_json::json!({"access_token": "tok-very-secret-123", "expires_in": 60})).unwrap();
+        let dbg = format!("{tr:?}");
+        assert!(!dbg.contains("tok-very-secret-123"), "{dbg}");
+        assert!(dbg.contains("<redacted>"));
+        assert_eq!(tr.access_token.expose(), "tok-very-secret-123");
     }
 
     #[test]
