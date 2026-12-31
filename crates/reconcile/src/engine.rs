@@ -312,18 +312,18 @@ pub fn reconcile(rule: &ReconcileRule, left: &[SourceRecord], right: &[SourceRec
                     let lf: BTreeSet<String> = lkeys.iter().cloned().chain(diffs.iter().map(|d| d.left_field.clone())).collect();
                     let rf: BTreeSet<String> = rkeys.iter().cloned().chain(diffs.iter().map(|d| d.right_field.clone())).collect();
                     let ev = vec![cx.evidence(SideName::Left, l, &lf), cx.evidence(SideName::Right, r, &rf)];
-                    findings.push(cx.finding(FindingKind::FieldMismatch, &key, diffs, ev, &[l, r]));
+                    findings.push(cx.finding(FindingKind::FieldMismatch, &key, diffs, ev, &[*l, *r]));
                     counts.field_mismatch += 1;
                 }
             }
             ([l], []) => {
                 let ev = vec![cx.evidence(SideName::Left, l, &lkeys)];
-                findings.push(cx.finding(FindingKind::MissingInRight, &key, vec![], ev, &[l]));
+                findings.push(cx.finding(FindingKind::MissingInRight, &key, vec![], ev, &[*l]));
                 counts.missing_in_right += 1;
             }
             ([], [r]) => {
                 let ev = vec![cx.evidence(SideName::Right, r, &rkeys)];
-                findings.push(cx.finding(FindingKind::MissingInLeft, &key, vec![], ev, &[r]));
+                findings.push(cx.finding(FindingKind::MissingInLeft, &key, vec![], ev, &[*r]));
                 counts.missing_in_left += 1;
             }
             (ls, rs) => {
