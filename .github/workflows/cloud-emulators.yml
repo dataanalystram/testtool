@@ -42,6 +42,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pre-pull pinned images (retry with backoff; Docker Hub pull flakes)
+        run: bash .github/scripts/pull_with_retry.sh "$FLOCI_AWS_IMAGE"
       - name: Start Floci AWS 2.7.0 (loopback, UI off, no Docker socket, dummy creds)
         run: |
           docker run -d --name floci-aws \
@@ -103,6 +105,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pre-pull pinned images (retry with backoff; Docker Hub pull flakes)
+        run: bash .github/scripts/pull_with_retry.sh "$FLOCI_GCP_IMAGE"
       - name: Start floci-gcp 0.16.0 (loopback, no Docker socket, resource-limited)
         run: |
           mkdir -p evidence-out
@@ -181,6 +185,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pre-pull pinned images (retry with backoff; Docker Hub pull flakes)
+        run: bash .github/scripts/pull_with_retry.sh "$FLOCI_AZ_IMAGE" "$AZURITE_IMAGE"
       - name: Per-run random Azurite account keys (masked)
         run: |
           ka=$(openssl rand -base64 64 | tr -d '\n'); kb=$(openssl rand -base64 64 | tr -d '\n')
@@ -270,6 +276,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pre-pull pinned images (retry with backoff; Docker Hub pull flakes)
+        run: bash .github/scripts/pull_with_retry.sh "$KEYCLOAK_IMAGE" "$FLOCI_AWS_IMAGE" "$FLOCI_GCP_IMAGE" "$FLOCI_AZ_IMAGE"
       - name: Start Keycloak + Floci AWS / GCP / Azure (loopback only, no Docker socket)
         run: |
           common="--security-opt no-new-privileges:true --pids-limit 512"
@@ -329,6 +337,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pre-pull pinned images (retry with backoff; Docker Hub pull flakes)
+        run: bash .github/scripts/pull_with_retry.sh "$FLOCI_AWS_IMAGE" "$FLOCI_GCP_IMAGE" "$FLOCI_AZ_IMAGE"
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: "1.13.14"
@@ -383,6 +393,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pre-pull pinned compose images (retry with backoff; Docker Hub pull flakes)
+        run: make env && bash .github/scripts/pull_with_retry.sh --compose -- --project-directory deployment/compose -f deployment/compose/compose.yaml --env-file deployment/compose/.env --profile aws
       - name: make dev-aws
         run: make dev-aws
       - name: Compose state and loopback-only ports

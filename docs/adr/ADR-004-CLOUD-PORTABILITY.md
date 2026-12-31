@@ -3,7 +3,7 @@
 - Status: Accepted — confirmed by owner 2026-12-30 · Date: 2026-12-30
 
 ## Context
-Axiom runs as Wigmore SaaS (GCP first) and as BYOC in customer AWS, GCP or Azure accounts
+Axiom runs as provider-managed SaaS (GCP first) and as BYOC in customer AWS, GCP or Azure accounts
 (directive §9, USER_MULTICLOUD_SPEC). Code must not fork per cloud, and emulator results must never
 be mistaken for cloud evidence.
 
@@ -28,7 +28,7 @@ be mistaken for cloud evidence.
 Traits, contract suite and local adapters exist and run in Stage A. AWS adapter and Stage B
 workflow are written; GCP and Azure adapters are not started (docs/BUILD_ROADMAP.md).
 
-## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+## Owner decision 2026-12-30 (owner, directive M0_1_M1 §1)
 Confirmed: **GCP is the first production cloud**; AWS and Azure are future deployment targets.
 **Floci is development and test infrastructure only**: emulator results are functional evidence,
 never evidence of production IAM, network security or key custody. GCP adapters (Cloud Storage,

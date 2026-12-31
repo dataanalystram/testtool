@@ -1,4 +1,4 @@
-# Emulator and test-tool version lock for Wigmore Axiom multi-cloud testing.
+# Emulator and test-tool version lock for Axiom multi-cloud testing.
 # Reviewed: 2026-12-30. Never use :latest. Reference images as name:tag@sha256:digest.
 #
 # How the image digests were obtained:

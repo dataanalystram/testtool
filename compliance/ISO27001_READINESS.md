@@ -1,6 +1,6 @@
-# ISO/IEC 27001:2022 Readiness — Wigmore Axiom ISMS
+# ISO/IEC 27001:2022 Readiness — Axiom ISMS
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that Wigmore or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (Wigmore tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that the provider or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (the provider tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
 
 ## 1. Certification facts
 
@@ -10,7 +10,7 @@
 
 ## 2. Proposed ISMS scope
 
-"The design, development, operation and support of the Wigmore Axiom platform (control plane and Wigmore-managed SaaS data planes in Google Cloud europe-west1), including the people, processes and supporting suppliers." BYOC customer-run data planes are out of scope except for Wigmore-supplied artefacts (images, IaC modules, upgrade process — AX-CHG-003).
+"The design, development, operation and support of the Axiom platform (control plane and provider-managed SaaS data planes in Google Cloud europe-west1), including the people, processes and supporting suppliers." BYOC customer-run data planes are out of scope except for provider-supplied artefacts (images, IaC modules, upgrade process — AX-CHG-003).
 
 ## 3. Management-system clauses 4–10
 
@@ -26,9 +26,9 @@
 
 ## 4. Draft Statement of Applicability input (Annex A, 93 controls)
 
-Applicability is a **proposal**; justification and implementation status must be approved by management. Control titles are not reproduced; the AX control titles are Wigmore's own.
+Applicability is a **proposal**; justification and implementation status must be approved by management. Control titles are not reproduced; the AX control titles are the provider's own.
 
-| Annex A | Theme | Proposed applicability | AX controls (Wigmore titles) | Result |
+| Annex A | Theme | Proposed applicability | AX controls (the provider's titles) | Result |
 |---|---|---|---|---|
 | A.5.1 | Organisational | Applicable | AX-GOV-003 Policy framework and versioning | Not tested |
 | A.5.2 | Organisational | Applicable | AX-GOV-002 Management commitment and roles | Not tested |

@@ -173,6 +173,22 @@ jobs:
           mkuser e2e.analyst AXIOM_E2E axiom-analyst axiom-marking-finance
           mkuser e2e.ontology-admin AXIOM_E2E_ADMIN axiom-ontology-admin axiom-analyst axiom-marking-finance
           mkuser e2e.restricted AXIOM_E2E_RESTRICTED axiom-analyst
+          # Catalog markings come from Keycloak GROUPS (/axiom-markings/<m>, crates/api MARKING_GROUP_PREFIX),
+          # ontology markings from roles (axiom-marking-<m>). CI-only: a group-membership mapper on the
+          # axiom-web client (full path, access token) and /axiom-markings/finance for analyst + admin.
+          kc create groups -r axiom -s name=axiom-markings
+          PGID="$(kc get groups -r axiom -q search=axiom-markings --fields id,name --format csv --noquotes | awk -F, '$2=="axiom-markings"{print $1}' | head -1)"
+          kc create "groups/$PGID/children" -r axiom -s name=finance
+          FGID="$(kc get "groups/$PGID/children" -r axiom --fields id,name --format csv --noquotes | awk -F, '$2=="finance"{print $1}' | head -1)"
+          test -n "$PGID" && test -n "$FGID"
+          for u in e2e.analyst e2e.ontology-admin; do
+            U="$(kc get users -r axiom -q username="$u" --fields id --format csv --noquotes)"
+            kc update "users/$U/groups/$FGID" -r axiom -s realm=axiom -s userId="$U" -s groupId="$FGID" -n
+          done
+          CID="$(kc get clients -r axiom -q clientId=axiom-web --fields id --format csv --noquotes)"
+          kc create "clients/$CID/protocol-mappers/models" -r axiom -s name=groups -s protocol=openid-connect \
+            -s protocolMapper=oidc-group-membership-mapper -s 'config."full.path"=true' -s 'config."claim.name"=groups' \
+            -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' -s 'config."userinfo.token.claim"=false'
           echo "AXIOM_E2E_TENANT=$TENANT" >> "$GITHUB_ENV"
       - name: Start the real axiom-api (loopback) and wait for /healthz
         working-directory: apps/web/e2e/api-host

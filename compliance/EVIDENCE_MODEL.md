@@ -1,4 +1,4 @@
-# Evidence Model — Wigmore Axiom compliance workspace
+# Evidence Model — Axiom compliance workspace
 
 > **Status: DRAFT — reviewed 2026-12-30.** The schema exists; no evidence has been collected. Every control in `control_matrix.csv` is **Not tested**. Storing evidence is readiness tooling. It does not make a control compliant and does not replace an external audit.
 
@@ -22,14 +22,14 @@ Requirement sources: directive "(2)" §6.7 (append-only audit, immutable evidenc
 
 | Table | Purpose | Mutability | Key controls |
 |---|---|---|---|
-| `organizations` | Wigmore and customer orgs | admin-only insert | — |
+| `organizations` | The provider and customer orgs | admin-only insert | — |
 | `frameworks` | Framework + version + source URL + review date | admin-only | AX-GOV-010 |
 | `controls` | The 201 AX controls per org: owner role, `min_evidence_env`, result, gaps | updatable (result guarded) | all |
 | `control_framework_mappings` | Control → clause/criterion reference (IDs only, no standard text) | insert | all |
 | `test_runs` | One CI/test execution with expected/actual/status, env, commit, emulator digest | **append-only** | AX-SDLC-006, AX-CLD-002 |
 | `evidence_items` | Artefact pointer + sha256 + env kind + retention | **append-only** | AX-LOG-003 |
 | `evidence_control_links` | Which controls an item supports (env guard) | **append-only** | — |
-| `people` | Wigmore workforce (for approvals, acks, reviews, offboarding) | updatable | AX-HR-* |
+| `people` | The provider's workforce (for approvals, acks, reviews, offboarding) | updatable | AX-HR-* |
 | `policies`, `policy_versions` | Policy catalogue; versions with repo path, commit, content hash, effective dates, status | versions: status guarded | AX-GOV-003 |
 | `policy_approvals` | Approver decision per version (required before `approved`) | **append-only** | AX-GOV-003 |
 | `policy_acknowledgements` | Person × version acknowledgement | **append-only** | AX-HR-003, AX-AST-002 |
@@ -38,7 +38,7 @@ Requirement sources: directive "(2)" §6.7 (append-only audit, immutable evidenc
 | `customer_exits` | EU Data Act sequence. CHECKs enforce: transitional starts within 2 months of notice; retrieval ends ≥ 30 days after transitional; erasure only after retrieval | updatable | AX-CLD-011, AX-DORA-007 |
 | `incidents` (+ `incident_events`, view `incident_notice_sla`) | aware/confirmed/notified timestamps; 24h contractual and 72h GDPR checks | incidents updatable; events **append-only** | AX-INC-001..007 |
 | `risk_register`, `risk_control_links` | Likelihood × impact, treatment, residual, acceptance by a named person | updatable | AX-RISK-001..006 |
-| `ai_inventory` | AI systems, Wigmore role, model, region, provider retention claim, AI Act class, Art.50 flag, counsel confirmation | updatable | AX-AIG-002, AX-AIG-008 |
+| `ai_inventory` | AI systems, the provider's role, model, region, provider retention claim, AI Act class, Art.50 flag, counsel confirmation | updatable | AX-AIG-002, AX-AIG-008 |
 | `ai_evaluations` | Eval runs: trigger (model/prompt/tool/permission/… change, scheduled, third party), AIUC-1 refs, pass/fail counts | **append-only** | AX-EVAL-001..005 |
 | `subprocessors` | Legal entity, service, data, locations, transfer mechanism, DPA, DORA CTPP flag, notice sent | updatable | AX-SUP-001, AX-SUP-007 |
 | view `control_evidence_status` | Per control: linked evidence count and latest date | read | trust portal |
@@ -74,4 +74,4 @@ Requirement sources: directive "(2)" §6.7 (append-only audit, immutable evidenc
 
 - Retention of evidence itself. Proposal: 7 years for audit evidence, subject to DPO review against GDPR minimisation for personal data in access/offboarding records.
 - Hash-chain across `evidence_items` (as for the audit log, AX-LOG-002) in addition to bucket immutability.
-- Whether customer orgs can upload their own evidence (BYOC complementary controls) or only read Wigmore's.
+- Whether customer orgs can upload their own evidence (BYOC complementary controls) or only read the provider's.

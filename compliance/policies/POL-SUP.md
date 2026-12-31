@@ -11,7 +11,7 @@
 | Last edited | 2026-12-30 |
 | Related controls | AX-SUP-001, AX-SUP-002, AX-SUP-003, AX-SUP-004, AX-SUP-005, AX-SUP-006, AX-SUP-007, AX-CLD-001, AX-CLD-002, AX-CLD-003, AX-CLD-004, AX-CLD-005, AX-CLD-006, AX-CLD-007, AX-CLD-008, AX-CLD-009, AX-DORA-001, AX-DORA-002, AX-DORA-003, AX-DORA-004, AX-DORA-005, AX-DORA-006, AX-DORA-007, AX-CLD-010, AX-CLD-011 |
 
-> This is a template prepared for Wigmore management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
+> This is a template prepared for the provider's management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
 
 ## 1. Purpose and scope
 

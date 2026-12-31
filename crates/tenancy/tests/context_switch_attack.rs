@@ -2,7 +2,7 @@
 //!
 //! Threat: an attacker who can run arbitrary SQL as the runtime role (SQL injection, a
 //! compromised worker, a malicious agent tool) tries to switch the tenant of their transaction.
-//! In Ram's 28 Dec 2026 shared-database test this worked against a design whose RLS policies
+//! In the owner's 28 Dec 2026 shared-database test this worked against a design whose RLS policies
 //! read a client-settable session variable. Here every attack must be blocked BY THE DATABASE:
 //! policies read `axiom.current_tenant()`, which only `axiom.bind_tenant(token)` can set.
 
@@ -100,7 +100,7 @@ async fn context_switch_attacks_are_blocked() {
     let key = db.binding_key.clone();
     let exp = || now_unix() + 60;
 
-    // CS-001 Ram's attack: set the tenant variable directly (session and local, several names).
+    // CS-001 the owner's attack: set the tenant variable directly (session and local, several names).
     let mut problems = Vec::new();
     for stmt in [
         format!("SELECT set_config('axiom.tenant_id', '{b}', false)"),

@@ -11,7 +11,7 @@ customer tenants. The directive requires that tenant isolation is enforced by th
 application convention, and that some customers can buy a dedicated (silo) or customer-hosted
 (BYOC) deployment.
 
-Ram's 28 Dec 2026 research tested a shared-database design whose PostgreSQL RLS policies read a
+The owner's 28 Dec 2026 research tested a shared-database design whose PostgreSQL RLS policies read a
 **client-settable session variable** (`set_config('app.tenant_id', …)`). An attacker who could run
 their own SQL as the application role (SQL injection, a compromised worker, a malicious agent tool)
 simply set the variable to another tenant and read its rows. RLS was "on", but it trusted the
@@ -79,7 +79,7 @@ attacker's own input.
 - Silo provisioning needs operator privileges (CREATE ROLE, CREATE DATABASE); see
   `axiom_testkit::TestDb::make_silo` for the exact statements.
 
-## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+## Owner decision 2026-12-30 (owner, directive M0_1_M1 §1)
 Confirmed: pooled, silo and BYOC deployment models ([ADR-011](ADR-011-DEPLOYMENT-MODELS.md)).
 The tenant-binding token protocol described above is **amended by [ADR-007](ADR-007-R1-TRANSACTION-BOUND-TENANT-TOKENS.md)**:
 tokens are now bound to one transaction id and to the deployment/security scope (fixes R1,

@@ -1,4 +1,4 @@
-//! Wigmore Axiom shared interface contracts (directive §4; owner: workstream INT, `axiom-int`).
+//! Axiom shared interface contracts (directive §4; owner: workstream INT, `axiom-int`).
 //!
 //! Every type that crosses a workstream boundary is defined here exactly once. Other crates
 //! must not redefine these types; they depend on `axiom-contracts` (or, until it merges, on a

@@ -160,3 +160,11 @@ by King's API crate; a stated tenant must equal the token's), `IDEMPOTENCY_KEY_H
 ## Not yet in the contract (requests welcome)
 Graph query / search request shapes (M4), catalog lineage (M3), deployment profiles (M8) — to be
 added as MINOR versions when the owning workstream proposes them.
+
+## Contracts backlog (proposed / planned, not yet in `axiom-contracts`)
+
+| ID | Item | Requested by | Proposal | Status |
+|---|---|---|---|---|
+| CB-1 | Decimal `Money` type | WS H (outcomes, PR #17) | Promote H's exact fixed-point decimal into the contract so every workstream that touches amounts (outcomes value ledger, catalog cost fields, intelligence metrics, billing) shares one type instead of each defining its own. Shape follows `crates/outcomes/src/money.rs` on `outcomes/m6`: `Decimal` = `i128` scaled by 10^6 (PostgreSQL `numeric(38, 6)`), checked arithmetic (overflow is an error, never wrapped or saturated), multiply/divide truncate toward zero, JSON wire form is a string (`"960.000000"`), integers accepted on input, floats rejected. Add `Money { amount: Decimal, currency }` with ISO 4217 alphabetic code and per-currency minor-unit exponent check. Lands as a MINOR bump (0.3.0, additive) after PR #17 merges; H then swaps its local module for the contract type. No `f32`/`f64` for any value that can reach a ledger. | proposed (INT) |
+| CB-2 | `outcomes.action_taken` event, payload schema `axiom.action_taken/v1` | WS H defines it (PR #17); producers are WS G (M5 agents) and WS I (M7 automation) | Payload `ActionTakenEvent` as defined on `outcomes/m6` (`crates/outcomes/src/actions.rs`): `schema`, `event_id`, `idempotency_key`, `action_type`, `source` (`agent automation human`), `executed_by`, `status` (`completed failed cancelled`), `occurred_at`, optional `outcome`, `recommendation_id`, `insight_id`, `targets`, `evidence`, `markings`, `approval_ref`; `deny_unknown_fields`. Carried in the contracts `EventEnvelope` with `event_type = outcomes.action_taken` and `payload_schema = axiom.action_taken/v1` through the transactional outbox, or over `POST /api/v1/outcomes/actions`. References and ids only, no payload data. Recording an action never changes an outcome's status. Moves into `axiom-contracts` (MINOR) once PR #17 merges so G and I code against the contract, not the outcomes crate. | planned (registered by INT) |
+

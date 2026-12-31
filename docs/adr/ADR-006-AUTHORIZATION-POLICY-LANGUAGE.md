@@ -27,7 +27,7 @@ Landscape research (branch `research/landscape` 6f782a2) notes that AWS Bedrock 
 A spike (M1) that re-expresses the current rule set in Cedar, runs the same proptest properties
 against both, and measures decision latency. Adopt Cedar only if it passes the same tests.
 
-## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+## Owner decision 2026-12-30 (owner, directive M0_1_M1 §1)
 **Cedar is the preferred policy engine candidate**, subject to successful equivalence tests
 (Cedar decisions == in-house engine decisions on the property-test corpus) and performance tests
 (p99 decision latency budget) before adoption. Until then the in-house default-deny engine stays.

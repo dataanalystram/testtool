@@ -11,7 +11,7 @@
 | Last edited | 2026-12-30 |
 | Related controls | AX-VUL-001, AX-VUL-002, AX-VUL-003, AX-VUL-004, AX-VUL-005, AX-VUL-006, AX-VUL-007, AX-VUL-008, AX-VUL-009 |
 
-> This is a template prepared for Wigmore management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
+> This is a template prepared for the provider's management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
 
 ## 1. Purpose and scope
 

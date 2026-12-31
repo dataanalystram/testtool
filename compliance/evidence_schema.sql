@@ -1,4 +1,4 @@
--- Wigmore Axiom — compliance evidence model (PostgreSQL 16+; validated on PostgreSQL 18)
+-- Axiom — compliance evidence model (PostgreSQL 16+; validated on PostgreSQL 18)
 -- Status: DRAFT 2026-12-30. Readiness tooling only: storing evidence here does not make any
 -- control compliant. Control results can only be internal test outcomes; there is deliberately
 -- no 'compliant' / 'certified' value anywhere in this schema.
@@ -49,7 +49,7 @@ $$;
 CREATE TABLE compliance.organizations (
   org_id      uuid PRIMARY KEY,
   name        text NOT NULL,
-  kind        text NOT NULL CHECK (kind IN ('wigmore', 'customer')),
+  kind        text NOT NULL CHECK (kind IN ('provider', 'customer')),
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
@@ -335,7 +335,7 @@ CREATE TABLE compliance.offboarding_records (
 
 -- Customer exit under the EU Data Act (notice -> transitional -> retrieval -> erasure).
 CREATE TABLE compliance.customer_exits (
-  org_id                 uuid NOT NULL,         -- Wigmore org recording the exit
+  org_id                 uuid NOT NULL,         -- the provider's org recording the exit
   exit_id                uuid NOT NULL DEFAULT gen_random_uuid(),
   customer_org_id        uuid NOT NULL REFERENCES compliance.organizations(org_id),
   notice_received_at     timestamptz NOT NULL,
@@ -370,7 +370,7 @@ CREATE TABLE compliance.incidents (
   contained_at             timestamptz,
   resolved_at              timestamptz,
   customer_notified_at     timestamptz,
-  dpc_notified_at          timestamptz,         -- only when Wigmore is controller
+  dpc_notified_at          timestamptz,         -- only when the provider is controller
   summary                  text NOT NULL,       -- no sensitive payloads
   root_cause               text,
   lessons_learned          text,
@@ -431,7 +431,7 @@ CREATE TABLE compliance.ai_inventory (
   ai_system_id             text NOT NULL CHECK (ai_system_id ~ '^AI-[0-9]{3}$'),
   name                     text NOT NULL,
   purpose                  text NOT NULL,
-  wigmore_role             compliance.ai_role NOT NULL,
+  provider_role             compliance.ai_role NOT NULL,
   model_source             text NOT NULL,       -- e.g. 'third-party GPAI via Vertex AI', 'open-weight'
   model_name               text,
   model_version            text,

@@ -15,8 +15,13 @@ license = "UNLICENSED"
 [dependencies]
 axiom-api = { path = "../../../../crates/api" }
 axiom-authorization = { path = "../../../../crates/authorization" }
+axiom-catalog = { path = "../../../../crates/catalog" }
+axiom-catalog-store-pg = { path = "../../../../crates/catalog-store-pg" }
+axiom-tenancy = { path = "../../../../crates/tenancy" }
 axiom-config = { path = "../../../../crates/config" }
 axiom-identity = { path = "../../../../crates/identity" }
 axiom-testkit = { path = "../../../../crates/testkit" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }

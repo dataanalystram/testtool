@@ -1,13 +1,13 @@
-# ISO/IEC 42001:2023 Readiness — Wigmore Axiom AI Management System (AIMS)
+# ISO/IEC 42001:2023 Readiness — Axiom AI Management System (AIMS)
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that Wigmore or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (Wigmore tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that the provider or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (the provider tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
 
 ## 1. Facts
 
-- ISO/IEC 42001:2023 specifies requirements for an AI management system; same harmonised clause 4–10 structure as ISO/IEC 27001, so Wigmore should run one integrated management system (shared scope statement, risk method, internal audit, management review).
-- Annex A lists reference controls (38 in nine areas); Annex B gives implementation guidance. Topic labels below are Wigmore paraphrases.
+- ISO/IEC 42001:2023 specifies requirements for an AI management system; same harmonised clause 4–10 structure as ISO/IEC 27001, so the provider should run one integrated management system (shared scope statement, risk method, internal audit, management review).
+- Annex A lists reference controls (38 in nine areas); Annex B gives implementation guidance. Topic labels below are the provider's paraphrases.
 - Certification is by an accredited certification body; ISO/IEC 42006 sets requirements for bodies auditing AIMS. Readiness ≠ certification.
-- Wigmore's role: AI *provider* (Axiom agents, Rosetta interpretation, discovery, summaries) and AI *user* of third-party GPAI models (Claude Sonnet/Haiku via Google Cloud — internal source). AIMS scope must cover both roles.
+- The provider's role: AI *provider* (Axiom agents, Rosetta interpretation, discovery, summaries) and AI *user* of third-party GPAI models (Claude Sonnet/Haiku via Google Cloud — internal source). AIMS scope must cover both roles.
 
 ## 2. AI system inventory seed (for `ai_inventory`)
 

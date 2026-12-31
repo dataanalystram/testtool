@@ -583,7 +583,7 @@ fn check_profile_rules(r: &RuleInput<'_>, c: &mut Collector) {
             c.push(
                 "byoc_data_export",
                 "AXIOM_CONTROL_PLANE_DATA_EXPORT",
-                "customer data must not be exported to the Wigmore control plane",
+                "customer data must not be exported to the provider's control plane",
             );
         }
     }

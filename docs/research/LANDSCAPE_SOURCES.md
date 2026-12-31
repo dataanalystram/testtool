@@ -1,4 +1,4 @@
-# Landscape sources — Wigmore Axiom competitive research
+# Landscape sources — Axiom competitive research
 
 Compiled 30 Dec 2026 (Europe/Dublin). Every fact in `COMPETITIVE_LANDSCAPE.md` carries one of these IDs.
 
