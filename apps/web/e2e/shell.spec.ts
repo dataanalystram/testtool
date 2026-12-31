@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { E2E_TENANT, expectAccessible, signIn, snap, watchPage } from "./helpers";
 
 const MODULE_PATHS: Array<[string, string]> = [
-  ["/", "Executive Overview"], ["/outcomes", "Outcomes"], ["/ontology/studio", "Ontology Studio"], ["/ontology/graph", "Knowledge Graph"],
+  ["/overview", "Executive Overview"], ["/outcomes", "Outcomes"], ["/ontology/studio", "Ontology Studio"], ["/ontology/graph", "Knowledge Graph"],
   ["/ontology/entities", "Entity Explorer"], ["/data/catalog", "Data Catalog"], ["/data/glossary", "Business Glossary"],
   ["/data/lineage", "Data Lineage"], ["/data/sources", "Data Sources"], ["/data/connectors", "Connectors"], ["/data/quality", "Data Quality"],
   ["/intelligence/financial", "Financial Intelligence"], ["/intelligence/risk", "Risk Intelligence"], ["/agents/studio", "Agent Studio"],
@@ -24,13 +24,14 @@ test("signed-out landing page is accessible and has no inline-script CSP violati
 test("real Keycloak login (code + PKCE) → shell bound to token tenant; no tokens in web storage", async ({ page }, info) => {
   const problems = watchPage(page);
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1, name: "Executive Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(page.getByTestId("backend-pending")).toContainText("GET /api/v1/feed (planned)");
   await expect(page.getByTestId("tenant-switcher")).toContainText(E2E_TENANT);
   await expect(page.getByTestId("mock-banner")).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.stringify({ l: { ...localStorage }, s: { ...sessionStorage } }));
   expect(stored).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}\./); // no JWTs persisted
-  await expectAccessible(page, "executive overview");
-  await snap(page, info, "02-overview");
+  await expectAccessible(page, "home");
+  await snap(page, info, "02-home-real-pending");
 
   await clientNav(page, "/platform/admin");
   await expect(page.getByTestId("session-tenant")).toHaveText(E2E_TENANT);
@@ -96,3 +97,59 @@ async function clientNav(page: Page, path: string): Promise<void> {
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, path);
 }
+
+test("REAL API: Administration shows the identity verified by axiom-api GET /v1/me (bearer from Keycloak)", async ({ page }, info) => {
+  const problems = watchPage(page);
+  const apiCalls: Array<{ status: number; rid: string | null }> = [];
+  page.on("response", (r) => {
+    if (r.url().endsWith("/api/v1/me")) apiCalls.push({ status: r.status(), rid: r.headers()["x-request-id"] ?? null });
+  });
+  await signIn(page);
+  await clientNav(page, "/platform/admin");
+  await expect(page.getByTestId("api-tenant")).toHaveText(E2E_TENANT);
+  await expect(page.getByTestId("api-tenant-match")).toHaveText("matches token");
+  await expect(page.getByTestId("api-subject")).not.toHaveText("");
+  const rid = (await page.getByTestId("api-request-id").textContent())?.trim() ?? "";
+  expect(rid.length).toBeGreaterThanOrEqual(8);
+  expect(apiCalls.length).toBeGreaterThan(0);
+  expect(apiCalls.every((c) => c.status === 200)).toBe(true);
+  expect(apiCalls.map((c) => c.rid)).toContain(rid);
+  await expectAccessible(page, "administration (api verified)");
+  const theme = await page.locator("html").getAttribute("data-theme");
+  await snap(page, info, `08-administration-real-api-${theme}`);
+  await page.getByTestId("theme-toggle").click();
+  const other = await page.locator("html").getAttribute("data-theme");
+  await expectAccessible(page, `administration ${other}`);
+  await snap(page, info, `08-administration-real-api-${other}`);
+  expect(problems).toEqual([]);
+});
+
+test("REAL API: unauthenticated call is refused with 401 and a correlation id", async ({ request }) => {
+  const r = await request.get("/api/v1/me");
+  expect(r.status()).toBe(401);
+  expect(r.headers()["x-request-id"]?.length ?? 0).toBeGreaterThanOrEqual(8);
+  const body = (await r.json()) as { error?: { code?: string } };
+  expect(body.error?.code).toBe("unauthenticated");
+});
+
+test("keyboard-first: ? lists shortcuts, g s navigates, Ctrl+K reaches actions with hints", async ({ page }, info) => {
+  const problems = watchPage(page);
+  await signIn(page);
+  await page.locator("#main").focus();
+  await page.keyboard.press("Shift+Slash");
+  await expect(page.getByTestId("shortcuts-dialog")).toBeVisible();
+  await expectAccessible(page, "shortcuts dialog");
+  await snap(page, info, "09-shortcuts");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("shortcuts-dialog")).toBeHidden();
+  await page.keyboard.press("g");
+  await page.keyboard.press("s");
+  await expect(page.getByRole("heading", { level: 1, name: "Administration" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = page.getByRole("combobox", { name: "Search actions and modules" });
+  await expect(input).toBeFocused();
+  await input.fill("theme");
+  await expect(page.getByRole("option", { name: /Switch to (dark|light) theme/ })).toContainText("T");
+  await page.keyboard.press("Escape");
+  expect(problems).toEqual([]);
+});

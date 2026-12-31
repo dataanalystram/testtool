@@ -28,7 +28,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/*.mjs", "apps/web/build/**/*.ts", "apps/web/e2e/**/*.ts", "apps/web/*.config.ts", "apps/web/*.config.js", "build/**/*.ts", "e2e/**/*.ts", "*.config.ts", "*.config.js"],
+    files: ["**/*.mjs", "apps/web/build/**/*.ts", "apps/web/e2e/**/*.ts", "apps/web/e2e-mocks/**/*.ts", "apps/web/*.config.ts", "apps/web/*.config.js", "build/**/*.ts", "e2e/**/*.ts", "*.config.ts", "*.config.js"],
     languageOptions: { globals: { ...globals.node } },
   },
   {

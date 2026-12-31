@@ -187,6 +187,11 @@ jobs:
         run: npx playwright test
         env:
           CI: "1"
+      - name: UX-pattern e2e on the DEV server with dev-only mocks (MOCK banner asserted; desktop + Pixel 7, light + dark)
+        if: ${{ !cancelled() }}
+        run: npx playwright test -c playwright.mocks.config.ts
+        env:
+          CI: "1"
       - name: Keycloak and API host logs on failure
         if: failure()
         run: |
@@ -195,10 +200,18 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          name: frontend-screenshots
+          path: apps/web/test-results/screens/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
           name: frontend-e2e-screenshots-and-report
           path: |
             apps/web/test-results/
             apps/web/playwright-report/
+            apps/web/playwright-report-mocks/
           if-no-files-found: warn
           retention-days: 30
 
