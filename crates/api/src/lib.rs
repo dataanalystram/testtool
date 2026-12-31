@@ -30,6 +30,8 @@
 pub mod revocation;
 pub use revocation::RevocationHub;
 
+mod ontology;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -182,6 +184,9 @@ pub struct AppState {
     pub(crate) inner: Arc<Inner>,
     /// Keycloak back-channel logout receiver (absent: the logout route answers 404).
     revocation: Option<Arc<RevocationHub>>,
+    /// Deployment profile. `None` (the default) counts as non-local: profile-gated routes such
+    /// as the synthetic demo seed are not mounted.
+    profile: Option<axiom_config::Profile>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -195,6 +200,7 @@ impl AppState {
         Self {
             inner: Arc::new(Inner { validator, enforcer, tdb, limiter: RateLimiter { limits, buckets: Mutex::new(HashMap::new()) } }),
             revocation: None,
+            profile: None,
         }
     }
     /// Accept Keycloak back-channel logout tokens. The hub's [`axiom_identity::RevocationSet`]
@@ -202,6 +208,16 @@ impl AppState {
     pub fn with_revocation_hub(mut self, hub: Arc<RevocationHub>) -> Self {
         self.revocation = Some(hub);
         self
+    }
+    /// Declare the deployment profile (from `axiom_config::Config`). Only local profiles mount the
+    /// synthetic demo routes; staging, production and BYOC never do.
+    pub fn with_profile(mut self, profile: axiom_config::Profile) -> Self {
+        self.profile = Some(profile);
+        self
+    }
+    /// Whether local-only demo routes may be mounted.
+    pub(crate) fn demo_routes_enabled(&self) -> bool {
+        self.profile.is_some_and(axiom_config::Profile::is_local)
     }
     pub fn enforcer(&self) -> &Enforcer {
         &self.inner.enforcer
@@ -215,16 +231,16 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities", post(create_entity))
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
+        .merge(ontology::routes(state.demo_routes_enabled()))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
-    let public = Router::new().route("/v1/auth/backchannel-logout", post(backchannel_logout));
+    // Merged AFTER the authentication layer was applied, so that layer does not wrap it.
+    let v1 = protected.route("/v1/auth/backchannel-logout", post(backchannel_logout));
     // Stable prefix `/api/v1/...` plus the original `/v1/...` aliases (same handlers and layers).
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
-        .nest("/api", protected.clone())
-        .merge(protected)
-        .nest("/api", public.clone())
-        .merge(public)
+        .nest("/api", v1.clone())
+        .merge(v1)
         .fallback(route_not_found)
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_by_address))
         .layer(middleware::from_fn(api_version))
