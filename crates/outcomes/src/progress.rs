@@ -82,10 +82,14 @@ pub struct Progress {
     pub latest: Option<Point>,
     /// Earliest in-window KPI observation (a measured baseline, when there is one).
     pub first_observed: Option<Point>,
-    /// latest - declared baseline, signed so that positive is better (`maintain`: reduction of
-    /// the distance to target). Labelled with the latest observation's label (at best DERIVED).
+    /// Change from the first in-window observation to the latest (or, with a single
+    /// observation, from the declared baseline), signed so that positive is better (`maintain`:
+    /// reduction of the distance to target). Measured-to-measured is at best DERIVED; against the
+    /// declared baseline it is INFERRED.
     pub improvement: Option<Decimal>,
     pub improvement_label: Option<Label>,
+    /// `observed` or `declared_baseline`.
+    pub improvement_from: Option<&'static str>,
     /// (latest - baseline) / (target - baseline) in basis points, truncated.
     pub progress_bp: Option<i64>,
     pub observations_in_window: usize,
@@ -170,7 +174,14 @@ pub fn evaluate(spec: &OutcomeSpec, obs: &[&Observation], actions: &[&ActionTake
             }
         }
     };
-    let improvement_v = latest.and_then(|l| improvement(spec, spec.baseline.value, l.value));
+    let first = in_window.first().copied();
+    let (improvement_v, improvement_label, improvement_from) = match (first, latest) {
+        (Some(f), Some(l)) if in_window.len() >= 2 => {
+            (improvement(spec, f.value, l.value), Some(f.label.weakest(l.label).weakest(Label::Derived)), Some("observed"))
+        }
+        (_, Some(l)) => (improvement(spec, spec.baseline.value, l.value), Some(Label::Inferred), Some("declared_baseline")),
+        _ => (None, None, None),
+    };
     let progress_bp = latest.and_then(|l| {
         let num = l.value.checked_sub(spec.baseline.value).ok()?;
         let den = spec.target.value.checked_sub(spec.baseline.value).ok()?;
@@ -184,9 +195,10 @@ pub fn evaluate(spec: &OutcomeSpec, obs: &[&Observation], actions: &[&ActionTake
         target: spec.target.value,
         target_by: spec.target.by,
         latest: latest.map(Point::of),
-        first_observed: in_window.first().map(|o| Point::of(o)),
+        first_observed: first.map(Point::of),
         improvement: improvement_v,
-        improvement_label: improvement_v.and(latest.map(|l| l.label.weakest(Label::Derived))),
+        improvement_label: improvement_v.and(improvement_label),
+        improvement_from: improvement_v.and(improvement_from),
         progress_bp,
         observations_in_window: in_window.len(),
         actions_completed: linked.iter().filter(|a| a.event.status == ActionStatus::Completed).count(),
