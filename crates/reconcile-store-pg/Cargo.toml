@@ -11,7 +11,7 @@ publish.workspace = true
 axiom-reconcile = { workspace = true }
 axiom-agents = { workspace = true }
 axiom-agents-store-pg = { workspace = true }
-axiom-authorization = { workspace = true }
+axiom-authorization = { workspace = true, features = ["pg"] }
 axiom-catalog = { workspace = true }
 axiom-catalog-store-pg = { workspace = true }
 axiom-connector-sdk = { workspace = true }
