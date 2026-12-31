@@ -1,6 +1,6 @@
 # @axiom/ui
 
-Accessible primitives for the Axiom console. See `docs/adr/ADR-007-FRONTEND-COMPONENT-ARCHITECTURE.md` (draft).
+Accessible primitives for the Axiom console. See `docs/adr/ADR-DRAFT-J-FRONTEND-COMPONENT-ARCHITECTURE.md`.
 
 - Radix primitives only where they do not inject inline `<style>` (CSP `style-src 'self'`): DropdownMenu is used non-modal.
 - Modals use the native `<dialog>` element (`showModal`) for focus trapping, Escape and inert background without runtime style injection.
