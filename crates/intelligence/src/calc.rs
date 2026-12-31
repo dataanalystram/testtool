@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use axiom_ontology::{OntologyDefinition, SecurityContext, VisibleObject};
+use axiom_ontology::{LinkRecord, OntologyDefinition, SecurityContext, VisibleObject};
 use chrono::{Duration, NaiveDate};
 use serde::Serialize;
 use serde_json::json;
@@ -79,6 +79,115 @@ fn input(o: &VisibleObject, property: Option<&str>, label: Label) -> InputRef {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Link assertions and read tracking
+// ---------------------------------------------------------------------------------------------
+
+/// A structural link (contract_with, invoice_for, ticket_for, usage_of, delivers, depends_on) that
+/// the engine saw but did NOT follow, because its M1 assertion level is not `fact`. It is
+/// reported separately, labelled INFERRED or PREDICTED, and never contributes to an amount, a
+/// score, a model feature or the label of a FACT / DERIVED result.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LinkAnnotation {
+    pub link_id: Uuid,
+    pub link_type: String,
+    pub label: Label,
+    pub source_id: Uuid,
+    pub target_id: Uuid,
+    pub statement: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+}
+
+/// Whether a structural link may feed amounts, scores and features. Only `fact` links do: an
+/// `inferred` or `predicted` link (or an unknown assertion level) is reported as a
+/// [`LinkAnnotation`] instead, so FACT / DERIVED totals are computed from fact links only and
+/// predictions never reach an amount or a score.
+pub fn counts(l: &LinkRecord) -> bool {
+    l.assertion == "fact"
+}
+
+/// Everything one calculation READ: the id of every object examined (including objects that
+/// were checked and scored 0, objects that only fed a feature, and both endpoints of every
+/// non-fact link seen), so the result's markings are the union over all of them; and the
+/// non-fact links seen.
+#[derive(Debug, Clone, Default)]
+pub struct Reads {
+    pub ids: BTreeSet<Uuid>,
+    pub notes: Vec<LinkAnnotation>,
+}
+
+impl Reads {
+    fn with(id: Uuid) -> Reads {
+        Reads { ids: BTreeSet::from([id]), notes: Vec::new() }
+    }
+
+    fn note(&mut self, l: &LinkRecord, src: &VisibleObject, tgt: &VisibleObject) {
+        self.ids.insert(src.object.id);
+        self.ids.insert(tgt.object.id);
+        let label = Label::of_assertion(&l.assertion).weakest(Label::Inferred);
+        self.notes.push(LinkAnnotation {
+            link_id: l.id,
+            link_type: l.link_type.clone(),
+            label,
+            source_id: src.object.id,
+            target_id: tgt.object.id,
+            statement: format!(
+                "{} link {} -> {} is {}: reported separately, not counted in any total or score",
+                l.link_type,
+                src.name(),
+                tgt.name(),
+                label.as_str()
+            ),
+            confidence: l.confidence,
+        });
+    }
+
+    fn merge(&mut self, other: &Reads) {
+        self.ids.extend(other.ids.iter().copied());
+        self.notes.extend(other.notes.iter().cloned());
+    }
+
+    /// The non-fact links seen, once each, in link-id order.
+    fn annotations(&self) -> Vec<LinkAnnotation> {
+        let mut n = self.notes.clone();
+        n.sort_by_key(|a| a.link_id);
+        n.dedup_by_key(|a| a.link_id);
+        n
+    }
+}
+
+/// Fact-linked sources of `link_type` into `id`. Every source is recorded as read; non-fact links
+/// become annotations and are not returned.
+fn fact_incoming<'a>(snap: &'a Snapshot, id: Uuid, link_type: &str, r: &mut Reads) -> Vec<(&'a LinkRecord, &'a VisibleObject)> {
+    let Some(target) = snap.get(id) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (l, o) in snap.incoming(id, link_type) {
+        r.ids.insert(o.object.id);
+        if counts(l) {
+            out.push((l, o));
+        } else {
+            r.note(l, o, target);
+        }
+    }
+    out
+}
+
+/// Fact-linked targets of `link_type` out of `id` (see [`fact_incoming`]).
+fn fact_outgoing<'a>(snap: &'a Snapshot, id: Uuid, link_type: &str, r: &mut Reads) -> Vec<(&'a LinkRecord, &'a VisibleObject)> {
+    let Some(source) = snap.get(id) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (l, o) in snap.outgoing(id, link_type) {
+        r.ids.insert(o.object.id);
+        if counts(l) {
+            out.push((l, o));
+        } else {
+            r.note(l, source, o);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
 // Delivery dependencies (shared by exposure, renewal and margin risk)
 // ---------------------------------------------------------------------------------------------
 
@@ -93,7 +202,8 @@ pub struct ProjectContribution {
     pub via: Vec<Uuid>,
     /// Links traversed (delivers, then depends_on hops).
     pub link_ids: Vec<Uuid>,
-    /// Weakest assertion along the chain (FACT unless an inferred dependency was followed).
+    /// Assertion of the chain: always FACT, because only fact delivers / depends_on links are
+    /// followed (non-fact ones are reported as [`LinkAnnotation`]s).
     pub label: Label,
     /// Support tickets inferred to affect this project.
     pub linked_tickets: Vec<Finding>,
@@ -104,8 +214,10 @@ fn is_risky_status(s: &str) -> bool {
 }
 
 /// Projects delivering `contract` that are at_risk / delayed, directly or through depends_on
-/// (breadth-first, visible links only, at most [`params::MAX_DEPENDENCY_HOPS`] hops).
-pub fn delivery_risks(snap: &Snapshot, contract: Uuid) -> Vec<ProjectContribution> {
+/// (breadth-first, visible FACT links only, at most [`params::MAX_DEPENDENCY_HOPS`] hops). Every
+/// project visited and every ticket examined is recorded in `r`; non-fact delivers / depends_on
+/// links are recorded as annotations and not followed.
+pub fn delivery_risks(snap: &Snapshot, contract: Uuid, r: &mut Reads) -> Vec<ProjectContribution> {
     struct Step {
         id: Uuid,
         via: Vec<Uuid>,
@@ -114,20 +226,24 @@ pub fn delivery_risks(snap: &Snapshot, contract: Uuid) -> Vec<ProjectContributio
     }
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut queue: VecDeque<Step> = snap
-        .incoming(contract, bind::DELIVERS)
+    let mut queue: VecDeque<Step> = fact_incoming(snap, contract, bind::DELIVERS, r)
+        .into_iter()
         .filter(|(_, p)| p.object.object_type == bind::PROJECT)
-        .map(|(l, p)| Step { id: p.object.id, via: vec![p.object.id], links: vec![l.id], label: Label::of_assertion(&l.assertion) })
+        .map(|(l, p)| Step { id: p.object.id, via: vec![p.object.id], links: vec![l.id], label: Label::Fact })
         .collect();
     while let Some(step) = queue.pop_front() {
         if !seen.insert(step.id) {
             continue;
         }
         let Some(p) = snap.get(step.id) else { continue };
+        r.ids.insert(step.id);
         let status = p.str_prop("status").unwrap_or_default().to_string();
         if is_risky_status(&status) {
             let linked_tickets = snap
                 .incoming(step.id, bind::TICKET_AFFECTS)
+                .inspect(|(_, t)| {
+                    r.ids.insert(t.object.id);
+                })
                 .map(|(l, t)| Finding {
                     rule: "TA-1".into(),
                     label: Label::of_assertion(&l.assertion).weakest(Label::Inferred),
@@ -150,7 +266,7 @@ pub fn delivery_risks(snap: &Snapshot, contract: Uuid) -> Vec<ProjectContributio
         if step.via.len() > params::MAX_DEPENDENCY_HOPS {
             continue;
         }
-        for (l, dep) in snap.outgoing(step.id, bind::DEPENDS_ON) {
+        for (l, dep) in fact_outgoing(snap, step.id, bind::DEPENDS_ON, r) {
             if seen.contains(&dep.object.id) {
                 continue;
             }
@@ -158,29 +274,35 @@ pub fn delivery_risks(snap: &Snapshot, contract: Uuid) -> Vec<ProjectContributio
             via.push(dep.object.id);
             let mut links = step.links.clone();
             links.push(l.id);
-            queue.push_back(Step { id: dep.object.id, via, links, label: step.label.weakest(Label::of_assertion(&l.assertion)) });
+            queue.push_back(Step { id: dep.object.id, via, links, label: step.label });
         }
     }
     out
 }
 
-fn active_contracts(snap: &Snapshot, customer: Uuid) -> Vec<&VisibleObject> {
-    snap.incoming(customer, bind::CONTRACT_WITH)
+/// Active contracts joined to `customer` by a FACT contract_with link (every contract examined is
+/// recorded in `r`).
+fn active_contracts<'a>(snap: &'a Snapshot, customer: Uuid, r: &mut Reads) -> Vec<&'a VisibleObject> {
+    fact_incoming(snap, customer, bind::CONTRACT_WITH, r)
+        .into_iter()
         .map(|(_, k)| k)
         .filter(|k| k.object.object_type == bind::CONTRACT && k.str_prop("status") == Some("active"))
         .collect()
 }
 
-fn open_severe_tickets(snap: &Snapshot, customer: Uuid) -> Vec<&VisibleObject> {
-    snap.incoming(customer, bind::TICKET_FOR)
+/// Open sev1 / sev2 tickets joined by a FACT ticket_for link (every ticket examined is recorded).
+fn open_severe_tickets<'a>(snap: &'a Snapshot, customer: Uuid, r: &mut Reads) -> Vec<&'a VisibleObject> {
+    fact_incoming(snap, customer, bind::TICKET_FOR, r)
+        .into_iter()
         .map(|(_, t)| t)
         .filter(|t| t.str_prop("status") == Some("open") && matches!(t.str_prop("severity"), Some("sev1") | Some("sev2")))
         .collect()
 }
 
-/// Latest visible usage record (greatest period, then smallest id) and its utilisation in bp.
-fn latest_utilisation(snap: &Snapshot, customer: Uuid) -> Option<(&VisibleObject, i64)> {
-    let mut usages: Vec<&VisibleObject> = snap.incoming(customer, bind::USAGE_OF).map(|(_, u)| u).collect();
+/// Latest visible usage record joined by a FACT usage_of link (greatest period, then smallest id)
+/// and its utilisation in bp. Every usage record compared is recorded in `r`.
+fn latest_utilisation<'a>(snap: &'a Snapshot, customer: Uuid, r: &mut Reads) -> Option<(&'a VisibleObject, i64)> {
+    let mut usages: Vec<&VisibleObject> = fact_incoming(snap, customer, bind::USAGE_OF, r).into_iter().map(|(_, u)| u).collect();
     usages.sort_by(|a, b| b.date_prop("period").cmp(&a.date_prop("period")).then(a.object.id.cmp(&b.object.id)));
     let u = usages.into_iter().next()?;
     let active = u.int_prop("active_users")?;
@@ -237,9 +359,13 @@ pub struct CustomerExposure {
     pub markings: BTreeSet<String>,
     /// Visible inputs that could not be used because a needed value is withheld or missing.
     pub incomplete_inputs: Vec<String>,
+    /// Inferred / predicted structural links seen and NOT counted (labelled, reported separately).
+    pub non_fact_links: Vec<LinkAnnotation>,
 }
 
-/// Financial exposure per visible customer (only customers with at least one affected contract).
+/// Financial exposure per visible customer: customers with at least one affected contract, plus
+/// customers where a non-fact link was seen (zero totals, annotations only). Only FACT
+/// contract_with / invoice_for / delivers / depends_on links feed the totals.
 pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelError> {
     let snap = ctx.snap;
     let mut out = Vec::new();
@@ -256,14 +382,20 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
         let mut affected = Vec::new();
         let mut projects = Vec::new();
         let mut incomplete = Vec::new();
-        let mut ov_ids = BTreeSet::from([c.object.id]);
-        let mut cv_ids = BTreeSet::from([c.object.id]);
-        for k in active_contracts(snap, c.object.id) {
+        // Everything each measure reads (markings = union over all of it).
+        let mut ov = Reads::with(c.object.id);
+        let mut cv = Reads::with(c.object.id);
+        let contracts = active_contracts(snap, c.object.id, &mut ov);
+        cv.merge(&ov);
+        for k in contracts {
             let mut reasons = Vec::new();
-            let link_to_customer: Vec<Uuid> =
-                snap.outgoing(k.object.id, bind::CONTRACT_WITH).filter(|(_, x)| x.object.id == c.object.id).map(|(l, _)| l.id).collect();
-            // R1: overdue invoices (FACT amounts).
-            for (l, inv) in snap.incoming(k.object.id, bind::INVOICE_FOR) {
+            let link_to_customer: Vec<Uuid> = snap
+                .outgoing(k.object.id, bind::CONTRACT_WITH)
+                .filter(|(l, x)| x.object.id == c.object.id && counts(l))
+                .map(|(l, _)| l.id)
+                .collect();
+            // R1: overdue invoices (FACT amounts over FACT invoice_for links).
+            for (l, inv) in fact_incoming(snap, k.object.id, bind::INVOICE_FOR, &mut ov) {
                 let paid = inv.bool_prop("paid");
                 let days = inv.int_prop("days_overdue");
                 let (Some(paid), Some(days)) = (paid, days) else {
@@ -278,7 +410,6 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
                     continue;
                 };
                 add_money(&mut overdue, cur, amount, "overdue exposure")?;
-                ov_ids.extend([inv.object.id, k.object.id]);
                 ov_exp.inputs.push(input(inv, Some("amount"), Label::Fact));
                 ov_exp.inputs.push(input(inv, Some("days_overdue"), Label::Fact));
                 ov_exp.link_ids.push(l.id);
@@ -326,7 +457,7 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
                 });
             }
             // R3: delivery risk, including transitive dependencies.
-            let risky = delivery_risks(snap, k.object.id);
+            let risky = delivery_risks(snap, k.object.id, &mut cv);
             if !risky.is_empty() {
                 at_risk = true;
                 for p in &risky {
@@ -335,8 +466,6 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
                         cv_exp.evidence.extend(po.evidence_ref());
                     }
                     cv_exp.link_ids.extend(p.link_ids.iter().copied());
-                    cv_ids.insert(p.project_id);
-                    cv_ids.extend(p.linked_tickets.iter().flat_map(|t| t.object_ids.iter().copied()));
                     reasons.push(Finding {
                         rule: "R3".into(),
                         label: Label::Inferred.weakest(p.label),
@@ -355,7 +484,6 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
             let value = k.int_prop("contract_value");
             let currency = k.str_prop("currency").map(str::to_string);
             if at_risk {
-                cv_ids.insert(k.object.id);
                 cv_exp.link_ids.extend(link_to_customer.iter().copied());
                 cv_exp.evidence.extend(k.evidence_ref());
                 match (value, currency.as_deref()) {
@@ -367,7 +495,8 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
                 }
             }
             if !reasons.is_empty() {
-                let label = reasons.iter().map(|r| r.label).fold(Label::Fact, Label::weakest);
+                // TA-1 ticket links are annotations on a project; they do not weaken the contract.
+                let label = reasons.iter().filter(|r| r.rule != "TA-1").map(|r| r.label).fold(Label::Fact, Label::weakest);
                 affected.push(ContractRisk {
                     contract_id: k.object.id,
                     contract: k.name(),
@@ -380,7 +509,10 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
                 });
             }
         }
-        if affected.is_empty() {
+        let mut all = ov.clone();
+        all.merge(&cv);
+        let non_fact_links = all.annotations();
+        if affected.is_empty() && non_fact_links.is_empty() {
             continue;
         }
         ov_exp.inputs.push(input(c, None, Label::Fact));
@@ -395,18 +527,18 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
         evidence.dedup();
         projects.sort_by_key(|p| (p.contract_id, p.project_id));
         projects.dedup_by(|a, b| a.contract_id == b.contract_id && a.project_id == b.project_id);
-        let all_ids: BTreeSet<Uuid> = ov_ids.union(&cv_ids).copied().collect();
         out.push(CustomerExposure {
             customer_id: c.object.id,
             customer: c.name(),
-            overdue: Measured { value: overdue, label: Label::Derived, markings: ctx.markings(&ov_ids), explanation: ov_exp },
-            contract_value_at_risk: Measured { value: cvar, label: Label::Inferred, markings: ctx.markings(&cv_ids), explanation: cv_exp },
+            overdue: Measured { value: overdue, label: Label::Derived, markings: ctx.markings(&ov.ids), explanation: ov_exp },
+            contract_value_at_risk: Measured { value: cvar, label: Label::Inferred, markings: ctx.markings(&cv.ids), explanation: cv_exp },
             overdue_invoices: invoices,
             affected_contracts: affected,
             contributing_projects: projects,
             evidence,
-            markings: ctx.markings(&all_ids),
+            markings: ctx.markings(&all.ids),
             incomplete_inputs: incomplete,
+            non_fact_links,
         });
     }
     out.sort_by(|a, b| (&a.customer, a.customer_id).cmp(&(&b.customer, b.customer_id)));
@@ -544,7 +676,12 @@ pub struct RenewalRisk {
     pub signals: Vec<Signal>,
     pub predictions: Vec<PredictionFinding>,
     pub features: CustomerFeatures,
+    /// Union of the markings of every object read: all contracts examined (they feed
+    /// `days_to_renewal`), every usage record compared (`utilisation_bp`), every ticket and
+    /// project examined, prediction inputs, and both endpoints of every non-fact link seen.
     pub markings: BTreeSet<String>,
+    /// Inferred / predicted structural links seen and NOT counted in the score or features.
+    pub non_fact_links: Vec<LinkAnnotation>,
     pub explanation: Explanation,
 }
 
@@ -554,7 +691,7 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
     let mut out = Vec::new();
     for c in snap.of_type(bind::CUSTOMER) {
         let mut signals = Vec::new();
-        let mut ids = BTreeSet::from([c.object.id]);
+        let mut rd = Reads::with(c.object.id);
         let mut exp = Explanation::new(formulas::RENEWAL_RISK.id, formulas::RENEWAL_RISK.version, Label::Inferred, "")
             .param("renewal_window_days", params::RENEWAL_WINDOW_DAYS)
             .param("low_health_below", params::LOW_HEALTH_BELOW)
@@ -566,10 +703,12 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
             );
         exp.inputs.push(input(c, None, Label::Fact));
         exp.evidence.extend(c.evidence_ref());
-        let contracts = active_contracts(snap, c.object.id);
-        // Renewal window: earliest active contract end within the window.
+        let contracts = active_contracts(snap, c.object.id, &mut rd);
+        // Renewal window: earliest active contract end within the window. Every active contract
+        // feeds the `days_to_renewal` feature, so every one is an input.
         let mut days_to_renewal: Option<i64> = None;
         for k in &contracts {
+            exp.inputs.push(input(k, Some("end_date"), Label::Fact));
             if let Some(end) = k.date_prop("end_date").filter(|e| *e >= ctx.as_of) {
                 let d = (end - ctx.as_of).num_days();
                 days_to_renewal = Some(days_to_renewal.map_or(d, |x: i64| x.min(d)));
@@ -577,10 +716,6 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
         }
         if let Some(d) = days_to_renewal.filter(|d| *d <= params::RENEWAL_WINDOW_DAYS) {
             let ks: Vec<Uuid> = contracts.iter().map(|k| k.object.id).collect();
-            for k in &contracts {
-                exp.inputs.push(input(k, Some("end_date"), Label::Fact));
-            }
-            ids.extend(ks.iter().copied());
             signals.push(Signal {
                 id: "renewal_window",
                 points: params::W_RENEWAL_WINDOW,
@@ -600,12 +735,14 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
                 object_ids: vec![c.object.id],
             });
         }
-        let util = latest_utilisation(snap, c.object.id);
-        if let Some((u, bp)) = util.filter(|(_, bp)| *bp < params::LOW_UTILISATION_BELOW_BP) {
+        let util = latest_utilisation(snap, c.object.id, &mut rd);
+        if let Some((u, _)) = util {
+            // Feeds the `utilisation_bp` feature whether or not the signal fires.
             exp.inputs.push(input(u, Some("active_users"), Label::Fact));
             exp.inputs.push(input(u, Some("licensed_users"), Label::Fact));
             exp.evidence.extend(u.evidence_ref());
-            ids.insert(u.object.id);
+        }
+        if let Some((u, bp)) = util.filter(|(_, bp)| *bp < params::LOW_UTILISATION_BELOW_BP) {
             signals.push(Signal {
                 id: "low_utilisation",
                 points: params::W_LOW_UTILISATION,
@@ -614,14 +751,13 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
                 object_ids: vec![u.object.id],
             });
         }
-        let tickets = open_severe_tickets(snap, c.object.id);
+        let tickets = open_severe_tickets(snap, c.object.id, &mut rd);
         if !tickets.is_empty() {
             let n = u32::try_from(tickets.len()).unwrap_or(u32::MAX);
             let points = n.saturating_mul(params::W_SEVERE_TICKET).min(params::W_SEVERE_TICKET_MAX);
             for t in &tickets {
                 exp.inputs.push(input(t, Some("severity"), Label::Fact));
                 exp.evidence.extend(t.evidence_ref());
-                ids.insert(t.object.id);
             }
             signals.push(Signal {
                 id: "open_severe_tickets",
@@ -631,14 +767,16 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
                 object_ids: tickets.iter().map(|t| t.object.id).collect(),
             });
         }
-        let risky: Vec<ProjectContribution> = contracts.iter().flat_map(|k| delivery_risks(snap, k.object.id)).collect();
+        let mut risky: Vec<ProjectContribution> = Vec::new();
+        for k in &contracts {
+            risky.extend(delivery_risks(snap, k.object.id, &mut rd));
+        }
         if !risky.is_empty() {
             for p in &risky {
                 if let Some(po) = snap.get(p.project_id) {
                     exp.inputs.push(input(po, Some("status"), p.label));
                 }
                 exp.link_ids.extend(p.link_ids.iter().copied());
-                ids.insert(p.project_id);
             }
             let label = risky.iter().map(|p| p.label).fold(Label::Inferred, Label::weakest);
             signals.push(Signal {
@@ -686,8 +824,7 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
                 prediction: Some(p),
             });
         }
-        let pred_ids: BTreeSet<Uuid> = predictions.iter().flat_map(|p| p.object_ids.iter().copied()).collect();
-        ids.extend(pred_ids);
+        rd.ids.extend(predictions.iter().flat_map(|p| p.object_ids.iter().copied()));
         exp.statement = format!("{}: score {score} ({band:?}) from {} signal(s)", c.name(), signals.len());
         exp.normalise();
         out.push(RenewalRisk {
@@ -699,7 +836,8 @@ pub fn renewal_risk(ctx: &Ctx<'_>, model: &dyn PredictionModel) -> Vec<RenewalRi
             signals,
             predictions,
             features,
-            markings: ctx.markings(&ids),
+            markings: ctx.markings(&rd.ids),
+            non_fact_links: rd.annotations(),
             explanation: exp,
         });
     }
@@ -723,26 +861,34 @@ pub struct MarginRisk {
     pub margin_at_risk_minor: i64,
     pub label: Label,
     pub drivers: Vec<Finding>,
+    /// Union over everything read: customer, contract, every ticket examined, every project visited.
     pub markings: BTreeSet<String>,
+    /// Inferred / predicted structural links seen and NOT counted.
+    pub non_fact_links: Vec<LinkAnnotation>,
     pub explanation: Explanation,
 }
 
-/// F-RISK-MARGIN per visible active contract with a contributing project.
+/// F-RISK-MARGIN per visible active (FACT-linked) contract with a contributing project.
 pub fn margin_risk(ctx: &Ctx<'_>) -> Result<Vec<MarginRisk>, IntelError> {
     let snap = ctx.snap;
     let mut out = Vec::new();
     for c in snap.of_type(bind::CUSTOMER) {
-        let sev1: Vec<&VisibleObject> =
-            open_severe_tickets(snap, c.object.id).into_iter().filter(|t| t.str_prop("severity") == Some("sev1")).collect();
-        for k in active_contracts(snap, c.object.id) {
-            let risky = delivery_risks(snap, k.object.id);
+        let mut tickets_read = Reads::with(c.object.id);
+        let sev1: Vec<&VisibleObject> = open_severe_tickets(snap, c.object.id, &mut tickets_read)
+            .into_iter()
+            .filter(|t| t.str_prop("severity") == Some("sev1"))
+            .collect();
+        let mut contracts_read = Reads::default();
+        for k in active_contracts(snap, c.object.id, &mut contracts_read) {
+            let mut rd = tickets_read.clone();
+            rd.ids.insert(k.object.id);
+            let risky = delivery_risks(snap, k.object.id, &mut rd);
             if risky.is_empty() {
                 continue;
             }
             let (Some(value), Some(cur)) = (k.int_prop("contract_value"), k.str_prop("currency")) else { continue };
             let mut drivers = Vec::new();
             let mut pct = 0u32;
-            let mut ids = BTreeSet::from([c.object.id, k.object.id]);
             let mut exp = Explanation::new(formulas::MARGIN_RISK.id, formulas::MARGIN_RISK.version, Label::Inferred, "")
                 .param("overrun_pct_delayed", params::OVERRUN_PCT_DELAYED)
                 .param("overrun_pct_at_risk", params::OVERRUN_PCT_AT_RISK)
@@ -752,7 +898,6 @@ pub fn margin_risk(ctx: &Ctx<'_>) -> Result<Vec<MarginRisk>, IntelError> {
             for p in &risky {
                 let p_pct = if p.status == "delayed" { params::OVERRUN_PCT_DELAYED } else { params::OVERRUN_PCT_AT_RISK };
                 pct = pct.max(p_pct);
-                ids.insert(p.project_id);
                 if let Some(po) = snap.get(p.project_id) {
                     exp.inputs.push(input(po, Some("status"), p.label));
                     exp.evidence.extend(po.evidence_ref());
@@ -769,7 +914,6 @@ pub fn margin_risk(ctx: &Ctx<'_>) -> Result<Vec<MarginRisk>, IntelError> {
             if !sev1.is_empty() {
                 pct += params::OVERRUN_PCT_SEV1_SUPPORT;
                 for t in &sev1 {
-                    ids.insert(t.object.id);
                     exp.inputs.push(input(t, Some("severity"), Label::Fact));
                 }
                 drivers.push(Finding {
@@ -799,7 +943,8 @@ pub fn margin_risk(ctx: &Ctx<'_>) -> Result<Vec<MarginRisk>, IntelError> {
                 margin_at_risk_minor: margin,
                 label: Label::Inferred,
                 drivers,
-                markings: ctx.markings(&ids),
+                markings: ctx.markings(&rd.ids),
+                non_fact_links: rd.annotations(),
                 explanation: exp,
             });
         }
@@ -819,20 +964,25 @@ pub struct ExpansionSignal {
     pub utilisation_bp: i64,
     pub health_score: i64,
     pub label: Label,
+    /// Union over everything read: customer, every usage record compared, every ticket examined
+    /// for the veto.
     pub markings: BTreeSet<String>,
+    /// Inferred / predicted structural links seen and NOT counted.
+    pub non_fact_links: Vec<LinkAnnotation>,
     pub explanation: Explanation,
 }
 
-/// F-OPP-EXPANSION per visible customer.
+/// F-OPP-EXPANSION per visible customer (FACT usage_of / ticket_for links only).
 pub fn expansion_signals(ctx: &Ctx<'_>) -> Vec<ExpansionSignal> {
     let snap = ctx.snap;
     let mut out = Vec::new();
     for c in snap.of_type(bind::CUSTOMER) {
         let Some(h) = c.int_prop("health_score") else { continue };
-        let Some((u, bp)) = latest_utilisation(snap, c.object.id) else { continue };
+        let mut rd = Reads::with(c.object.id);
+        let Some((u, bp)) = latest_utilisation(snap, c.object.id, &mut rd) else { continue };
         if bp < params::EXPANSION_UTILISATION_FROM_BP
             || h < params::EXPANSION_HEALTH_FROM
-            || !open_severe_tickets(snap, c.object.id).is_empty()
+            || !open_severe_tickets(snap, c.object.id, &mut rd).is_empty()
         {
             continue;
         }
@@ -861,7 +1011,8 @@ pub fn expansion_signals(ctx: &Ctx<'_>) -> Vec<ExpansionSignal> {
             utilisation_bp: bp,
             health_score: h,
             label: Label::Inferred,
-            markings: ctx.markings(&BTreeSet::from([c.object.id, u.object.id])),
+            markings: ctx.markings(&rd.ids),
+            non_fact_links: rd.annotations(),
             explanation: exp,
         });
     }
