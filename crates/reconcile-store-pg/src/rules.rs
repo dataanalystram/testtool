@@ -40,17 +40,19 @@ fn row(r: &sqlx::postgres::PgRow) -> Result<RuleRow, StoreError> {
     })
 }
 
-/// Store a validated rule as the next version of its id (the bound human is the author).
-pub async fn create(tx: &mut TenantTx, rule: &ReconcileRule, author: &str) -> Result<RuleRow, StoreError> {
+fn insert_sql(version_expr: &str) -> String {
+    format!(
+        "INSERT INTO axiom.reconcile_rules (rule_id, version, definition, definition_sha256, object_type, classification, markings, created_by)
+         VALUES ($1, {version_expr}, $2, $3, $4, $5, $6, $7)
+         RETURNING {COLS}"
+    )
+}
+
+async fn insert(tx: &mut TenantTx, rule: &ReconcileRule, author: &str, version_expr: &str) -> Result<RuleRow, StoreError> {
     let def = serde_json::to_value(rule).map_err(json_err)?;
     let sha = axiom_reconcile::sha256_hex(def.to_string().as_bytes());
     let markings: Vec<String> = rule.markings().into_iter().collect();
-    let sql = format!(
-        "INSERT INTO axiom.reconcile_rules (rule_id, version, definition, definition_sha256, object_type, classification, markings, created_by)
-         VALUES ($1, COALESCE((SELECT max(version) FROM axiom.reconcile_rules WHERE rule_id = $1), 0) + 1, $2, $3, $4, $5, $6, $7)
-         RETURNING {COLS}"
-    );
-    let r = sqlx::query(sqlx::AssertSqlSafe(sql))
+    let r = sqlx::query(sqlx::AssertSqlSafe(insert_sql(version_expr)))
         .bind(&rule.id)
         .bind(&def)
         .bind(&sha)
@@ -61,6 +63,57 @@ pub async fn create(tx: &mut TenantTx, rule: &ReconcileRule, author: &str) -> Re
         .fetch_one(tx.conn())
         .await?;
     row(&r)
+}
+
+/// Store a validated rule as version 1 of a NEW id (the bound human is the author). The API
+/// assigns the id ([`new_rule_id`]); an id that is already taken is a `Conflict` (the database
+/// refuses a first version for an existing id).
+pub async fn create(tx: &mut TenantTx, rule: &ReconcileRule, author: &str) -> Result<RuleRow, StoreError> {
+    insert(tx, rule, author, "1").await
+}
+
+/// Store a validated rule as the next version of its existing id. The database refuses it
+/// (`Forbidden`) unless the bound principal authored the latest version or holds that author's
+/// edit grant on it; a concurrent version with the same number is a `Conflict`.
+pub async fn create_version(tx: &mut TenantTx, rule: &ReconcileRule, author: &str) -> Result<RuleRow, StoreError> {
+    insert(tx, rule, author, "COALESCE((SELECT max(version) FROM axiom.reconcile_rules WHERE rule_id = $1), 0) + 1").await
+}
+
+/// A server-generated id for a new rule: the author's id prefix (readable) plus 64 random bits,
+/// so a caller can neither choose nor probe an id someone else holds.
+pub fn new_rule_id(requested: &str) -> String {
+    let prefix: String = requested.chars().take(47).collect();
+    let rand = uuid::Uuid::new_v4().simple().to_string();
+    format!("{prefix}_{}", &rand[..16])
+}
+
+/// Grant `editor` the right to add the next version of `rule_id` on top of `version` (the bound
+/// human must be that version's author and it must be the latest; enforced by the database).
+pub async fn grant_editor(tx: &mut TenantTx, rule_id: &str, version: i32, editor: &str, granted_by: &str) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO axiom.reconcile_rule_editors (rule_id, rule_version, principal_id, granted_by) VALUES ($1, $2, $3, $4)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(rule_id)
+    .bind(version)
+    .bind(editor)
+    .bind(granted_by)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Whether `principal` holds an edit grant on `version` of `rule_id`.
+pub async fn is_editor(tx: &mut TenantTx, rule_id: &str, version: i32, principal: &str) -> Result<bool, StoreError> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM axiom.reconcile_rule_editors WHERE rule_id = $1 AND rule_version = $2 AND principal_id = $3",
+    )
+    .bind(rule_id)
+    .bind(version)
+    .bind(principal)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(n > 0)
 }
 
 /// The latest version of a rule.
