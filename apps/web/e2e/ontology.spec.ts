@@ -135,13 +135,14 @@ test("analyst: knowledge graph opens one hop, expands, caps expand-all, shows li
   const before = await page.getByTestId("node-row").count();
   expect(before).toBeGreaterThan(1);
   // Expand the contract with the table control (keyboard-reachable path to `+`).
-  await page.getByTestId("node-row").filter({ hasText: "C-n-2026" }).first().click();
+  // Keyboard activation (the accessible path to the graph; also immune to touch-layout pointer interception).
+  await page.getByTestId("node-row").filter({ hasText: "C-n-2026" }).first().press("Enter");
   await page.getByTestId("expand-node").click();
   await expect.poll(() => page.getByTestId("node-row").count()).toBeGreaterThan(before);
   await expandAllAndSettle(page);
   const rows = await page.getByTestId("node-row").count();
   expect(rows).toBeLessThanOrEqual(60 + 50);
-  await page.getByTestId("edge-row").filter({ hasText: "ticket_affects" }).first().click();
+  await page.getByTestId("edge-row").filter({ hasText: "ticket_affects" }).first().press("Enter");
   await expect(page.getByTestId("edge-details")).toContainText("ticket_affects");
   await expect(page.getByTestId("graph-side")).toContainText("Inferred");
   await page.waitForTimeout(500);
