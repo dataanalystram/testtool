@@ -125,6 +125,8 @@ CREATE TABLE axiom.outcome_observations (
     value           numeric(38, 6) NOT NULL,
     label           text NOT NULL CHECK (label IN ('FACT', 'DERIVED', 'INFERRED', 'PREDICTED')),
     complete        boolean NOT NULL,
+    -- The value was an exact JSON integer in the M4 result (never binary floating point).
+    exact           boolean NOT NULL DEFAULT false,
     observed_at     timestamptz NOT NULL DEFAULT now(),
     metric_name     text NOT NULL,
     metric_version  integer NOT NULL,
@@ -203,11 +205,25 @@ CREATE TABLE axiom.outcome_actions (
     PRIMARY KEY (tenant_id, id),
     UNIQUE (tenant_id, event_id),
     UNIQUE (tenant_id, idempotency_key),
-    CHECK (occurred_at <= recorded_at + interval '5 minutes')
+    -- Back-dating bound (MAX_REPORTING_LAG_SECONDS = 7 days) against the server-set recorded_at.
+    CHECK (occurred_at <= recorded_at + interval '5 minutes'),
+    CHECK (occurred_at >= recorded_at - interval '7 days')
 );
 CREATE INDEX outcome_actions_outcome_idx ON axiom.outcome_actions (tenant_id, outcome_name, occurred_at);
+CREATE FUNCTION axiom.outcome_actions_time() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    NEW.recorded_at := now();
+    RETURN NEW;
+END
+$$;
 CREATE TRIGGER outcome_actions_author BEFORE INSERT ON axiom.outcome_actions
     FOR EACH ROW EXECUTE FUNCTION axiom.outcomes_author_guard('reported_by');
+-- recorded_at is the server's time, whatever the INSERT supplies (runs before the CHECKs).
+CREATE TRIGGER outcome_actions_time BEFORE INSERT ON axiom.outcome_actions
+    FOR EACH ROW EXECUTE FUNCTION axiom.outcome_actions_time();
 CREATE TRIGGER outcome_actions_append_only BEFORE UPDATE OR DELETE ON axiom.outcome_actions
     FOR EACH ROW EXECUTE FUNCTION axiom.reject_mutation();
 CREATE TRIGGER outcome_actions_no_truncate BEFORE TRUNCATE ON axiom.outcome_actions
@@ -231,6 +247,15 @@ CREATE TABLE axiom.value_ledger (
     markings         text[] NOT NULL DEFAULT '{}' CHECK (cardinality(markings) <= 64),
     clearance        text NOT NULL CHECK (clearance IN ('public', 'internal', 'confidential', 'restricted')),
     reverses         uuid,
+    -- Idempotency: `slot` names what an entry bills or estimates (set by the guard trigger:
+    -- `contracted:<contract>@<version>` = one billing period, `estimated:<outcome>@<version>` =
+    -- one measurement window); `slot_seq` is the number of earlier entries in the slot, all of
+    -- which must be reversed. The partial unique index below therefore admits at most one live
+    -- (non-reversed) entry per slot, also under concurrent inserts.
+    slot             text CHECK (slot IS NULL OR length(slot) BETWEEN 1 AND 300),
+    slot_seq         integer CHECK (slot_seq IS NULL OR slot_seq >= 0),
+    -- Client idempotency key of the POST that recorded the entry (unique per author).
+    idempotency_key  text CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200),
     created_by       text NOT NULL CHECK (length(created_by) BETWEEN 1 AND 256),
     created_at       timestamptz NOT NULL DEFAULT now(),
     certified        boolean NOT NULL DEFAULT false,
@@ -241,6 +266,7 @@ CREATE TABLE axiom.value_ledger (
     UNIQUE (tenant_id, seq),
     -- An entry is reversed at most once.
     UNIQUE (tenant_id, reverses),
+    UNIQUE (tenant_id, created_by, idempotency_key),
     FOREIGN KEY (tenant_id, outcome_name, outcome_version) REFERENCES axiom.outcome_definitions (tenant_id, name, version),
     FOREIGN KEY (tenant_id, contract_name, contract_version) REFERENCES axiom.outcome_contracts (tenant_id, name, version),
     FOREIGN KEY (tenant_id, reverses) REFERENCES axiom.value_ledger (tenant_id, id),
@@ -250,9 +276,11 @@ CREATE TABLE axiom.value_ledger (
     CHECK (kind <> 'estimated' OR label IN ('INFERRED', 'PREDICTED')),
     CHECK ((certified AND certified_by IS NOT NULL AND certified_at IS NOT NULL AND certified_mfa)
            OR (NOT certified AND certified_by IS NULL AND certified_at IS NULL AND certified_mfa IS NULL)),
-    CHECK (certified_by IS NULL OR certified_by <> created_by)
+    CHECK (certified_by IS NULL OR certified_by <> created_by),
+    CHECK ((kind = 'reversal') = (slot IS NULL AND slot_seq IS NULL))
 );
 CREATE INDEX value_ledger_outcome_idx ON axiom.value_ledger (tenant_id, outcome_name, seq);
+CREATE UNIQUE INDEX value_ledger_one_live_per_slot ON axiom.value_ledger (tenant_id, slot, slot_seq) WHERE slot IS NOT NULL;
 
 CREATE FUNCTION axiom.value_ledger_guard() RETURNS trigger
     LANGUAGE plpgsql
@@ -262,6 +290,7 @@ DECLARE
     v_principal text;
     v_mfa boolean;
     r record;
+    v_count integer;
 BEGIN
     SELECT principal_id, principal_mfa INTO v_principal, v_mfa FROM axiom.current_principal() LIMIT 1;
     IF v_principal IS NULL THEN
@@ -278,13 +307,35 @@ BEGIN
             RAISE EXCEPTION 'contracted entries need an approved contract for this outcome version' USING ERRCODE = '42501';
         END IF;
         IF NEW.kind = 'reversal' THEN
-            SELECT kind, amount, currency, label, markings, clearance, outcome_name, outcome_version INTO r
+            NEW.slot := NULL;
+            NEW.slot_seq := NULL;
+            SELECT kind, amount, currency, label, markings, clearance, outcome_name, outcome_version, created_by, certified INTO r
                 FROM axiom.value_ledger WHERE tenant_id = NEW.tenant_id AND id = NEW.reverses;
             IF NOT FOUND OR r.kind = 'reversal' OR NEW.amount <> -r.amount OR NEW.currency <> r.currency OR NEW.label <> r.label
                OR NEW.markings IS DISTINCT FROM r.markings OR NEW.clearance <> r.clearance
                OR NEW.outcome_name <> r.outcome_name OR NEW.outcome_version <> r.outcome_version THEN
                 RAISE EXCEPTION 'a reversal is the exact negation of one non-reversal entry' USING ERRCODE = '42501';
             END IF;
+            -- Separation of duties: never the entry's author; a certified entry needs MFA.
+            IF v_principal = r.created_by OR (r.certified AND v_mfa IS NOT TRUE) THEN
+                RAISE EXCEPTION 'a reversal is appended by someone other than the author, with MFA for a certified entry'
+                    USING ERRCODE = '42501';
+            END IF;
+        ELSE
+            NEW.slot := CASE NEW.kind
+                WHEN 'contracted' THEN 'contracted:' || NEW.contract_name || '@' || NEW.contract_version
+                ELSE 'estimated:' || NEW.outcome_name || '@' || NEW.outcome_version
+            END;
+            -- Serialise writers of one slot inside the tenant, then count earlier entries.
+            PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || '/' || NEW.slot, 0));
+            IF EXISTS (
+                SELECT 1 FROM axiom.value_ledger e
+                WHERE e.tenant_id = NEW.tenant_id AND e.slot = NEW.slot
+                  AND NOT EXISTS (SELECT 1 FROM axiom.value_ledger x WHERE x.tenant_id = e.tenant_id AND x.reverses = e.id)) THEN
+                RAISE EXCEPTION 'an entry for % is already recorded and not reversed', NEW.slot USING ERRCODE = '23505';
+            END IF;
+            SELECT count(*) INTO v_count FROM axiom.value_ledger WHERE tenant_id = NEW.tenant_id AND slot = NEW.slot;
+            NEW.slot_seq := v_count;
         END IF;
         RETURN NEW;
     END IF;
