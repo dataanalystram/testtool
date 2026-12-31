@@ -60,7 +60,12 @@ pub async fn report_for(
 /// The contracted basis of one billing period for one reader: the attribution computed from
 /// the reader-visible observations and actions dated inside `period` only (an action or a
 /// measurement outside the period never moves the period's fee).
-pub async fn contract_basis(conn: &mut PgConnection, sec: &SecurityContext, ov: &OutcomeVersion, period: Window) -> Result<Attribution, Error> {
+pub async fn contract_basis(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    ov: &OutcomeVersion,
+    period: Window,
+) -> Result<Attribution, Error> {
     let r = reader(sec);
     let obs = observations::visible_for(conn, &r, &ov.name, ov.version).await?;
     let acts = actions::visible_for(conn, &r, &ov.name).await?;
