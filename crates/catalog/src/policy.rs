@@ -42,4 +42,3 @@ pub fn catalog_grants(reader_role: &str, steward_role: &str) -> Vec<RoleGrant> {
         grant("catalog-steward-requests", steward_role, ACCESS_REQUEST_RESOURCE, &[Read, List, Approve], c, FieldRule::All),
     ]
 }
-}
