@@ -125,7 +125,7 @@ fn truth<'a>(row: &mut Row<'a>, ctx: &Ctx<'a>, m: &CompiledMetric, e: &Expr) -> 
     match e {
         Expr::Lit { lit: Lit::Bool(b) } => Some(*b),
         Expr::Lit { .. } => None,
-        Expr::Path { .. } => match operand(row, e) {
+        Expr::Path { .. } => match operand(&mut *row, e) {
             Val::V(Value::Bool(b)) => Some(b),
             _ => None,
         },
@@ -152,12 +152,12 @@ fn truth<'a>(row: &mut Row<'a>, ctx: &Ctx<'a>, m: &CompiledMetric, e: &Expr) -> 
             }
             if unknown { None } else { Some(false) }
         }
-        Expr::IsNull { expr, negated } => match operand(row, expr) {
+        Expr::IsNull { expr, negated } => match operand(&mut *row, expr) {
             Val::Withheld => None,
             Val::Null => Some(!negated),
             Val::V(_) => Some(*negated),
         },
-        Expr::In { expr, list } => match operand(row, expr) {
+        Expr::In { expr, list } => match operand(&mut *row, expr) {
             Val::V(v) => {
                 let mut unknown = false;
                 for l in list {
@@ -172,7 +172,7 @@ fn truth<'a>(row: &mut Row<'a>, ctx: &Ctx<'a>, m: &CompiledMetric, e: &Expr) -> 
             _ => None,
         },
         Expr::Cmp { left, cmp, right } => {
-            let (Val::V(a), Val::V(b)) = (operand(row, left), operand(row, right)) else { return None };
+            let (Val::V(a), Val::V(b)) = (operand(&mut *row, left), operand(&mut *row, right)) else { return None };
             let o = compare(&a, &b)?;
             Some(match cmp {
                 CmpOp::Eq => o == Ordering::Equal,
