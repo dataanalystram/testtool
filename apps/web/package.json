@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Wigmore Axiom enterprise web console (workstream J). Synthetic data only.",
+  "description": "Axiom enterprise web console (workstream J). Synthetic data only.",
   "engines": {
     "node": ">=22.12.0"
   },

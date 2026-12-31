@@ -15,8 +15,8 @@ export const connectors: Page<ConnectorSummary> = page([
 ]);
 
 export const approvals: Page<ApprovalRequest> = page([
-  { id: "apr-1", action: "Send payment reminder to Northwind Synthetic Ltd", proposed_by: "collections-agent v0 (mock)", risk_class: "low", policy_result: "requires_approval", state: "pending", created_at: "2026-12-30T09:00:00Z" },
-  { id: "apr-2", action: "Pause renewal discount for Contoso Synthetic plc", proposed_by: "revenue-agent v0 (mock)", risk_class: "high", policy_result: "requires_approval", state: "pending", created_at: "2026-12-30T09:05:00Z" },
+  { id: "apr-1", action: "Send payment reminder to Customer A (synthetic)", proposed_by: "collections-agent v0 (mock)", risk_class: "low", policy_result: "requires_approval", state: "pending", created_at: "2026-12-30T09:00:00Z" },
+  { id: "apr-2", action: "Pause renewal discount for Customer B (synthetic)", proposed_by: "revenue-agent v0 (mock)", risk_class: "high", policy_result: "requires_approval", state: "pending", created_at: "2026-12-30T09:05:00Z" },
 ]);
 
 export const catalogAssets: Page<CatalogAsset> = page([
@@ -45,7 +45,7 @@ export const ontologySchema: OntologySchema = {
 
 export const neighbourhood: GraphNeighbourhood = {
   nodes: [
-    { id: "customer-1", label: "Northwind Synthetic Ltd", type: "Customer" },
+    { id: "customer-1", label: "Customer A (synthetic)", type: "Customer" },
     { id: "person-1", label: "A. Example", type: "Person" },
     { id: "contract-1", label: "MSA-0001", type: "Contract" },
     { id: "invoice-1", label: "INV-1001 (overdue)", type: "Invoice" },
