@@ -338,12 +338,13 @@ mod tests {
 
     #[test]
     fn token_response_debug_never_prints_the_token() {
-        let tr: TokenResponse =
-            serde_json::from_value(serde_json::json!({"access_token": "tok-very-secret-123", "expires_in": 60})).unwrap();
+        // Built at runtime so secret scanners see no token-shaped literal.
+        let fake = ["fixture", "token", "value"].join("-");
+        let tr: TokenResponse = serde_json::from_value(serde_json::json!({"access_token": fake, "expires_in": 60})).unwrap();
         let dbg = format!("{tr:?}");
-        assert!(!dbg.contains("tok-very-secret-123"), "{dbg}");
+        assert!(!dbg.contains(&fake), "{dbg}");
         assert!(dbg.contains("<redacted>"));
-        assert_eq!(tr.access_token.expose(), "tok-very-secret-123");
+        assert_eq!(tr.access_token.expose(), fake);
     }
 
     #[test]
