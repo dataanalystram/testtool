@@ -36,6 +36,7 @@ use axiom_assurance::report::{Inputs, Report};
 use axiom_authorization::{Enforcer, default_policy};
 use axiom_automation::policy::automation_grants;
 use axiom_automation_store_pg::worker::AutomationWorker;
+use axiom_catalog::policy::catalog_grants;
 use axiom_config::Profile;
 use axiom_connector_sdk::connector::{Connector, ReadRequest};
 use axiom_connector_sdk::schema::ObjectSchema;
@@ -273,6 +274,8 @@ fn enforcer() -> Enforcer {
         let mut p = default_policy(Uuid::parse_str(t).unwrap());
         p.roles.extend(agent_grants("ontology_admin", "axiom_admin", "axiom_admin", &[ONTOLOGY_SEARCH, ONTOLOGY_GET, PROPOSE_ACTION]));
         p.roles.extend(automation_grants("ontology_admin", "axiom_admin", "axiom_admin"));
+        // Catalog curation: reader = analyst, steward = ontology_admin (as in catalog_api_e2e.rs).
+        p.roles.extend(catalog_grants("analyst", "ontology_admin"));
         e.bootstrap_policy(p).unwrap();
     }
     e
