@@ -44,5 +44,5 @@ by these views (the dev-only MSW server still serves the older Studio/Graph mock
 - C: a `domain`/group field on object types (to group types by domain in the Explorer), a
   per-user preference store for favourite types, and an object-title display for path/graph edges
   in the path response (today the UI loads the neighbourhood to label path links).
-- A: when PR #10 lands, the API serves /api/v1 directly; the e2e proxy rewrite (/api → '') can be
-  dropped.
+- (Done) With M0.2 merged the API serves /api/v1 directly; the e2e proxy no longer rewrites paths,
+  and errors arrive as RFC 9457 problem+json (the client still maps the old envelope).

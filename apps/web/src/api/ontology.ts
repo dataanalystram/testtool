@@ -3,7 +3,7 @@ import type { ApiClient } from "./client";
 
 /**
  * REAL — M1 ontology routes served by crates/api/src/ontology.rs on main (782feae). Paths are relative to
- * the API base (/api/v1 → API /v1). Every read is security-trimmed server-side: objects the caller may not
+ * the API base (/api/v1, served by axiom-api itself since M0.2). Every read is security-trimmed server-side: objects the caller may not
  * see are absent (indistinguishable from missing), counts cover visible objects only, and redacted
  * properties are listed in `redacted_fields`. The UI never receives hidden objects, so it cannot leak them.
  */
