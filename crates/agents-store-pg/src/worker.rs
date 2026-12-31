@@ -78,7 +78,8 @@ impl ModelClient for NoModelProvider {
         _cx: &axiom_model_gateway::CallContext,
         _req: axiom_model_gateway::types::ChatRequest,
     ) -> axiom_model_gateway::GatewayResult<axiom_model_gateway::types::ChatResponse> {
-        Err(axiom_model_gateway::GatewayError::ProviderDisabled("none"))
+        // No provider was called, so there is no audit record to return.
+        axiom_model_gateway::GatewayResult { result: Err(axiom_model_gateway::GatewayError::ProviderDisabled("none")), audit: vec![] }
     }
 }
 
