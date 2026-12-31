@@ -250,10 +250,7 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
                     (_, Some(f)) => {
                         if !acc.is_dec {
                             acc.is_dec = true;
-                            #[allow(clippy::cast_precision_loss)]
-                            {
-                                acc.dec_sum = acc.int_sum as f64;
-                            }
+                            acc.dec_sum = acc.int_sum as f64;
                         }
                         acc.dec_sum += f;
                     }
@@ -300,9 +297,7 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
                 },
                 AggFn::Avg if acc.non_null == 0 => Value::Null,
                 AggFn::Avg => {
-                    #[allow(clippy::cast_precision_loss)]
                     let total = if acc.is_dec { acc.dec_sum } else { acc.int_sum as f64 };
-                    #[allow(clippy::cast_precision_loss)]
                     let n = acc.non_null as f64;
                     Number::from_f64(total / n).map_or(Value::Null, Value::Number)
                 }
