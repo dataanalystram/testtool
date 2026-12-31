@@ -34,3 +34,33 @@ The directive locks TypeScript and React and asks for an enterprise shell with 2
 
 ## Alternatives considered
 Tailwind + shadcn/ui (Radix-modal style injection, extra build step); MUI/Chakra (runtime CSS-in-JS needs `unsafe-inline` or nonces); react-oidc-context (thin wrapper; we keep direct control of store and callback); hand-written contract types (drift risk — rejected per INT).
+
+## Addendum (31 Dec 2026): keyboard-first triage interaction model
+
+**Decision.** The console adopts a keyboard-first, triage-oriented interaction model: a unified Home feed
+(risks, approvals, tasks, agent drafts) with Signal vs Noise tabs; resizable split panes (list + reading
+pane + agent panel); `j`/`k` movement, `e` done, `h` remind, `a` agent panel, `c` note, `g`-sequences for
+navigation, `?` for the shortcut sheet; a Cmd/Ctrl+K command menu that lists *every* registered action with
+its shortcut hint; right-click / Shift+F10 row menus plus hover row actions; `@`-links to entities,
+documents, evidence and outcomes with live previews; one tag system shared by all objects; a phone bottom
+action bar; dense, calm light/dark styling.
+
+**Provenance and licensing.** These patterns are *inspired by* the publicly documented product design of
+Macro (macro.com). Macro's source is AGPL-3.0. **No Macro code, components, CSS, icons, fonts or other
+assets were copied, adapted or referenced in the implementation**; everything is our own React/TypeScript
+(`apps/web/src/commands`, `apps/web/src/triage`, `packages/ui`). Only the general interaction ideas listed
+above, visible on public marketing/docs pages, informed the design. Reviewers should reject any future
+change that imports from or pastes Macro sources.
+
+**Constraints kept.**
+- CSP unchanged: `style-src 'self'`, no inline `<style>`; dynamic sizes are set through the CSSOM (React
+  `style` prop). The context menu and splitter are our own components (no scroll-lock style injection).
+- Honest states: in real mode the feed shows *backend pending* (no feed API yet); populated feed, decisions,
+  notes and tags exist only in dev-only MSW mock mode behind `VITE_AXIOM_MOCKS=1` with the persistent
+  MOCK DATA banner; production builds refuse mocks. Agent decisions are human-in-the-loop and explicitly
+  labelled "nothing executed" until the approvals decision API exists (workstreams G/I).
+- First real integration: Administration calls axiom-api `GET /v1/me` (same-origin `/api/v1/me`) with the
+  in-memory Keycloak token and shows the server-derived tenant and correlation id; e2e runs it against the
+  unmodified `crates/api` router, PostgreSQL 18 and Keycloak in CI.
+- Accessibility: WAI-ARIA window splitter, menu, combobox/listbox and tabs patterns; axe (WCAG 2.2 AA)
+  on desktop, Pixel 7 and iPhone 14 (WebKit).
