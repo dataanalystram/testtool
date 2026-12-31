@@ -805,7 +805,7 @@ pub async fn record_event(
 /// The version of an object Axiom held at transaction time `at`: the current row when it was
 /// recorded at or before `at`, otherwise the history row whose recorded period covers `at`.
 /// No security filtering here; callers present the record through the security context.
-pub(crate) async fn object_recorded_at(conn: &mut PgConnection, id: Uuid, at: DateTime<Utc>) -> Result<Option<ObjectRecord>, OntologyError> {
+pub async fn object_recorded_at(conn: &mut PgConnection, id: Uuid, at: DateTime<Utc>) -> Result<Option<ObjectRecord>, OntologyError> {
     let row = sqlx::query(
         "SELECT h.entity_id AS id, t.api_name, h.classification, h.markings, h.owner_id, h.properties, h.provenance,
                 h.valid_from, h.valid_to, h.synthetic, h.version
