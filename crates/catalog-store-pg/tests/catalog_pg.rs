@@ -181,9 +181,6 @@ async fn classification_propagates_through_lineage_and_hides_derived_data() {
     lineage::add_edge(t.conn(), raw, mid, LineageLevel::Table, None, Some("aggregate by month"), "s").await.unwrap();
     lineage::add_edge(t.conn(), mid, rpt, LineageLevel::Table, None, None, "s").await.unwrap();
     governance::assign_label(t.conn(), raw, "pci", true, LabelSource::Manual, "s").await.unwrap();
-    let eff = |a: &assets::SourceRow| a.classification;
-    let _ = eff;
-    let get = |c: Classification| c;
     let m = assets::get_asset(t.conn(), mid).await.unwrap().unwrap();
     let r = assets::get_asset(t.conn(), rpt).await.unwrap().unwrap();
     let ml = assets::get_asset(t.conn(), mdl).await.unwrap().unwrap();
@@ -191,7 +188,7 @@ async fn classification_propagates_through_lineage_and_hides_derived_data() {
     record(
         "CS-010-pci-propagates-downstream",
         "pci on the raw table raises every downstream asset to restricted (origin recorded); unrelated assets unchanged",
-        get(m.effective_classification) == Classification::Restricted
+        m.effective_classification == Classification::Restricted
             && r.effective_classification == Classification::Restricted
             && ml.effective_classification == Classification::Internal
             && labels.iter().any(|l| l.label == "pci" && l.source == "propagated" && l.origin_asset == Some(raw)),
