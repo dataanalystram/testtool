@@ -5,7 +5,8 @@
 # Context (31 Dec 2026): trivy flags packages in gcr.io/distroless/cc-debian12:nonroot whose Debian
 # fix exists, but the newest published distroless digest (sha256:9dac0a79...d182f, re-checked on
 # gcr.io the same day) still ships the old versions, so there is no image to pin yet.
-# Remove each entry as soon as distroless publishes a digest with the fixed package.
+# M0.5: distroless stopped rebuilding Debian 12 (deprecated Sept 2026), so the runtime moved to
+# cc-debian13:nonroot. Remove each entry once the scan of that base no longer reports it.
 # Format: https://trivy.dev/docs/v0.77/guide/configuration/filtering/#trivyignoreyaml
 vulnerabilities:
   - id: CVE-2026-136270
