@@ -5,6 +5,13 @@
 //! whose filter cannot be decided because an input is withheld is excluded and counted in
 //! `incomplete_inputs` (the object itself is visible, so the count reveals nothing hidden).
 //! Hidden objects therefore cannot change any group, count, sum, min, max or average.
+//!
+//! Link hops follow `fact` links only, unless the definition opts in with `include_inferred`
+//! (then `inferred` links too, and the result is labelled INFERRED). `predicted` links are never
+//! followed. A skipped non-fact link is counted in `non_fact_links_skipped`.
+//!
+//! The result's markings are the union over every object READ, including the objects (and link
+//! hops) a filter examined on rows it then excluded, because those rows shape the counts.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +61,10 @@ pub struct MetricResult {
     pub inputs_matched: usize,
     /// Visible rows whose filter, dimension or measure needed a withheld value.
     pub incomplete_inputs: usize,
+    /// Link hops not followed because the link is not `fact` (or `inferred` without opt-in).
+    pub non_fact_links_skipped: usize,
+    /// Whether the definition opted in to inferred links.
+    pub include_inferred: bool,
     pub markings: BTreeSet<String>,
     pub explanation: Explanation,
 }
@@ -63,18 +74,39 @@ struct Row<'a> {
     touched: BTreeSet<Uuid>,
     label: Label,
     withheld: bool,
+    include_inferred: bool,
+    skipped: BTreeSet<Uuid>,
 }
 
 impl<'a> Row<'a> {
+    /// Whether a hop may follow a link with this assertion level.
+    fn follows(&self, assertion: &str) -> bool {
+        match Label::of_assertion(assertion) {
+            Label::Fact => true,
+            Label::Inferred => self.include_inferred,
+            _ => false,
+        }
+    }
+
     fn get(&mut self, ctx: &Ctx<'a>, r: &ResolvedPath) -> Val {
         let mut cur = self.obj;
         for h in &r.hops {
-            let next = if h.forward {
-                ctx.snap.outgoing(cur.object.id, &h.link_type).next()
+            let candidates: Vec<_> = if h.forward {
+                ctx.snap.outgoing(cur.object.id, &h.link_type).collect()
             } else {
-                ctx.snap.incoming(cur.object.id, &h.link_type).next()
+                ctx.snap.incoming(cur.object.id, &h.link_type).collect()
             };
-            // A missing link and a link to a hidden object are the same: null.
+            let mut next = None;
+            for (l, o) in candidates {
+                // Every object a hop looks at is read, followed or not (markings are a union).
+                self.touched.insert(o.object.id);
+                if self.follows(&l.assertion) {
+                    next = Some((l, o));
+                    break;
+                }
+                self.skipped.insert(l.id);
+            }
+            // A missing link, a link to a hidden object and a non-fact link are the same: null.
             let Some((l, o)) = next else { return Val::Null };
             self.label = self.label.weakest(Label::of_assertion(&l.assertion));
             self.touched.insert(o.object.id);
@@ -206,17 +238,28 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
     let mut incomplete = 0usize;
     let mut label = Label::Derived;
     let mut touched_all: BTreeSet<Uuid> = BTreeSet::new();
+    let mut skipped_all: BTreeSet<Uuid> = BTreeSet::new();
     let mut exp = Explanation::new(&format!("metric:{}", m.spec.name), u32::try_from(version).unwrap_or(0), Label::Derived, "");
     let mut explained = 0usize;
     for obj in ctx.snap.of_type(&m.spec.source) {
         considered += 1;
-        let mut row = Row { obj, touched: BTreeSet::from([obj.object.id]), label: Label::Derived, withheld: false };
+        let mut row = Row {
+            obj,
+            touched: BTreeSet::from([obj.object.id]),
+            label: Label::Derived,
+            withheld: false,
+            include_inferred: m.spec.include_inferred,
+            skipped: BTreeSet::new(),
+        };
         if let Some(f) = &m.filter
             && truth(&mut row, ctx, m, f) != Some(true)
         {
             if row.withheld {
                 incomplete += 1;
             }
+            // The excluded row was still read: it shaped the counts, so it marks the result.
+            touched_all.extend(row.touched);
+            skipped_all.extend(row.skipped);
             continue;
         }
         matched += 1;
@@ -290,6 +333,7 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
             explained += 1;
         }
         touched_all.extend(row.touched);
+        skipped_all.extend(row.skipped);
     }
     let mut rows = Vec::new();
     for (_, (dims, accs)) in groups {
@@ -339,6 +383,8 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
         inputs_considered: considered,
         inputs_matched: matched,
         incomplete_inputs: incomplete,
+        non_fact_links_skipped: skipped_all.len(),
+        include_inferred: m.spec.include_inferred,
         markings,
         explanation: exp,
     })

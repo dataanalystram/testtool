@@ -86,6 +86,15 @@ pub struct MetricSpec {
     #[serde(default)]
     pub dimensions: Vec<DimensionSpec>,
     pub measures: Vec<MeasureSpec>,
+    /// Link paths follow only `fact` links by default. `include_inferred: true` (explicit opt-in,
+    /// part of the versioned definition) also follows `inferred` links and labels the result
+    /// INFERRED. `predicted` links are never followed, so predictions never reach an amount.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_inferred: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl MetricSpec {
