@@ -1,0 +1,32 @@
+[package]
+name = "axiom-catalog"
+description = "Axiom M3 catalog and governance model: assets (data + AI), versions, ownership, tags, classification, glossary, lineage, quality, access requests, discovery; storage-independent and security-aware"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Test/fake implementations forward to axiom-config, which then refuses non-local profiles.
+test-impls = ["dep:axiom-config", "axiom-config/test-impls"]
+
+[dependencies]
+axiom-config = { workspace = true, optional = true }
+axiom-authorization = { workspace = true }
+axiom-contracts = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true
