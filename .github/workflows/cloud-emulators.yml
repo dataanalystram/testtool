@@ -93,6 +93,7 @@ jobs:
     timeout-minutes: 60
     env:
       AXIOM_TEST_GCP_ENDPOINT: http://127.0.0.1:4588
+      AXIOM_TEST_GCP_PROJECTS_STRICT: "1"
       AXIOM_REQUIRE_EMULATORS: "1"
       AXIOM_EVIDENCE_DIR: ${{ github.workspace }}/evidence-out
       # Belt and braces: even if some code path asked for ADC it must not find any.
@@ -105,8 +106,12 @@ jobs:
       - name: Start floci-gcp 0.16.0 (loopback, no Docker socket, resource-limited)
         run: |
           mkdir -p evidence-out
+          # PROJECTS_STRICT: unregistered projects answer 403 (tests register theirs).
+          # Access log on so the metadata-server negative check below can see every request.
           docker run -d --name floci-gcp -p 127.0.0.1:4588:4588 \
             --security-opt no-new-privileges:true --memory 2g --cpus 1.5 --pids-limit 512 \
+            -e FLOCI_GCP_PROJECTS_STRICT=true -e FLOCI_GCP_DEFAULT_PROJECT_ID=axiom-ci-default \
+            -e QUARKUS_HTTP_ACCESS_LOG_ENABLED=true \
             "$FLOCI_GCP_IMAGE"
       - name: Toolchain
         run: rustup toolchain install && rustup show active-toolchain
@@ -125,6 +130,26 @@ jobs:
           docker logs floci-gcp | tail -100; exit 1
       - name: Shared cloud contract suite against floci-gcp (GCS, Secret Manager, Cloud KMS, Pub/Sub) + BYOC
         run: cargo nextest run -p axiom-cloud-gcp --locked --profile ci
+      - name: Metadata-server negative check (our GCP clients never call /computeMetadata/v1)
+        # floci-gcp serves a GCE metadata server on its main port by default
+        # (FLOCI_GCP_SERVICES_COMPUTE_METADATA_SERVER_ENABLED=true), so a client that fell back to
+        # metadata credentials would succeed silently. Required: zero metadata requests during the
+        # whole suite; then a positive control proves the trap is armed and the access log sees it.
+        run: |
+          set -euo pipefail
+          docker logs floci-gcp > gcp-access.log 2>&1
+          api=$(grep -cE '"(GET|POST|PUT|DELETE|PATCH) /(v1|storage|upload)/' gcp-access.log || true)
+          meta=$(grep -c '/computeMetadata/' gcp-access.log || true)
+          echo "api_requests=$api metadata_requests=$meta"
+          [ "$api" -gt 0 ] || { echo "access log captured no API requests; check is not armed"; exit 1; }
+          [ "$meta" -eq 0 ] || { grep '/computeMetadata/' gcp-access.log | head -20; echo "a client called the metadata server"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Metadata-Flavor: Google' http://127.0.0.1:4588/computeMetadata/v1/project/project-id)
+          sleep 1
+          seen=$(docker logs floci-gcp 2>&1 | grep -c '/computeMetadata/' || true)
+          echo "positive_control_http=$code positive_control_logged=$seen"
+          [ "$seen" -ge 1 ] || { echo "positive control not logged"; exit 1; }
+          mkdir -p evidence-out
+          printf '{"suite":"cloud-gcp-metadata-negative","check":"GCP-META-01-no-metadata-server-calls","provider":"gcp-floci","outcome":"pass","api_requests":%s,"metadata_requests":%s,"positive_control_http":"%s"}\n' "$api" "$meta" "$code" > evidence-out/gcp-metadata-negative.json
       - name: Contract summary (passed / failed / skipped are counted separately)
         if: always()
         run: python3 .github/scripts/contract_summary.py evidence-out >> "$GITHUB_STEP_SUMMARY"
