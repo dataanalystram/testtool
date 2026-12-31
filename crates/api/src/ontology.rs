@@ -349,8 +349,7 @@ async fn evidence(
     let mut tx = tx!(st, p, rid);
     let e = store::secure_evidence_item(tx.conn(), &sec, id).await.map_err(|e| onto_err(&rid, e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
-    e.map(|e| Json(json!(e)))
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "evidence not found", &rid))
+    e.map(|e| Json(json!(e))).ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "evidence not found", &rid))
 }
 
 #[derive(Debug, Deserialize)]
