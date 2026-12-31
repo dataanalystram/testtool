@@ -105,7 +105,40 @@ pub async fn create_version(tx: &mut TenantTx, def: &WorkflowDefinition, author:
     .bind(&author.id)
     .execute(tx.conn())
     .await?;
+    // The owner's first attestation is the creating token (later refreshes: [`attest`], MFA).
+    sqlx::query(
+        "INSERT INTO axiom.automation_owner_attestations (workflow_id, owner_id, snapshot) VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, workflow_id) DO NOTHING",
+    )
+    .bind(&def.id)
+    .bind(&author.id)
+    .bind(serde_json::to_value(author)?)
+    .execute(tx.conn())
+    .await?;
     get(tx, &def.id, version).await?.ok_or(StoreError::NotFound)
+}
+
+/// The owner re-attests their authority from a fresh token (`tx` bound to the owner; the
+/// database guard requires the bound human to be the owner and, for a refresh, MFA). Returns
+/// the new attestation time.
+pub async fn attest(tx: &mut TenantTx, workflow_id: &str, owner: &HumanSnapshot) -> Result<DateTime<Utc>, StoreError> {
+    match self::owner(tx, workflow_id).await? {
+        None => return Err(StoreError::NotFound),
+        Some(o) if o != owner.id => return Err(StoreError::Forbidden("only the workflow owner attests".into())),
+        Some(_) => {}
+    }
+    let at: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO axiom.automation_owner_attestations (workflow_id, owner_id, snapshot) VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, workflow_id) DO UPDATE SET owner_id = EXCLUDED.owner_id, snapshot = EXCLUDED.snapshot,
+             attested_at = clock_timestamp()
+         RETURNING attested_at",
+    )
+    .bind(workflow_id)
+    .bind(&owner.id)
+    .bind(serde_json::to_value(owner)?)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(at)
 }
 
 /// Replace a draft's content (author only; the guard refuses anything else).
