@@ -143,7 +143,7 @@ report title, disclaimer, commit and ledger head.
   20270109000000-…09999 stays unused). HTTP e2e `crates/api/tests/assurance_api_e2e.rs` (AS-001..009,
   real Keycloak + PostgreSQL 18).
 
-## 7. First CI results (PR #22, commit c516d85, ci-stage-a run 53024827058)
+## 7. First CI results (PR #22 head 26346ab, PR merge commit c516d85, ci-stage-a run 53024827058)
 
 Readiness evidence, not a certification: 374 evidence records from 68 files (2 self-test samples
 excluded, 0 unparseable); 347 passed, 0 failed, 0 local skips, 27 emulator skips (Stage A has no
