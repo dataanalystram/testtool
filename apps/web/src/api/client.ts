@@ -1,13 +1,26 @@
-import type { ErrorResponse } from "./contract_shim";
+import {
+  API_VERSION,
+  API_VERSION_HEADER,
+  IDEMPOTENCY_KEY_HEADER,
+  isProblem,
+  PROBLEM_JSON_CONTENT_TYPE,
+  REQUEST_ID_HEADER,
+  type ErrorResponse,
+} from "./contracts";
 
+/** An RFC 9457 problem (application/problem+json) or a transport-level failure. */
 export class ApiError extends Error {
   override name = "ApiError";
   constructor(
     readonly status: number,
-    readonly body: ErrorResponse | null,
+    readonly problem: ErrorResponse | null,
+    readonly requestId: string,
     message: string,
   ) {
     super(message);
+  }
+  get code(): string | null {
+    return this.problem?.code ?? null;
   }
 }
 
@@ -15,39 +28,65 @@ export interface ApiClientOptions {
   baseUrl: string;
   getAccessToken: () => string | null;
   fetchImpl?: typeof fetch;
+  newId?: () => string;
 }
 
 export interface ApiClient {
   get<T>(path: string, init?: { signal?: AbortSignal }): Promise<T>;
+  /** Mutations always carry an idempotency-key (generated when not supplied). */
+  post<T>(path: string, body: unknown, init?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<T>;
 }
 
-function newRequestId(): string {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now());
+function defaultId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 /**
- * Minimal typed fetch client. The tenant is never sent by the browser: the API derives it from the
- * validated bearer token (tenant switcher is bound to token claims only).
+ * Typed fetch client following CONTRACTS.md API conventions: x-axiom-api-version: 1, x-request-id on
+ * every call, idempotency-key on mutations, problem+json errors. The tenant is never sent by the
+ * browser: the API derives it from the validated bearer token.
  */
-export function createApiClient({ baseUrl, getAccessToken, fetchImpl }: ApiClientOptions): ApiClient {
+export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = defaultId }: ApiClientOptions): ApiClient {
   const doFetch = fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-  return {
-    async get<T>(path: string, init?: { signal?: AbortSignal }): Promise<T> {
-      if (!path.startsWith("/")) throw new Error(`API path must start with '/': ${path}`);
-      const headers: Record<string, string> = { Accept: "application/json", "X-Request-Id": newRequestId() };
-      const token = getAccessToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await doFetch(`${baseUrl}${path}`, { method: "GET", headers, credentials: "omit", signal: init?.signal });
-      if (!res.ok) {
-        let body: ErrorResponse | null = null;
-        try {
-          body = (await res.json()) as ErrorResponse;
-        } catch {
-          body = null;
-        }
-        throw new ApiError(res.status, body, body?.message ?? `HTTP ${res.status}`);
+
+  async function send<T>(method: "GET" | "POST", path: string, body: unknown, signal?: AbortSignal, idempotencyKey?: string): Promise<T> {
+    if (!path.startsWith("/")) throw new Error(`API path must start with '/': ${path}`);
+    const requestId = newId();
+    const headers: Record<string, string> = {
+      accept: `application/json, ${PROBLEM_JSON_CONTENT_TYPE}`,
+      [API_VERSION_HEADER]: API_VERSION,
+      [REQUEST_ID_HEADER]: requestId,
+    };
+    const token = getAccessToken();
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (method !== "GET") {
+      headers["content-type"] = "application/json";
+      headers[IDEMPOTENCY_KEY_HEADER] = idempotencyKey ?? newId();
+    }
+    const res = await doFetch(`${baseUrl}${path}`, {
+      method,
+      headers,
+      credentials: "omit",
+      signal,
+      body: method === "GET" ? undefined : JSON.stringify(body),
+    });
+    const rid = res.headers.get(REQUEST_ID_HEADER) ?? requestId;
+    if (!res.ok) {
+      let problem: ErrorResponse | null = null;
+      try {
+        const parsed: unknown = await res.json();
+        problem = isProblem(parsed) ? parsed : null;
+      } catch {
+        problem = null;
       }
-      return (await res.json()) as T;
-    },
+      throw new ApiError(res.status, problem, rid, problem ? (problem.detail ?? problem.title) : `HTTP ${res.status}`);
+    }
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  return {
+    get: (path, init) => send("GET", path, undefined, init?.signal),
+    post: (path, body, init) => send("POST", path, body, init?.signal, init?.idempotencyKey),
   };
 }
