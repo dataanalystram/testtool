@@ -72,7 +72,7 @@ impl FindingKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SideName {
     Left,
@@ -80,7 +80,7 @@ pub enum SideName {
 }
 
 /// What one record contributed to a finding: its identity and the values the finding cites.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EvidenceItem {
     pub side: SideName,
     pub source_system: String,
@@ -90,7 +90,7 @@ pub struct EvidenceItem {
 }
 
 /// One differing comparison.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FieldDiff {
     pub name: String,
     pub left_field: String,
@@ -98,7 +98,7 @@ pub struct FieldDiff {
     pub left: Value,
     pub right: Value,
     /// `right - left` for numeric comparisons.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta: Option<f64>,
 }
 
