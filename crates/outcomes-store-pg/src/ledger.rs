@@ -31,7 +31,9 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::{Error, MAX_ROWS, analysis, bounded, class_of, contracts, dec, definitions, label_of, printable, reader, set_of, vec_of, visibility};
+use crate::{
+    Error, MAX_ROWS, analysis, bounded, class_of, contracts, dec, definitions, label_of, printable, reader, set_of, vec_of, visibility,
+};
 
 const COLS: &str = "id, seq, kind, outcome_name, outcome_version, contract_name, contract_version, currency, amount::text AS amount, label,
     basis, evidence, markings, clearance, reverses, created_by, created_at, certified, certified_by, certified_at";
@@ -184,9 +186,7 @@ pub async fn record_estimated(
     key: Option<&str>,
 ) -> Result<Recorded, Error> {
     valid_key(key)?;
-    let same = |e: &LedgerEntry| {
-        e.kind == EntryKind::Estimated && e.outcome == outcome && version.is_none_or(|v| e.outcome_version == v)
-    };
+    let same = |e: &LedgerEntry| e.kind == EntryKind::Estimated && e.outcome == outcome && version.is_none_or(|v| e.outcome_version == v);
     if let Some(r) = replay(conn, sec, key, same).await? {
         return Ok(r);
     }
