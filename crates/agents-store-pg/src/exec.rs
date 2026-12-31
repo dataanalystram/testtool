@@ -389,6 +389,10 @@ pub async fn execute(
     let mut created: BTreeMap<String, Uuid> = BTreeMap::new();
     // Links ended because their object was deleted (re-created by the compensation's Revive).
     let mut closed_links: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    // Relationship ids the execution created / ended, by (link type, source, target): recorded in
+    // the Unlink / Relink compensation so a rollback acts on exactly that link.
+    let mut created_links: BTreeMap<(String, Uuid, Uuid), Uuid> = BTreeMap::new();
+    let mut ended_links: BTreeMap<(String, Uuid, Uuid), Uuid> = BTreeMap::new();
     for (i, e) in plan.edits.iter().enumerate() {
         match e {
             Edit::Modify { object, after, expected_version, .. } => {
@@ -446,15 +450,14 @@ pub async fn execute(
                 if n != 1 {
                     return Err(ExecError::Refused("stale: object changed during execution".into()));
                 }
-                // A deleted object keeps no current links.
-                let ended: Vec<Uuid> = sqlx::query_scalar(
-                    "UPDATE axiom.relationships SET valid_to = now()
-                     WHERE (source_entity_id = $1 OR target_entity_id = $1) AND valid_to IS NULL RETURNING id",
-                )
-                .bind(object)
-                .fetch_all(tx.conn())
-                .await
-                .map_err(StoreError::from)?;
+                // A deleted object keeps no current links. M0.4: every link it ends must be visible
+                // to the session (other endpoint) and authorised (relationship Delete with both
+                // endpoints' labels); otherwise nothing is executed, so the compensation record
+                // never holds the id of a link the session could not see.
+                let rec = records.get(object).ok_or_else(|| ExecError::Refused("not authorised: not_found".into()))?;
+                let ended = end_links_of(tx, &sec, &policy, &subject, &ctx, rec)
+                    .await?
+                    .ok_or_else(|| ExecError::Refused("not authorised: the object has links this session may not end".into()))?;
                 closed_links.insert(*object, ended);
             }
             Edit::CreateLink { link_type, source, target } => {
@@ -468,28 +471,31 @@ pub async fn execute(
                     rule: Some(format!("action:{}", draft.action_type)),
                     synthetic: false,
                 };
-                ostore::link(tx.conn(), &def, &l).await.map_err(|e| match e {
+                let lid = ostore::link(tx.conn(), &def, &l).await.map_err(|e| match e {
                     axiom_ontology::OntologyError::Cardinality(m) => ExecError::Refused(format!("link refused: {m}")),
                     axiom_ontology::OntologyError::Invalid(_) => ExecError::Refused("link refused: invalid endpoints".into()),
                     other => ExecError::Store(StoreError::from(other)),
                 })?;
+                created_links.insert((link_type.clone(), l.source, l.target), lid);
             }
             Edit::DeleteLink { link_type, source, target } => {
-                let n = sqlx::query(
+                let ended: Vec<Uuid> = sqlx::query_scalar(
                     "UPDATE axiom.relationships r SET valid_to = now() FROM axiom.relationship_types rt
                      WHERE rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id AND rt.api_name = $1
-                       AND r.source_entity_id = $2 AND r.target_entity_id = $3 AND r.valid_to IS NULL",
+                       AND r.source_entity_id = $2 AND r.target_entity_id = $3 AND r.valid_to IS NULL RETURNING r.id",
                 )
                 .bind(link_type)
                 .bind(source)
                 .bind(target)
-                .execute(tx.conn())
+                .fetch_all(tx.conn())
                 .await
-                .map_err(StoreError::from)?
-                .rows_affected();
+                .map_err(StoreError::from)?;
                 // A no-op is not an execution (and must not record a Relink compensation).
-                if n == 0 {
+                if ended.is_empty() {
                     return Err(ExecError::Refused("link refused: no such current link".into()));
+                }
+                if let [one] = ended.as_slice() {
+                    ended_links.insert((link_type.clone(), *source, *target), *one);
                 }
             }
             Edit::Notify { recipients, template } => {
@@ -520,10 +526,19 @@ pub async fn execute(
         .collect();
     let mut comp = compensation(&plan, &created, &versions);
     for c in comp.iter_mut() {
-        if let Compensation::Revive { object, links, .. } = c
-            && let Some(l) = closed_links.get(object)
-        {
-            links.clone_from(l);
+        match c {
+            Compensation::Revive { object, links, .. } => {
+                if let Some(l) = closed_links.get(object) {
+                    links.clone_from(l);
+                }
+            }
+            Compensation::Unlink { link_type, source, target, link } => {
+                *link = created_links.get(&(link_type.clone(), *source, *target)).copied();
+            }
+            Compensation::Relink { link_type, source, target, link } => {
+                *link = ended_links.get(&(link_type.clone(), *source, *target)).copied();
+            }
+            _ => {}
         }
     }
     enqueue(
@@ -650,7 +665,8 @@ pub async fn apply_compensation(
         let d = authorize(policy, human, &Action::new(verb, &res.resource_type), res, &ctx);
         if d.allowed { Ok(()) } else { Err(StoreError::Forbidden(format!("{}:{}:{:?}", res.resource_type, verb.as_str(), d.reason))) }
     };
-    let hidden = || StoreError::Forbidden("compensation target not visible to the compensating user".into());
+    // A target the compensating human cannot see answers like a missing one (404, no oracle).
+    let hidden = || StoreError::NotFound;
 
     for c in comps {
         match c {
@@ -715,13 +731,12 @@ pub async fn apply_compensation(
                 if n != 1 {
                     return Err(stale("the object"));
                 }
-                // A retired object keeps no current links.
-                sqlx::query(
-                    "UPDATE axiom.relationships SET valid_to = now() WHERE (source_entity_id = $1 OR target_entity_id = $1) AND valid_to IS NULL",
-                )
-                .bind(object)
-                .execute(tx.conn())
-                .await?;
+                // A retired object keeps no current links; each one ended must be visible to and
+                // authorised for the compensating human (M0.4), or nothing is rolled back.
+                let rec = o.clone();
+                if end_links_of(tx, &sec, policy, human, &ctx, &rec).await?.is_none() {
+                    return Err(StoreError::Forbidden("relationship:delete:the object has links the compensating user may not end".into()));
+                }
                 expect.insert(*object, want + 1);
                 live.insert(*object, false);
             }
@@ -754,30 +769,109 @@ pub async fn apply_compensation(
                     relink(tx, &def, &recs, &live, tenant, &allow, draft_id, &lt, s, t).await?;
                 }
             }
-            Compensation::Unlink { link_type, source, target } => {
+            Compensation::Unlink { link_type, source, target, link } => {
                 let (so, to) = (recs.get(source).ok_or_else(hidden)?, recs.get(target).ok_or_else(hidden)?);
                 allow(Verb::Delete, &link_labels(tenant, so, to))?;
+                // With a recorded id only that exact link is ended (never one re-created since).
                 let n = sqlx::query(
                     "UPDATE axiom.relationships r SET valid_to = now() FROM axiom.relationship_types rt
                      WHERE rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id AND rt.api_name = $1
-                       AND r.source_entity_id = $2 AND r.target_entity_id = $3 AND r.valid_to IS NULL",
+                       AND r.source_entity_id = $2 AND r.target_entity_id = $3 AND r.valid_to IS NULL
+                       AND ($4::uuid IS NULL OR r.id = $4)",
                 )
                 .bind(link_type)
                 .bind(source)
                 .bind(target)
+                .bind(link)
                 .execute(tx.conn())
                 .await?
                 .rows_affected();
-                if n == 0 {
+                if n == 0 || (link.is_some() && n != 1) {
                     return Err(stale("the link"));
                 }
             }
-            Compensation::Relink { link_type, source, target } => {
+            Compensation::Relink { link_type, source, target, link } => {
+                // With a recorded id: that link must still be the ended one with these endpoints
+                // and no current link of this type may join them (nothing re-created since).
+                if let Some(lid) = link {
+                    let ok: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM axiom.relationships r JOIN axiom.relationship_types rt
+                                          ON rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id
+                                        WHERE r.id = $1 AND rt.api_name = $2 AND r.source_entity_id = $3 AND r.target_entity_id = $4
+                                          AND r.valid_to IS NOT NULL)
+                            AND NOT EXISTS (SELECT 1 FROM axiom.relationships r JOIN axiom.relationship_types rt
+                                              ON rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id
+                                            WHERE rt.api_name = $2 AND r.source_entity_id = $3 AND r.target_entity_id = $4
+                                              AND r.valid_to IS NULL)",
+                    )
+                    .bind(lid)
+                    .bind(link_type)
+                    .bind(source)
+                    .bind(target)
+                    .fetch_one(tx.conn())
+                    .await?;
+                    if !ok {
+                        return Err(stale("the link"));
+                    }
+                }
                 relink(tx, &def, &recs, &live, tenant, &allow, draft_id, link_type, *source, *target).await?;
             }
         }
     }
     Ok(())
+}
+
+/// End every current link of `object` (it is being deleted or retired). Each link's other endpoint
+/// must be visible in `sec` and ending the link must be authorised for `subject` (relationship
+/// Delete labelled with both endpoints' labels). When any link fails, NOTHING is ended and
+/// `Ok(None)` is returned: the caller refuses without naming the link. Returns the ended ids.
+async fn end_links_of(
+    tx: &mut TenantTx,
+    sec: &SecurityContext,
+    policy: &PolicySet,
+    subject: &Subject,
+    ctx: &RequestContext,
+    object: &ObjectRecord,
+) -> Result<Option<Vec<Uuid>>, StoreError> {
+    let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, source_entity_id, target_entity_id FROM axiom.relationships
+         WHERE (source_entity_id = $1 OR target_entity_id = $1) AND valid_to IS NULL FOR UPDATE",
+    )
+    .bind(object.id)
+    .fetch_all(tx.conn())
+    .await?;
+    if rows.is_empty() {
+        return Ok(Some(vec![]));
+    }
+    let others: Vec<Uuid> =
+        rows.iter().map(|(_, s, t)| if *s == object.id { *t } else { *s }).collect::<BTreeSet<_>>().into_iter().collect();
+    let visible: BTreeMap<Uuid, ObjectRecord> =
+        fetch_records(tx, &others, true).await?.into_iter().filter(|o| sec.can_see(o)).map(|o| (o.id, o)).collect();
+    for (_, s, t) in &rows {
+        let other = if *s == object.id { *t } else { *s };
+        let o = if other == object.id {
+            object
+        } else {
+            match visible.get(&other) {
+                Some(o) => o,
+                None => return Ok(None),
+            }
+        };
+        let res = link_labels(subject.tenant_id, object, o);
+        if !authorize(policy, subject, &Action::new(Verb::Delete, &res.resource_type), &res, ctx).allowed {
+            return Ok(None);
+        }
+    }
+    let ids: Vec<Uuid> = rows.iter().map(|(id, _, _)| *id).collect();
+    let n = sqlx::query("UPDATE axiom.relationships SET valid_to = now() WHERE id = ANY($1) AND valid_to IS NULL")
+        .bind(&ids)
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+    if usize::try_from(n).ok() != Some(ids.len()) {
+        return Err(StoreError::Conflict("stale: the object's links changed during the operation".into()));
+    }
+    Ok(Some(ids))
 }
 
 fn link_labels(tenant: Uuid, s: &ObjectRecord, t: &ObjectRecord) -> Resource {
@@ -801,7 +895,8 @@ async fn relink(
     source: Uuid,
     target: Uuid,
 ) -> Result<(), StoreError> {
-    let hidden = || StoreError::Forbidden("compensation target not visible to the compensating user".into());
+    // A target the compensating human cannot see answers like a missing one (404, no oracle).
+    let hidden = || StoreError::NotFound;
     let (so, to) = (recs.get(&source).ok_or_else(hidden)?, recs.get(&target).ok_or_else(hidden)?);
     if !live.get(&source).copied().unwrap_or(false) || !live.get(&target).copied().unwrap_or(false) {
         return Err(stale("a link endpoint"));
