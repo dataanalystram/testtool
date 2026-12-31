@@ -149,7 +149,7 @@ jobs:
           echo "positive_control_http=$code positive_control_logged=$seen"
           [ "$seen" -ge 1 ] || { echo "positive control not logged"; exit 1; }
           mkdir -p evidence-out
-          printf '{"suite":"cloud-gcp-metadata-negative","check":"GCP-META-01-no-metadata-server-calls","provider":"gcp-floci","outcome":"pass","api_requests":%s,"metadata_requests":%s,"positive_control_http":"%s"}\n' "$api" "$meta" "$code" > evidence-out/gcp-metadata-negative.json
+          printf '{"suite":"cloud-gcp-metadata-negative","test_id":"GCP-META-01-no-metadata-server-calls","provider":"gcp-floci","target":"emulator","status":"pass","actual":"api_requests=%s metadata_requests=%s positive_control_http=%s"}\n' "$api" "$meta" "$code" > evidence-out/gcp-metadata-negative.jsonl
       - name: Contract summary (passed / failed / skipped are counted separately)
         if: always()
         run: python3 .github/scripts/contract_summary.py evidence-out >> "$GITHUB_STEP_SUMMARY"
