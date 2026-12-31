@@ -68,7 +68,12 @@ impl GraphQuery for PgGraph<'_> {
         store::secure_get_as_of(self.conn, caller, def, id, as_of.unwrap_or(caller.now)).await
     }
 
-    async fn search(&mut self, caller: &Caller, def: Option<&OntologyDefinition>, req: &SearchRequest) -> Result<SearchResult, OntologyError> {
+    async fn search(
+        &mut self,
+        caller: &Caller,
+        def: Option<&OntologyDefinition>,
+        req: &SearchRequest,
+    ) -> Result<SearchResult, OntologyError> {
         let (total_visible, items) =
             store::secure_search(self.conn, caller, def, req.object_type.as_deref(), req.q.as_deref(), req.limit).await?;
         Ok(SearchResult { total_visible, items })

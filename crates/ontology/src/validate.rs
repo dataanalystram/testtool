@@ -226,7 +226,9 @@ pub fn validate_event(d: &OntologyDefinition, event_type: &str, payload: &Map<St
     }
     for p in &e.payload {
         match payload.get(&p.api_name) {
-            None | Some(Value::Null) if p.required => out.push(issue(format!("{event_type}.{}", p.api_name), "required payload field missing")),
+            None | Some(Value::Null) if p.required => {
+                out.push(issue(format!("{event_type}.{}", p.api_name), "required payload field missing"))
+            }
             None | Some(Value::Null) => {}
             Some(v) if !value_matches(&p.data_type, v) => {
                 out.push(issue(format!("{event_type}.{}", p.api_name), format!("value does not match {:?}", p.data_type)))

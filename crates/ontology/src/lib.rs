@@ -28,8 +28,8 @@ pub mod validate;
 #[cfg(test)]
 mod traverse_tests;
 
-pub use model::*;
 pub use api::{Caller, EventInput, EventRecord, GraphQuery, OntologyStore, SearchRequest, SearchResult};
+pub use model::*;
 pub use security::{EvidenceRecord, LinkRecord, ObjectRecord, SecurityContext, VisibleObject};
 pub use traverse::{Direction, GraphBackend, GraphPath, Subgraph, TraversalRequest};
 pub use validate::Issue;

@@ -130,8 +130,13 @@ async fn bfs<B: GraphBackend + ?Sized>(
     let Some(root) = root.iter().find(|o| o.id == req.start).filter(|o| visible_at(o)).and_then(|o| sec.present(o, def)) else {
         return Ok(None);
     };
-    let mut out =
-        Bfs { nodes: BTreeMap::from([(req.start, root)]), parent: BTreeMap::new(), edges: BTreeMap::new(), depth_reached: 0, truncated: false };
+    let mut out = Bfs {
+        nodes: BTreeMap::from([(req.start, root)]),
+        parent: BTreeMap::new(),
+        edges: BTreeMap::new(),
+        depth_reached: 0,
+        truncated: false,
+    };
     // Objects already examined and found hidden: never re-fetched, never expanded.
     let mut hidden: BTreeSet<Uuid> = BTreeSet::new();
     let mut frontier: BTreeSet<Uuid> = BTreeSet::from([req.start]);

@@ -106,7 +106,12 @@ pub trait GraphQuery: GraphBackend {
         id: Uuid,
         as_of: Option<DateTime<Utc>>,
     ) -> Result<Option<VisibleObject>, OntologyError>;
-    async fn search(&mut self, caller: &Caller, def: Option<&OntologyDefinition>, req: &SearchRequest) -> Result<SearchResult, OntologyError>;
+    async fn search(
+        &mut self,
+        caller: &Caller,
+        def: Option<&OntologyDefinition>,
+        req: &SearchRequest,
+    ) -> Result<SearchResult, OntologyError>;
     /// Visible, current objects per object type.
     async fn counts(&mut self, caller: &Caller) -> Result<BTreeMap<String, usize>, OntologyError>;
     /// Business events about a visible object, oldest first, occurring at or before `as_of`.
