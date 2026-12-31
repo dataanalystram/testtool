@@ -10,7 +10,7 @@ schema-conformance,SC-004,AX-TEN-003,Runtime role owns nothing (SC-004)
 audit-integrity,,AX-LOG-002,Hash-chained audit verification and tamper detection (audit_chain.rs)
 audit-integrity,AU-008,AX-SEC-004,Audit table has no payload columns (AU-008)
 audit-m01,AU-,AX-LOG-001;AX-LOG-002,M0.1 audit coverage and chain (audit_m01.rs)
-audit-m01,PA-,AX-GOV-003,Policy versions approved only by authenticated approvers (audit_m01.rs PA-*)
+policy-approvals,,AX-GOV-003,Policy versions approved only by authenticated approvers (policy approvals suite PA-*)
 authorization-permit-binding,,AX-AUTHZ-001,Single-use bound permits from the central enforcer (permit_binding.rs)
 authz-m02-semantics,,AX-AUTHZ-001;AX-AUTHZ-002;AX-AUTHZ-003,"Default deny, markings, agent-session intersection, expiry (m02_semantics.rs)"
 authz-m03-resource-types,,AX-AUTHZ-001;AX-AUTHZ-002,M0.3 resource-type grants (m03_resource_types.rs)
@@ -24,7 +24,7 @@ identity-keycloak-m01,KCM-002,AX-IAM-001,Authorization code + PKCE (KCM-002)
 identity-keycloak-m01,KCM-003,AX-IAM-004,TOTP MFA enforced and visible to Axiom (KCM-003/003b)
 identity-keycloak-m01,KCM-004,AX-IAM-005,Customer IdP federation (KCM-004)
 identity-keycloak-m01,KCM-005,AX-IAM-008,IdP session revocation (KCM-005)
-identity-keycloak-m01,KCM-007,AX-HR-005,"Offboarding at the IdP removes access (KCM-007); technical part only, the HR process is not tested"
+identity-keycloak-m01,KCM-007,AX-IAM-008,"Disabling a user at the IdP ends access (KCM-007). Not mapped to AX-HR-005: leaver revocation across GitHub, cloud and secrets is not tested"
 identity-keycloak-m01,KCM-008,AX-IAM-006,Service-account restrictions (KCM-008)
 identity-keycloak-m01,KCM-009,AX-IAM-002,Signing-key rotation handled by validation (KCM-009)
 identity-backchannel-logout,,AX-IAM-008,Back-channel logout tokens revoke sessions (backchannel_logout.rs)
@@ -54,10 +54,9 @@ cloud-byoc-portability,,AX-CLD-001,Same core code over provider adapters (byoc_p
 cloud-endpoint-spoofing,,AX-CLD-007,Emulator adapters refuse non-loopback endpoints (endpoint_spoofing_parity.rs)
 cloud-e2e-outbox,,AX-CLD-002,Outbox to cloud queue contract test (emulator; min environment real)
 assurance-controls,ACC-RLS-STATIC,AX-TEN-002,Static check: every migration table with tenant_id gets RLS enabled + forced (tools/assurance/control_checks.py)
-assurance-controls,ACC-MIGRATION-REGISTER,AX-CHG-001,"Migration versions unique, in reserved blocks and registered"
 assurance-controls,ACC-SECRETS,AX-SEC-002,gitleaks scan of the commit (checksum-verified binary)
 assurance-controls,ACC-DEPS-,AX-VUL-001,cargo audit (RustSec) and npm audit of the lockfiles
-assurance-controls,ACC-SBOM-,AX-SDLC-003,CycloneDX SBOM generated for Rust (Cargo.lock) and npm (package-lock.json)
+assurance-controls,ACC-SBOM-,AX-SDLC-003,"CycloneDX SBOM generated per commit for the repository (Rust Cargo.lock + npm); per-release-artefact SBOMs are not produced yet"
 assurance-controls,ACC-LICENSE-,AX-SDLC-005,Licence policy for Rust (cargo deny licenses) and npm (compliance/assurance/license_policy.json)
-assurance-controls,ACC-NAMES,AX-SDLC-007,Forbidden-name guard on added lines (hashed list; names are never committed)
+assurance-controls,ACC-NAMES,AX-SDLC-009,"Forbidden-name guard on added lines (hashed list; names never committed): one part of keeping real names out of the repo, fixtures included"
 assurance-api-e2e,,AX-GOV-011,"Assurance API: only authorised principals read readiness data; denials and reads audited (assurance_api_e2e.rs)"

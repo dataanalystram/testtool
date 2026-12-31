@@ -34,12 +34,12 @@ those artifacts across workflows is a follow-up (§8).
 | record | check | control |
 |---|---|---|
 | `ACC-RLS-STATIC` | every migration table with `tenant_id` has RLS forced (direct or via `apply_tenant_rls`); static complement of the live SC-001 | AX-TEN-002 |
-| `ACC-MIGRATION-REGISTER` | versions unique, in reserved blocks, in `docs/integration/MIGRATION_REGISTER.md` | AX-CHG-001 |
+| `ACC-MIGRATION-REGISTER` | versions unique, in reserved blocks, in `docs/integration/MIGRATION_REGISTER.md` | none (structural guard; AX-CHG-001 needs approval evidence) |
 | `ACC-SECRETS` | gitleaks 8.30.1 (checksum-verified, `--redact`) over history reachable from HEAD | AX-SEC-002 |
 | `ACC-DEPS-CARGO` / `ACC-DEPS-NPM` | `cargo audit` (time-boxed ignores only) / `npm audit --package-lock-only --audit-level=high` | AX-VUL-001 |
 | `ACC-SBOM-CARGO` / `ACC-SBOM-NPM` | CycloneDX JSON SBOM by syft (anchore/sbom-action, pinned) lists `pkg:cargo` / `pkg:npm` components | AX-SDLC-003 |
 | `ACC-LICENSE-CARGO` / `ACC-LICENSE-NPM` | `cargo deny check licenses` (deny.toml) / npm lockfile licences vs `compliance/assurance/license_policy.json` | AX-SDLC-005 |
-| `ACC-NAMES` | no listed company/customer/person name in lines **added** by the change (diff vs PR base / push before); tree occurrences counted as debt, not failed | AX-SDLC-007 |
+| `ACC-NAMES` | no listed company/customer/person name in lines **added** by the change (diff vs PR base / push before); tree occurrences counted as debt, not failed | AX-SDLC-009 |
 
 The name guard never stores a name: `compliance/assurance/forbidden_name_hashes.txt` holds
 `<length>:sha256("axiom-names-guard/v1:" + name)`, and more names can be supplied through the CI
