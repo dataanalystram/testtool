@@ -5,9 +5,9 @@ name: frontend
 on:
   push:
     branches: ["main", "frontend/**"]
-    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "crates/contracts/schema/**"]
+    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "deployment/postgres/**", "crates/**", "migrations/**", "Cargo.lock"]
   pull_request:
-    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "crates/contracts/schema/**"]
+    paths: ["apps/web/**", "packages/ui/**", ".github/workflows/frontend.yml", "deployment/keycloak/**", "deployment/postgres/**", "crates/**", "migrations/**", "Cargo.lock"]
   workflow_dispatch:
 
 permissions:
@@ -87,9 +87,24 @@ jobs:
           if-no-files-found: warn
 
   e2e:
-    name: playwright e2e + axe (desktop, mobile chromium, mobile webkit) vs real Keycloak
+    name: playwright e2e + axe (desktop, mobile chromium, mobile webkit) vs real Keycloak + real axiom-api + PG18
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+        env:
+          POSTGRES_PASSWORD: ci-local-admin
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      AXIOM_TEST_ADMIN_URL: postgres://postgres:ci-local-admin@127.0.0.1:5432/postgres
+      AXIOM_E2E_ISSUER: http://127.0.0.1:8080/realms/axiom
+      AXIOM_E2E_API_ADDR: 127.0.0.1:8901
+      AXIOM_E2E_API_PROXY: http://127.0.0.1:8901
+      AXIOM_REQUIRE_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +124,17 @@ jobs:
             -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PW" \
             -v "$PWD/deployment/keycloak:/opt/keycloak/data/import:ro" \
             "$KEYCLOAK_IMAGE" start-dev --import-realm
+      - name: Rust toolchain (from rust-toolchain.toml)
+        working-directory: .
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/web/e2e/api-host -> target
+      - name: Build the CI-only API host (real crates/api router; lockfile seeded from root Cargo.lock)
+        working-directory: apps/web/e2e/api-host
+        run: |
+          cp ../../../../Cargo.lock Cargo.lock
+          cargo build --bin axiom-web-e2e-api-host
       - name: Install dependencies and Playwright browsers
         run: |
           npm ci --ignore-scripts --no-audit
@@ -142,19 +168,30 @@ jobs:
             echo "AXIOM_E2E_PASSWORD=$PW"
             echo "AXIOM_E2E_TENANT=$TENANT"
           } >> "$GITHUB_ENV"
-      - name: Production build for e2e
+      - name: Start the real axiom-api (loopback) and wait for /healthz
+        working-directory: apps/web/e2e/api-host
+        run: |
+          nohup ./target/debug/axiom-web-e2e-api-host > /tmp/api-host.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8901/healthz && exit 0
+            sleep 1
+          done
+          cat /tmp/api-host.log; exit 1
+      - name: Production build for e2e (same-origin API base, proxied by vite preview to axiom-api)
         run: npm run build
         env:
           VITE_OIDC_AUTHORITY: http://127.0.0.1:8080/realms/axiom
           VITE_OIDC_CLIENT_ID: axiom-web
-          VITE_API_BASE: http://127.0.0.1:8900/api/v1
+          VITE_API_BASE: /api/v1
       - name: Playwright (chromium desktop, chromium Pixel 7, webkit iPhone 14) with axe
         run: npx playwright test
         env:
           CI: "1"
-      - name: Keycloak logs on failure
+      - name: Keycloak and API host logs on failure
         if: failure()
-        run: docker logs keycloak | tail -200
+        run: |
+          docker logs keycloak | tail -200
+          tail -200 /tmp/api-host.log || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
