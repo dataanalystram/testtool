@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axiom_api::{AppState, RateLimits, serve};
 use axiom_authorization::{Classification, Enforcer, Subject, SubjectKind, default_policy};
@@ -27,8 +28,10 @@ use axiom_outcomes_store_pg::contracts;
 use axiom_tenancy::{ActorType, BoundPrincipal, TenantContext, TenantId};
 use axiom_testkit::TestDb;
 use chrono::{Duration, Utc};
+use hmac::{Hmac, Mac};
 use reqwest::{Client, Method, StatusCode, Url};
 use serde_json::{Value, json};
+use sha2::Sha256;
 use uuid::Uuid;
 
 const SUITE: &str = "outcomes-api-e2e";
@@ -73,6 +76,32 @@ async fn token(http: &Client, base: &str, realm: &str, pairs: &[(&str, &str)]) -
 
 async fn user_token(http: &Client, base: &str, user: &str, pw: &str) -> String {
     let p = [("grant_type", "password"), ("client_id", HARNESS.0), ("client_secret", HARNESS.1), ("username", user), ("password", pw)];
+    token(http, base, REALM, &p).await
+}
+
+/// RFC 6238 TOTP (HMAC-SHA256, 30 s, 6 digits) for the synthetic CI secret of `bob`.
+fn totp(secret: &[u8]) -> String {
+    let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 30;
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(secret).unwrap();
+    m.update(&t.to_be_bytes());
+    let h = m.finalize().into_bytes();
+    let o = (h[h.len() - 1] & 0x0f) as usize;
+    let bin = ((u32::from(h[o]) & 0x7f) << 24) | (u32::from(h[o + 1]) << 16) | (u32::from(h[o + 2]) << 8) | u32::from(h[o + 3]);
+    format!("{:06}", bin % 1_000_000)
+}
+
+/// bob has a TOTP credential, so Keycloak refuses a password-only login; the token still carries
+/// no MFA claim Axiom accepts (no `amr` mapping in the test realm), so Axiom sees mfa = false.
+async fn bob_token(http: &Client, base: &str) -> String {
+    let code = totp(b"axiomcitotpsecret0123456789abcdef");
+    let p = [
+        ("grant_type", "password"),
+        ("client_id", HARNESS.0),
+        ("client_secret", HARNESS.1),
+        ("username", "bob"),
+        ("password", "Bob-local-only-pass-1"),
+        ("totp", code.as_str()),
+    ];
     token(http, base, REALM, &p).await
 }
 
@@ -260,8 +289,9 @@ async fn outcome_routes_http_security() {
     let olga = user_token(&http, &kc, "olga", "Olga-local-only-pass-1").await;
     let alice = user_token(&http, &kc, "alice", "Alice-local-only-pass-1").await;
     let fiona = user_token(&http, &kc, "fiona", "Fiona-local-only-pass-1").await;
-    let bob = user_token(&http, &kc, "bob", "Bob-local-only-pass-1").await;
+    let bob = bob_token(&http, &kc).await;
     let beth = user_token(&http, &kc, "beth", "Beth-local-only-pass-1").await;
+    let bob_mfa = get(&http, format!("{api}/v1/me"), &bob).await.body["mfa"].clone();
     let seeded = call(&http, Method::POST, format!("{api}/v1/demo/synthetic-dataset"), &olga, &[], None).await;
     assert_eq!(seeded.status, StatusCode::OK, "seed: {}", seeded.text);
     let metric =
@@ -434,6 +464,7 @@ async fn outcome_routes_http_security() {
     let approved = contracts::approve(tx.conn(), &approver_sec, "overdue_recovery_fee", 1).await;
     tx.commit().await.unwrap();
     let ok = c.status == StatusCode::CREATED
+        && bob_mfa == json!(false)
         && bob_approve.status == StatusCode::FORBIDDEN
         && olga_approve.status == StatusCode::FORBIDDEN
         && early_fee.status == StatusCode::CONFLICT
@@ -443,7 +474,7 @@ async fn outcome_routes_http_security() {
         "contract 201; approval by the administrator without MFA 403 and by the author (no approve grant) 403; contracted fee on the unapproved contract 409; MFA approver (store + trigger) approves",
         ok,
         format!(
-            "contract={} {} bob={} olga={} early_fee={} approved={:?}",
+            "contract={} {} bob_mfa={bob_mfa} bob={} olga={} early_fee={} approved={:?}",
             c.status,
             c.text,
             bob_approve.status,
