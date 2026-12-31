@@ -33,6 +33,7 @@ members = [
     "crates/automation",
     "crates/automation-store-pg",
     "crates/reconcile",
+    "crates/reconcile-store-pg",
     "tests/recovery",
     "tests/cloud-e2e",
 ]
