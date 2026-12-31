@@ -97,12 +97,13 @@ export function GraphExplorer() {
   const edgeLabels = edgeLabelPref ?? (g ? g.edges.size <= 12 : true);
   const canvasEdges: CanvasEdge[] = useMemo(() => (g ? [...g.edges.values()].map((e) => ({ id: e.id, source: e.source, target: e.target, label: e.link_type, assertion: e.assertion })) : []), [g]);
 
-  const setParam = (k: string, v: string | null) => {
-    const n = new URLSearchParams(params);
-    if (v) n.set(k, v);
-    else n.delete(k);
-    setParams(n);
-  };
+  const setParam = (k: string, v: string | null) =>
+    setParams((prev) => {
+      const n = new URLSearchParams(prev);
+      if (v) n.set(k, v);
+      else n.delete(k);
+      return n;
+    });
 
   const nodeRows = g ? [...g.nodes.values()].sort((a, b) => (g.hop.get(a.id) ?? 0) - (g.hop.get(b.id) ?? 0)) : [];
   const edgeRows = g ? [...g.edges.values()] : [];

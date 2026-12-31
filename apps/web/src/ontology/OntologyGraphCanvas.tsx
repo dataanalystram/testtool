@@ -1,5 +1,6 @@
 import cytoscape, { type ConcentricLayoutOptions, type Core, type ElementDefinition, type NodeSingular } from "cytoscape";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { labelFontFor, shortLabel } from "./graphLabels";
 
 export interface CanvasNode {
   id: string;
@@ -22,8 +23,10 @@ const PALETTE_DARK = ["#7fb0ff", "#6fd39b", "#f2b866", "#ef9fe2", "#b3adff", "#7
 /**
  * Cytoscape.js canvas for the knowledge graph. Layout: concentric rings by hop distance from the focus,
  * with label sizes included in overlap avoidance and a text background on every label, so labels stay
- * readable in light and dark themes. The canvas is decorative for assistive tech: the same nodes and
- * links are always rendered as tables beside it (callers must do so).
+ * readable in light and dark themes. Labels are truncated on the canvas (full name on hover) and scaled
+ * with the zoom so they are never drawn smaller than 11 CSS px, also at "fit" on a large graph.
+ * The canvas is decorative for assistive tech: the same nodes and links are always rendered as tables
+ * beside it (callers must do so).
  */
 export function OntologyGraphCanvas({
   nodes,
@@ -48,6 +51,7 @@ export function OntologyGraphCanvas({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const cy = useRef<Core | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const handlers = useRef({ onSelectNode, onSelectEdge });
   handlers.current = { onSelectNode, onSelectEdge };
 
@@ -58,7 +62,7 @@ export function OntologyGraphCanvas({
     const palette = dark ? PALETTE_DARK : PALETTE_LIGHT;
     const color = (t: string) => palette[Math.max(0, types.indexOf(t)) % palette.length] ?? palette[0];
     const elements: ElementDefinition[] = [
-      ...nodes.map((n) => ({ data: { id: n.id, label: n.label, hop: n.hop, color: color(n.typeKey) }, classes: n.focus ? "focus" : "" })),
+      ...nodes.map((n) => ({ data: { id: n.id, label: n.label, short: shortLabel(n.label), hop: n.hop, color: color(n.typeKey) }, classes: n.focus ? "focus" : "" })),
       ...edges.map((e) => ({ data: { id: e.id, source: e.source, target: e.target, label: e.label }, classes: e.assertion })),
     ];
     const maxHop = nodes.reduce((m, n) => Math.max(m, n.hop), 0);
@@ -85,7 +89,7 @@ export function OntologyGraphCanvas({
         {
           selector: "node",
           style: {
-            label: "data(label)",
+            label: "data(short)",
             "text-wrap": "wrap",
             "text-max-width": "120px",
             "font-size": 13,
@@ -131,10 +135,38 @@ export function OntologyGraphCanvas({
         { selector: "edge:selected", style: { width: 4 } },
       ],
     });
+    // Keep labels >= 11 CSS px on screen at any zoom (bypass styles, batched; rAF-throttled on zoom).
+    const el = host.current;
+    let frame = 0;
+    const rescale = () => {
+      frame = 0;
+      const z = instance.zoom();
+      const fs = labelFontFor(z);
+      const efs = labelFontFor(z, 11, 10, 26);
+      instance.batch(() => {
+        instance.nodes().style({ "font-size": fs, "text-max-width": `${Math.round(fs * 9.5)}px`, "text-margin-y": Math.round(fs * 0.45) });
+        instance.edges().style({ "font-size": efs });
+      });
+      el.dataset.labelPx = (Math.round(fs * z * 10) / 10).toString();
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(rescale);
+    };
+    rescale();
+    instance.on("layoutstop resize", rescale);
+    instance.on("zoom", schedule);
+    instance.on("mouseover", "node", (e) => {
+      const p = e.target.renderedPosition();
+      setTip({ x: p.x, y: p.y, text: String(e.target.data("label") ?? "") });
+    });
+    instance.on("mouseout", "node", () => setTip(null));
+    instance.on("pan zoom", () => setTip(null));
     instance.on("tap", "node", (e) => handlers.current.onSelectNode(String(e.target.id())));
     instance.on("tap", "edge", (e) => handlers.current.onSelectEdge(String(e.target.id())));
     cy.current = instance;
     return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      setTip(null);
       instance.destroy();
       cy.current = null;
     };
@@ -147,5 +179,14 @@ export function OntologyGraphCanvas({
     if (selected) c.getElementById(selected).select();
   }, [selected, nodes, edges]);
 
-  return <div ref={host} className="ax-graph ax-graph--lg" role="img" aria-label={label} data-testid="cytoscape-graph" />;
+  return (
+    <div className="ax-graph-wrap">
+      <div ref={host} className="ax-graph ax-graph--lg" role="img" aria-label={label} data-testid="cytoscape-graph" />
+      {tip && (
+        <div className="ax-graph-tip" aria-hidden="true" data-testid="graph-tooltip" style={{ left: tip.x, top: tip.y }}>
+          {tip.text}
+        </div>
+      )}
+    </div>
+  );
 }

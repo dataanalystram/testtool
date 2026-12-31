@@ -62,7 +62,19 @@ export async function snap(page: Page, info: TestInfo, name: string): Promise<vo
   // violation raised by the app itself outside a screenshot still fails the test.
   const problems = watched.get(page);
   const before = problems?.length ?? 0;
-  await page.screenshot({ path, fullPage: true, caret: "initial" });
+  // Full-page capture with the sticky header/sidebar made static and the page at the top, so chrome is
+  // drawn once at the top instead of at the scroll offset mid-page.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.dataset.capture = "true";
+  });
+  try {
+    await page.screenshot({ path, fullPage: true, caret: "initial" });
+  } finally {
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.capture;
+    });
+  }
   if (problems) {
     await page.waitForTimeout(150);
     const during = problems.splice(before);

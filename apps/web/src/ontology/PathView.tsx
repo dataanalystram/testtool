@@ -16,11 +16,16 @@ export function PathView() {
   const [params, setParams] = useSearchParams();
   const from = params.get("from");
   const to = params.get("to");
-  const set = (k: string, v: string) => {
-    const n = new URLSearchParams(params);
-    n.set(k, v);
-    setParams(n, { replace: true });
-  };
+  // Functional update: two quick picks must not overwrite each other from a stale render's params.
+  const set = (k: string, v: string) =>
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        n.set(k, v);
+        return n;
+      },
+      { replace: true },
+    );
   const path = useQuery({
     queryKey: ["ontology", "path", from, to],
     queryFn: ({ signal }) => api.path(from ?? "", to ?? "", { depth: MAX_DEPTH }, signal),

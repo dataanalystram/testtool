@@ -40,10 +40,25 @@ async function apiBody<T>(api: Array<{ url: string; body: unknown }>, part: stri
   return api.find((a) => a.url.includes(part))?.body as T;
 }
 
+/**
+ * Type into a picker, wait until its list is the server's answer for exactly that query (debounce done,
+ * no fetch in flight), then click the visible option and confirm it was picked. No sleeps: the earlier
+ * race clicked a default-list option while the list was being replaced (WebKit tap landed on nothing).
+ */
 async function pickFocus(page: Page, testId: string, query: string, option: RegExp) {
   const picker = page.getByTestId(testId);
   await picker.getByRole("searchbox").fill(query);
-  await picker.getByTestId(`${testId}-option`).filter({ hasText: option }).first().click();
+  await expect(picker).toHaveAttribute("data-query", query);
+  await expect(picker).toHaveAttribute("data-settled", "true");
+  const opt = picker.getByTestId(`${testId}-option`).filter({ hasText: option }).first();
+  await expect(opt).toBeVisible();
+  await opt.click();
+  await expect(opt).toHaveAttribute("aria-pressed", "true");
+}
+
+/** Node labels are drawn at >= 11 CSS px on screen at the current (fit) zoom. */
+async function expectReadableLabels(page: Page) {
+  await expect.poll(async () => Number(await page.getByTestId("cytoscape-graph").getAttribute("data-label-px"))).toBeGreaterThanOrEqual(11);
 }
 
 test("admin loads the synthetic dataset from Ontology Studio (local profile route)", async ({ page }, info) => {
@@ -145,6 +160,7 @@ test("analyst: knowledge graph opens one hop, expands, caps expand-all, shows li
   await page.getByTestId("edge-row").filter({ hasText: "ticket_affects" }).first().press("Enter");
   await expect(page.getByTestId("edge-details")).toContainText("ticket_affects");
   await expect(page.getByTestId("graph-side")).toContainText("Inferred");
+  await expectReadableLabels(page);
   await page.waitForTimeout(500);
   await expectAccessible(page, "knowledge graph");
   await snap(page, info, "ont-05-graph-light");

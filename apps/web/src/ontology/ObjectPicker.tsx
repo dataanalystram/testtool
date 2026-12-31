@@ -20,14 +20,16 @@ export function ObjectPicker({ label, value, onPick, testId, defaultType }: { la
     queryKey: ["ontology", "pick", dq, defaultType ?? ""],
     queryFn: ({ signal }) => api.search({ q: dq || undefined, type: dq ? undefined : defaultType, limit: 8 }, signal),
   });
+  // Settled = the list shown is the server's answer for what is typed now (debounce done, no fetch in flight).
+  const settled = q.trim() === dq && !r.isFetching;
   return (
-    <div className="ax-picker" data-testid={testId}>
+    <div className="ax-picker" data-testid={testId} data-query={dq} data-settled={settled ? "true" : "false"}>
       <label htmlFor={id} className="ax-label">
         {label}
       </label>
       <input id={id} className="ax-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" placeholder="Search visible objects" />
       {r.error ? <ApiProblem error={r.error} what="Search" /> : null}
-      <ul className="ax-picker__list" aria-label={`${label}: matches`}>
+      <ul className="ax-picker__list" aria-label={`${label}: matches`} aria-busy={!settled}>
         {(r.data?.items ?? []).map((o) => (
           <li key={o.id}>
             <button type="button" className="ax-result" aria-pressed={value === o.id} onClick={() => onPick(o.id)} data-testid={`${testId}-option`}>
