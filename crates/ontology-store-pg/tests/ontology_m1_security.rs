@@ -39,7 +39,7 @@ fn sec(t: Uuid, clearance: Classification, markings: &[&str]) -> SecurityContext
         tenant_id: t,
         id: "u".into(),
         kind: SubjectKind::Human,
-        roles: vec!["analyst".into()],
+        roles: ["analyst".to_string()].into_iter().collect(),
         attributes: BTreeMap::new(),
         clearance,
         mfa: true,
