@@ -6,6 +6,14 @@ export const E2E_USER = process.env.AXIOM_E2E_USERNAME ?? "";
 export const E2E_PASSWORD = process.env.AXIOM_E2E_PASSWORD ?? "";
 export const E2E_TENANT = process.env.AXIOM_E2E_TENANT ?? "";
 
+/** Synthetic CI users (frontend.yml): analyst holds the "finance" marking; restricted does not; admin may draft/publish/seed. */
+export type E2EUser = "analyst" | "admin" | "restricted";
+const CREDS: Record<E2EUser, [string, string]> = {
+  analyst: [E2E_USER, E2E_PASSWORD],
+  admin: [process.env.AXIOM_E2E_ADMIN_USERNAME ?? "", process.env.AXIOM_E2E_ADMIN_PASSWORD ?? ""],
+  restricted: [process.env.AXIOM_E2E_RESTRICTED_USERNAME ?? "", process.env.AXIOM_E2E_RESTRICTED_PASSWORD ?? ""],
+};
+
 /** Fail loudly (never skip) when CI did not provision the Keycloak test user. */
 export function requireIdentity(): void {
   if (!E2E_USER || !E2E_PASSWORD || !E2E_TENANT) {
@@ -26,13 +34,15 @@ export function watchPage(page: Page): string[] {
   return problems;
 }
 
-export async function signIn(page: Page): Promise<void> {
+export async function signIn(page: Page, who: E2EUser = "analyst"): Promise<void> {
   requireIdentity();
+  const [user, password] = CREDS[who];
+  if (!user || !password) throw new Error(`Keycloak test user '${who}' was not provisioned (real IdP required).`);
   await page.goto("/");
   await page.getByTestId("sign-in").click();
   // Keycloak's hosted login form (real IdP, Authorization Code + PKCE).
-  await page.locator("#username").fill(E2E_USER);
-  await page.locator("#password").fill(E2E_PASSWORD);
+  await page.locator("#username").fill(user);
+  await page.locator("#password").fill(password);
   await page.locator("#kc-login").click();
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toBeVisible();
 }
@@ -52,11 +62,46 @@ export async function snap(page: Page, info: TestInfo, name: string): Promise<vo
   // violation raised by the app itself outside a screenshot still fails the test.
   const problems = watched.get(page);
   const before = problems?.length ?? 0;
-  await page.screenshot({ path, fullPage: true, caret: "initial" });
+  // Full-page capture with the sticky header/sidebar made static and the page at the top, so chrome is
+  // drawn once at the top instead of at the scroll offset mid-page.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.dataset.capture = "true";
+  });
+  try {
+    await page.screenshot({ path, fullPage: true, caret: "initial" });
+  } finally {
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.capture;
+    });
+  }
   if (problems) {
     await page.waitForTimeout(150);
     const during = problems.splice(before);
     problems.push(...during.filter((p) => !/Refused to apply a stylesheet/.test(p)));
   }
   await info.attach(name, { path, contentType: "image/png" });
+}
+
+/** Client-side navigation keeps the in-memory session (tokens are not persisted across reloads). */
+export async function clientNav(page: Page, path: string): Promise<void> {
+  await page.evaluate((p) => {
+    window.history.pushState({}, "", p);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+}
+
+/** The bearer token the app sends to the API, captured from its own request (kept in test memory only). */
+export function captureBearer(page: Page): () => string {
+  let token = "";
+  page.on("request", (r) => {
+    const a = r.headers()["authorization"];
+    if (r.url().includes("/api/v1/") && a?.startsWith("Bearer ")) token = a.slice(7);
+  });
+  return () => token;
+}
+
+export async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
+  for (let i = 0; i < 3 && (await page.locator("html").getAttribute("data-theme")) !== theme; i++) await page.getByTestId("theme-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 }

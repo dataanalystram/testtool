@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_TENANT, expectAccessible, signIn, snap, watchPage } from "./helpers";
 
+/** Modules wired to the real M1 ontology API (covered by ontology.spec.ts); every other module is honestly pending. */
+const REAL_MODULES = new Set(["/ontology/studio", "/ontology/graph", "/ontology/entities", "/intelligence/financial"]);
+
 const MODULE_PATHS: Array<[string, string]> = [
   ["/overview", "Executive Overview"], ["/outcomes", "Outcomes"], ["/ontology/studio", "Ontology Studio"], ["/ontology/graph", "Knowledge Graph"],
   ["/ontology/entities", "Entity Explorer"], ["/data/catalog", "Data Catalog"], ["/data/glossary", "Business Glossary"],
@@ -53,7 +56,8 @@ test("every module route renders an honest state and passes axe", async ({ page 
   for (const [path, title] of MODULE_PATHS) {
     await clientNav(page, path);
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    await expect(page.getByTestId("backend-pending")).toBeVisible();
+    if (REAL_MODULES.has(path)) await expect(page.locator('[data-real="true"]')).toBeVisible();
+    else await expect(page.getByTestId("backend-pending")).toBeVisible();
     await expectAccessible(page, path);
   }
   await snap(page, info, "04-module-pending-byoc");

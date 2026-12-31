@@ -15,6 +15,7 @@ license = "UNLICENSED"
 [dependencies]
 axiom-api = { path = "../../../../crates/api" }
 axiom-authorization = { path = "../../../../crates/authorization" }
+axiom-config = { path = "../../../../crates/config" }
 axiom-identity = { path = "../../../../crates/identity" }
 axiom-testkit = { path = "../../../../crates/testkit" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }

@@ -4,10 +4,14 @@
 //!   AXIOM_E2E_ISSUER       Keycloak issuer, e.g. http://127.0.0.1:8080/realms/axiom
 //!   AXIOM_E2E_TENANT       synthetic tenant UUID carried by the e2e user's token (provisioned here)
 //!   AXIOM_E2E_API_ADDR     loopback listen address (default 127.0.0.1:8901)
+//!
+//! The host declares the LOCAL deployment profile (`Profile::LocalCore`) so the local-only synthetic
+//! demo seed route is mounted for the e2e suite; staging, production and BYOC never mount it.
 use std::sync::Arc;
 
 use axiom_api::{AppState, RateLimits, serve};
 use axiom_authorization::Enforcer;
+use axiom_config::Profile;
 use axiom_identity::{InMemoryRevocations, RemoteJwks, TokenValidator, ValidatorConfig};
 use axiom_testkit::TestDb;
 
@@ -48,7 +52,7 @@ async fn main() {
         }
     };
     let validator = TokenValidator::new(ValidatorConfig::new(&issuer, "axiom-api"), Arc::new(jwks), Arc::new(InMemoryRevocations::default()));
-    let state = AppState::new(validator, Enforcer::new(), db.tdb.clone(), RateLimits::default());
+    let state = AppState::new(validator, Enforcer::new(), db.tdb.clone(), RateLimits::default()).with_profile(Profile::LocalCore);
     let listener = match tokio::net::TcpListener::bind(&addr).await {
         Ok(l) => l,
         Err(e) => {

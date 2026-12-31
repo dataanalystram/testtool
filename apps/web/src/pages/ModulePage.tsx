@@ -1,6 +1,10 @@
 import { BackendPending, PageHeader } from "@axiom/ui";
 import { useAuth } from "@/auth/AuthContext";
 import type { ModuleDef } from "@/modules/registry";
+import { ExplorerView } from "@/ontology/ExplorerView";
+import { ExposureView } from "@/ontology/ExposureView";
+import { GraphExplorer } from "@/ontology/GraphExplorer";
+import { StudioView } from "@/ontology/StudioView";
 import { MockModuleView } from "./MockViews";
 import { ApiSessionCard } from "./ApiSessionCard";
 import { SessionCard } from "./SessionCard";
@@ -19,6 +23,8 @@ export function ModulePage({ module: m }: { module: ModuleDef }) {
       )}
       {showMock && m.mockView ? (
         <MockModuleView view={m.mockView} />
+      ) : !mock && m.realView ? (
+        <RealModuleView view={m.realView} />
       ) : (
         <BackendPending module={m.title} workstream={m.workstream} contract={m.contract ? `${m.contract} (planned)` : undefined}>
           {m.plannedUx && (
@@ -35,4 +41,17 @@ export function ModulePage({ module: m }: { module: ModuleDef }) {
       )}
     </div>
   );
+}
+
+function RealModuleView({ view }: { view: NonNullable<ModuleDef["realView"]> }) {
+  switch (view) {
+    case "studio":
+      return <StudioView />;
+    case "explorer":
+      return <ExplorerView />;
+    case "graph":
+      return <GraphExplorer />;
+    case "exposure":
+      return <ExposureView />;
+  }
 }
