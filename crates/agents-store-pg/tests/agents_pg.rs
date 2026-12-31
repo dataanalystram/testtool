@@ -17,23 +17,25 @@ use std::time::{Duration, Instant};
 use axiom_agents::definition::{AgentDefinition, AgentMode, Budgets, HumanSnapshot, session};
 use axiom_agents::drafts::DraftStatus;
 use axiom_agents::eval::{ScriptTurn, evaluate, golden_tasks};
-use axiom_agents::executor::required_authz;
+use axiom_agents::executor::{ActionPlan, Compensation, Edit, ObjRef, required_authz};
 use axiom_agents::planner::{ModelClient, NoKillSwitch, PlanInput, plan};
 use axiom_agents::policy::{ONTOLOGY_ACTION, agent_grants};
 use axiom_agents::tools::{ONTOLOGY_GET, ONTOLOGY_SEARCH, PROPOSE_ACTION, ToolRegistry};
-use axiom_agents_store_pg::exec::{ExecError, action_resource, execute};
+use axiom_agents_store_pg::exec::{DryRun, ExecError, action_resource, apply_compensation, authorize_edits, dry_run, execute, load_objects};
 use axiom_agents_store_pg::queue::{self, FailOutcome, JobKind};
 use axiom_agents_store_pg::registry::{self, StoredAgent};
-use axiom_agents_store_pg::store::{self, DraftRow};
+use axiom_agents_store_pg::store::{self, DraftLabels, DraftRow, NewDraft};
 use axiom_agents_store_pg::tools::PgToolHost;
-use axiom_agents_store_pg::worker::{Processed, Worker};
+use axiom_agents_store_pg::worker::{Processed, Worker, class_str};
 use axiom_agents_store_pg::{StoreError, kill};
 use axiom_authorization::durable::APPROVE_CAPABILITY;
 use axiom_authorization::{
-    Action, ApprovalRequest, Channel, Classification, Enforcer, RequestContext, Subject, SubjectKind, Verb, default_policy,
+    Action, ApprovalRequest, Channel, Classification, Enforcer, FieldRule, RequestContext, RoleGrant, Subject, SubjectKind, Verb,
+    default_policy,
 };
 use axiom_evidence::Evidence;
 use axiom_ontology::model::{ActionRule, ActionType, DataType, OntologyDefinition, PropertyDef, ValueSource};
+use axiom_ontology::security::SecurityContext;
 use axiom_ontology_store_pg::store::{self as ostore, ObjectInput};
 use axiom_ontology_store_pg::usecase;
 use axiom_tenancy::{ActorType, BoundPrincipal, TenantContext, TenantId, TenantTx};
@@ -56,6 +58,8 @@ const CONTROLS: &[&str] = &[
     "OWASP-LLM06",
 ];
 const AGENT_ID: &str = "risk-analyst";
+/// A second agent whose actions write links (create / delete).
+const LINKER_ID: &str = "link-steward";
 
 fn record(id: &str, expected: &str, ok: bool, actual: String) {
     Evidence::new(SUITE, id).controls(CONTROLS).expected(expected).outcome(ok, actual.clone());
@@ -104,7 +108,42 @@ fn ontology() -> OntologyDefinition {
         ],
         ..ActionType::default()
     });
+    // Link actions (invoice -> contract, contract -> customer) for the link-rule tests.
+    let link = |name: &str, params: [(&str, &str); 2], rule: ActionRule| ActionType {
+        api_name: name.into(),
+        display_name: name.into(),
+        target: params[0].1.into(),
+        parameters: params.iter().map(|(p, t)| prop(p, DataType::ObjectRef { object_type: (*t).into() }, true)).collect(),
+        requires_approval: true,
+        rules: vec![rule],
+        ..ActionType::default()
+    };
+    d.action_types.push(link(
+        "link_invoice",
+        [("invoice", "invoice"), ("contract", "contract")],
+        ActionRule::CreateLink { link_type: "invoice_for".into(), source: "invoice".into(), target: "contract".into() },
+    ));
+    d.action_types.push(link(
+        "link_contract",
+        [("contract", "contract"), ("customer", "customer")],
+        ActionRule::CreateLink { link_type: "contract_with".into(), source: "contract".into(), target: "customer".into() },
+    ));
+    d.action_types.push(link(
+        "unlink_contract",
+        [("contract", "contract"), ("customer", "customer")],
+        ActionRule::DeleteLink { link_type: "contract_with".into(), source: "contract".into(), target: "customer".into() },
+    ));
     d
+}
+
+fn linker_def() -> AgentDefinition {
+    AgentDefinition {
+        agent_id: LINKER_ID.into(),
+        display_name: "Link steward (synthetic)".into(),
+        objective: "Maintain synthetic contract links.".into(),
+        allowed_actions: ["link_invoice", "link_contract", "unlink_contract"].iter().map(|s| s.to_string()).collect(),
+        ..agent_def()
+    }
 }
 
 fn agent_def() -> AgentDefinition {
@@ -153,6 +192,7 @@ struct Env {
     t: Uuid,
     enforcer: Enforcer,
     agent: StoredAgent,
+    linker: StoredAgent,
 }
 
 async fn setup() -> Env {
@@ -194,15 +234,29 @@ async fn setup() -> Env {
 
     let a = agent_def();
     let needs = required_authz(&def, &a.allowed_actions).unwrap();
+    let l = linker_def();
+    let lneeds = required_authz(&def, &l.allowed_actions).unwrap();
     let enforcer = Enforcer::new();
     let mut p = default_policy(t);
     p.roles.extend(agent_grants("ontology_admin", "axiom_admin", "axiom_admin", &[ONTOLOGY_SEARCH, ONTOLOGY_GET, PROPOSE_ACTION]));
+    // Test-only: the human may also end links, so a delete_link execution reaches the store.
+    p.roles.push(RoleGrant {
+        id: "test-ontology-admin-unlink".into(),
+        role: "ontology_admin".into(),
+        resource_type: "relationship".into(),
+        verbs: [Verb::Delete].into_iter().collect(),
+        max_classification: Classification::Confidential,
+        conditions: vec![],
+        fields: FieldRule::All,
+    });
     p.agents.insert(a.agent_id.clone(), a.profile(&needs, false));
+    p.agents.insert(l.agent_id.clone(), l.profile(&lneeds, false));
     enforcer.bootstrap_policy(p).unwrap();
     let mut tx = as_human(&db, t, "bob", true, false).await;
     let agent = registry::register(&mut tx, &a, &needs, "bob").await.unwrap();
+    let linker = registry::register(&mut tx, &l, &lneeds, "bob").await.unwrap();
     tx.commit().await.unwrap();
-    Env { db, t, enforcer, agent }
+    Env { db, t, enforcer, agent, linker }
 }
 
 fn worker(env: &Env, script: Vec<ScriptTurn>, id: &str) -> (Worker, Arc<support::ScriptProvider>) {
@@ -463,23 +517,28 @@ async fn approval_for_one_draft_cannot_execute_another() {
     let (_, d1) = planned_draft(&env).await;
     let (_, d2) = planned_draft(&env).await;
     let apr1 = approve(&env, &d1, &bob(env.t)).await.unwrap();
-    // Forge: mark d2 approved with d1's approval reference (a reviewer could do this with SQL
-    // only by being bound as an MFA human; the executor must still refuse).
+    // Forge: mark d2 approved with d1's approval reference. The draft trigger checks the reference
+    // against axiom.authz_approvals (this agent, Execute, THIS draft, this approver) and refuses.
     let mut tx = as_human(&env.db, env.t, "bob", true, false).await;
-    store::decide(&mut tx, d2.id, d2.version, DraftStatus::Approved, "bob", None, Some(&apr1)).await.unwrap();
-    queue::enqueue(&mut tx, JobKind::Execute, d2.id, &format!("exec-{}", d2.id), 5).await.unwrap();
-    tx.commit().await.unwrap();
+    let forged = store::decide(&mut tx, d2.id, d2.version, DraftStatus::Approved, "bob", None, Some(&apr1)).await;
+    let _ = tx.rollback().await;
+    // A reference that names no approval at all is refused the same way.
+    let mut tx = as_human(&env.db, env.t, "bob", true, false).await;
+    let fake =
+        store::decide(&mut tx, d2.id, d2.version, DraftStatus::Approved, "bob", None, Some("apr_0123456789abcdef0123456789abcdef")).await;
+    let _ = tx.rollback().await;
     let (w, _) = worker(&env, vec![], "w-exec");
     let out = w.run_until_idle(env.t, 10).await.unwrap();
     let s1 = draft(&env, d1.id).await.status;
     let s2 = draft(&env, d2.id).await;
     record(
         "AG-PG-007-approval-bound-to-one-draft",
-        "the approval executes only the draft it was recorded for; reusing it for another draft is refused and audited",
+        "the approval executes only the draft it was recorded for; the database refuses to mark another draft approved with it, or with a reference that names no approval",
         s1 == DraftStatus::Executed
-            && s2.status == DraftStatus::Failed
-            && s2.error.as_deref().is_some_and(|e| e.contains("not authorised")),
-        format!("out={out:?} d1={s1:?} d2={:?} err={:?}", s2.status, s2.error),
+            && matches!(forged, Err(StoreError::Forbidden(_)))
+            && matches!(fake, Err(StoreError::Forbidden(_)))
+            && s2.status == DraftStatus::PendingApproval,
+        format!("out={out:?} d1={s1:?} forged={forged:?} fake={fake:?} d2={:?}", s2.status),
     );
 }
 
@@ -511,6 +570,23 @@ async fn kill_switch_stops_planning_and_execution() {
             && d2.status == DraftStatus::Failed
             && d2.error.as_deref() == Some("kill switch engaged"),
         format!("denied={denied:?} run={} out={out:?} draft={:?} {:?}", run_row.status, d2.status, d2.error),
+    );
+    // Releasing needs the agents.administer capability (bound by the API after Administer).
+    let mut tx = as_human(&env.db, env.t, "bob", true, false).await;
+    let no_cap = kill::set(&mut tx, AGENT_ID, false, "resume", "bob").await;
+    let _ = tx.rollback().await;
+    let bp = BoundPrincipal::new("bob", ActorType::Human, true).with_capability(kill::ADMINISTER_CAPABILITY);
+    let mut tx = env.db.tdb.begin_as(&tctx(env.t, "bob", ActorType::Human), &bp).await.unwrap();
+    let with_cap = kill::set(&mut tx, AGENT_ID, false, "drill over", "bob").await;
+    tx.commit().await.unwrap();
+    let mut tx = as_service(&env.db, env.t).await;
+    let still = kill::engaged(&mut tx, AGENT_ID).await.unwrap();
+    tx.rollback().await.unwrap();
+    record(
+        "AG-PG-008b-kill-release-needs-administer",
+        "the database refuses a release without the agents.administer capability and accepts it with the capability",
+        matches!(no_cap, Err(StoreError::Forbidden(_))) && with_cap.is_ok() && !still,
+        format!("no_cap={no_cap:?} with_cap={with_cap:?} engaged_after={still}"),
     );
 }
 
@@ -705,4 +781,308 @@ async fn queue_benchmark() {
     }
     println!("PG queue benchmark (claim+complete, one tenant-bound transaction per job, CI runner):\n{}", lines.join("\n"));
     record("AG-PG-012-queue-benchmark", "every benchmark job processed exactly once at 1, 4 and 8 workers", true, lines.join("; "));
+}
+
+async fn ids_of(env: &Env, ty: &str) -> Vec<Uuid> {
+    sqlx::query_scalar(
+        "SELECT e.id FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
+         WHERE t.api_name = $1 AND e.tenant_id = $2 AND e.valid_to IS NULL ORDER BY e.id",
+    )
+    .bind(ty)
+    .bind(env.t)
+    .fetch_all(&env.db.admin)
+    .await
+    .unwrap()
+}
+
+/// One current link of `link_type` (source, target).
+async fn linked_pair(env: &Env, link_type: &str) -> (Uuid, Uuid) {
+    sqlx::query_as(
+        "SELECT r.source_entity_id, r.target_entity_id FROM axiom.relationships r
+         JOIN axiom.relationship_types rt ON rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id
+         WHERE rt.api_name = $1 AND r.tenant_id = $2 AND r.valid_to IS NULL ORDER BY r.id LIMIT 1",
+    )
+    .bind(link_type)
+    .bind(env.t)
+    .fetch_one(&env.db.admin)
+    .await
+    .unwrap()
+}
+
+async fn dry(env: &Env, subject: &Subject, action: &str, params: Value) -> Result<DryRun, String> {
+    let policy = env.enforcer.policy_for(env.t);
+    let mut tx = as_service(&env.db, env.t).await;
+    let r = dry_run(&mut tx, &policy, subject, &olga(), action, params.as_object().unwrap(), Utc::now()).await;
+    let _ = tx.rollback().await;
+    r.map_err(|e| format!("{e:?}"))
+}
+
+/// A draft for `agent` (as if proposed), approved by bob; returns it as stored.
+async fn forged_approved(env: &Env, agent: &StoredAgent, action: &str, params: Value) -> (Uuid, DraftRow) {
+    let mut tx = as_human(&env.db, env.t, "olga", false, false).await;
+    let run = store::create_run(&mut tx, &agent.def.agent_id, agent.version, &olga(), "synthetic link maintenance").await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = as_service(&env.db, env.t).await;
+    let id = store::insert_draft(
+        &mut tx,
+        &NewDraft {
+            run_id: run,
+            agent_id: agent.def.agent_id.clone(),
+            requested_by: "olga".into(),
+            proposal_index: 0,
+            action_type: action.into(),
+            parameters: params,
+            rationale: "synthetic".into(),
+            diff: json!({"action_type": action, "edits": []}),
+            touched: BTreeMap::new(),
+            classification: "internal".into(),
+            markings: BTreeSet::new(),
+            risk_class: "medium".into(),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let d = draft(env, id).await;
+    approve(env, &d, &bob(env.t)).await.unwrap();
+    (run, draft(env, id).await)
+}
+
+async fn exec_as(env: &Env, agent: &StoredAgent, run: Uuid, d: &DraftRow) -> Result<(), String> {
+    let mut tx = env
+        .db
+        .tdb
+        .begin_as(&tctx(env.t, &agent.def.agent_id, ActorType::Agent), &BoundPrincipal::new(&agent.def.agent_id, ActorType::Agent, false))
+        .await
+        .unwrap();
+    let dl = store::draft(&mut tx, d.id, true).await.unwrap().unwrap();
+    let run_row = store::run(&mut tx, run).await.unwrap().unwrap();
+    let r = execute(&mut tx, &env.enforcer, agent, &run_row, &dl, Utc::now()).await;
+    let _ = tx.rollback().await;
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tokio::test]
+async fn link_rules_hidden_endpoint_equals_missing() {
+    let env = setup().await;
+    let policy = env.enforcer.policy_for(env.t);
+    let def = ontology();
+    let now = Utc::now();
+    let invoice = ids_of(&env, "invoice").await[0]; // finance-marked + confidential: hidden from olga's session
+    let (contract, linked_customer) = linked_pair(&env, "contract_with").await;
+    let other_customer = *ids_of(&env, "customer").await.iter().find(|c| **c != linked_customer).unwrap();
+    let subject = session(&env.linker.def, &env.linker.action_needs, env.t, Uuid::new_v4(), &olga(), now).subject(now).unwrap();
+    let missing = Uuid::new_v4();
+
+    // Dry run: a hidden endpoint (right or wrong type) answers exactly like a missing one.
+    let li_hidden = dry(&env, &subject, "link_invoice", json!({"invoice": invoice, "contract": contract})).await.err();
+    let li_missing = dry(&env, &subject, "link_invoice", json!({"invoice": missing, "contract": contract})).await.err();
+    let lc_hidden_wrong = dry(&env, &subject, "link_contract", json!({"contract": invoice, "customer": linked_customer})).await.err();
+    let lc_missing = dry(&env, &subject, "link_contract", json!({"contract": missing, "customer": linked_customer})).await.err();
+    let ul_hidden = dry(&env, &subject, "unlink_contract", json!({"contract": invoice, "customer": linked_customer})).await.err();
+    let ul_missing = dry(&env, &subject, "unlink_contract", json!({"contract": missing, "customer": linked_customer})).await.err();
+    let lc_visible_wrong = dry(&env, &subject, "link_contract", json!({"contract": other_customer, "customer": linked_customer})).await.err();
+    let nf = Some("NotFound".to_string());
+    record(
+        "AG-PG-013-link-hidden-endpoint-equals-missing",
+        "create_link / delete_link dry runs: a hidden endpoint (right or wrong type) is the same NotFound as a missing one; only a VISIBLE wrong-type endpoint is a validation error",
+        li_hidden == nf
+            && li_missing == nf
+            && lc_hidden_wrong == nf
+            && lc_missing == nf
+            && ul_hidden == nf
+            && ul_missing == nf
+            && lc_visible_wrong.as_deref().is_some_and(|e| e.starts_with("Invalid")),
+        format!(
+            "li={li_hidden:?}/{li_missing:?} lc={lc_hidden_wrong:?}/{lc_missing:?} ul={ul_hidden:?}/{ul_missing:?} visible_wrong={lc_visible_wrong:?}"
+        ),
+    );
+
+    // A marked endpoint labels the link: the same link plan is refused for the session (no
+    // finance marking) and allowed for a finance-cleared MFA admin.
+    let fin = bob(env.t).with_markings(["finance"]);
+    let sec = SecurityContext { now, ..SecurityContext::new(fin.clone(), policy.clone(), fin.markings()) };
+    let mut tx = as_service(&env.db, env.t).await;
+    let (_, recs) = load_objects(&mut tx, &sec, &[invoice, contract], false).await.unwrap();
+    tx.rollback().await.unwrap();
+    let plan = ActionPlan {
+        action_type: "link_invoice".into(),
+        edits: vec![Edit::CreateLink { link_type: "invoice_for".into(), source: ObjRef::Existing(invoice), target: ObjRef::Existing(contract) }],
+    };
+    let ctx = RequestContext { now, channel: Channel::Job, approval_ref: Some("pending-human-approval".into()) };
+    let as_session = authorize_edits(&policy, &subject, &def, &plan, &recs, &ctx);
+    let as_fin = authorize_edits(&policy, &fin, &def, &plan, &recs, &ctx);
+    record(
+        "AG-PG-013b-link-carries-endpoint-markings",
+        "a link to a finance-marked object is authorised with that marking: refused for a session without it, allowed for a cleared subject",
+        recs.len() == 2 && as_session.as_ref().is_err_and(|e| e.starts_with("relationship:create")) && as_fin.is_ok(),
+        format!("recs={} session={as_session:?} fin={as_fin:?}", recs.len()),
+    );
+
+    // Execution: re-planned on the locked visible set, so a hidden endpoint is refused; a
+    // delete_link that matches no current link is refused (never recorded as executed); the
+    // executor re-checks the agent's action allowlist.
+    let (run1, d1) = forged_approved(&env, &env.linker, "link_invoice", json!({"invoice": invoice, "contract": contract})).await;
+    let hidden_exec = exec_as(&env, &env.linker, run1, &d1).await;
+    let created: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.relationships WHERE source_entity_id = $1 AND target_entity_id = $2")
+        .bind(invoice)
+        .bind(contract)
+        .fetch_one(&env.db.admin)
+        .await
+        .unwrap();
+    let (run2, d2) = forged_approved(&env, &env.linker, "unlink_contract", json!({"contract": contract, "customer": other_customer})).await;
+    let noop = exec_as(&env, &env.linker, run2, &d2).await;
+    let (run3, d3) = forged_approved(&env, &env.agent, "link_contract", json!({"contract": contract, "customer": other_customer})).await;
+    let off_list = exec_as(&env, &env.agent, run3, &d3).await;
+    record(
+        "AG-PG-013c-link-execution-refusals",
+        "execution refuses a hidden endpoint (no link written), a delete_link that ends no link, and an action off the agent's allowlist",
+        hidden_exec.as_ref().is_err_and(|e| e.contains("not found"))
+            && created == 0
+            && noop.as_ref().is_err_and(|e| e.contains("no such current link"))
+            && off_list.as_ref().is_err_and(|e| e.contains("allowlist")),
+        format!("hidden={hidden_exec:?} created={created} noop={noop:?} off_list={off_list:?}"),
+    );
+}
+
+#[tokio::test]
+async fn editing_a_draft_recomputes_labels_and_never_lowers_them() {
+    let env = setup().await;
+    let def = ontology();
+    // A confidential customer (synthetic) the agent session (confidential clearance) may see.
+    let mut tx = as_service(&env.db, env.t).await;
+    let ver = ostore::published(tx.conn()).await.unwrap().unwrap().0;
+    let conf = ostore::upsert_object(
+        tx.conn(),
+        &def,
+        ver,
+        &ObjectInput {
+            object_type: "customer".into(),
+            source_system: "cs_platform_b".into(),
+            source_object: "Company".into(),
+            source_id: "conf-customer-1".into(),
+            properties: json!({"name": "Customer Oscar (synthetic, confidential)", "health_score": 70}).as_object().cloned().unwrap(),
+            classification: Some("confidential".into()),
+            extra_markings: vec![],
+            owner: None,
+            valid_from: None,
+            valid_to: None,
+            evidence_id: None,
+            synthetic: true,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (run, d) = planned_draft(&env).await;
+    let mut tx = as_service(&env.db, env.t).await;
+    let run_row = store::run(&mut tx, run).await.unwrap().unwrap();
+    tx.rollback().await.unwrap();
+    // What the API's edit does: dry run with the agent session, labels = max(stored, recomputed).
+    let now = Utc::now();
+    let policy = env.enforcer.policy_for(env.t);
+    let subject = session(&env.agent.def, &env.agent.action_needs, env.t, run, &olga(), run_row.created_at).subject(now).unwrap();
+    let params = json!({"customer": conf, "new_health_score": 20, "reason": "synthetic repoint"});
+    let mut tx = as_human(&env.db, env.t, "olga", false, false).await;
+    let dr = dry_run(&mut tx, &policy, &subject, &olga(), "set_customer_health", params.as_object().unwrap(), now).await.unwrap();
+    let class = class_str(Classification::parse(&d.classification).unwrap().max(dr.classification));
+    let mut marks: BTreeSet<String> = d.markings.iter().cloned().collect();
+    marks.extend(dr.markings.iter().cloned());
+    let risk = if d.risk_class == "high" || dr.risk_class == "high" { "high" } else { dr.risk_class };
+    let labels = DraftLabels { classification: &class, markings: &marks, risk_class: risk };
+    let edited = store::edit_draft(&mut tx, d.id, d.version, &params, "repointed", &dr.plan.diff(), &dr.touched, &labels).await;
+    tx.commit().await.unwrap();
+    let e = draft(&env, d.id).await;
+    // The trigger refuses an edit that would lower the stored labels.
+    let none = BTreeSet::new();
+    let lower = DraftLabels { classification: "internal", markings: &none, risk_class: "medium" };
+    let mut tx = as_human(&env.db, env.t, "olga", false, false).await;
+    let lowered = store::edit_draft(&mut tx, d.id, e.version, &params, "lower", &dr.plan.diff(), &dr.touched, &lower).await;
+    let _ = tx.rollback().await;
+    // Reviewers are judged on the CURRENT labels: an Internal-cleared admin cannot approve.
+    let mut low_reviewer = bob(env.t);
+    low_reviewer.clearance = Classification::Internal;
+    let low = approve(&env, &e, &low_reviewer).await;
+    let ok = approve(&env, &e, &bob(env.t)).await;
+    record(
+        "AG-PG-014-edit-recomputes-labels",
+        "repointing a draft to a confidential object persists the higher classification and risk, resets approval state; lowering labels is refused by the database; a reviewer without the clearance cannot approve",
+        edited.is_ok()
+            && d.classification == "internal"
+            && e.classification == "confidential"
+            && e.risk_class == "high"
+            && e.version == d.version + 1
+            && e.approval_ref.is_none()
+            && e.parameters["customer"] == json!(conf)
+            && matches!(lowered, Err(StoreError::Forbidden(_)))
+            && low.is_err()
+            && ok.is_ok(),
+        format!(
+            "edited={edited:?} class {}->{} risk {}->{} v={} lowered={lowered:?} low={low:?} ok={ok:?}",
+            d.classification, e.classification, d.risk_class, e.risk_class, e.version
+        ),
+    );
+}
+
+#[tokio::test]
+async fn compensation_is_version_checked_and_authorised_per_edit() {
+    let env = setup().await;
+    let policy = env.enforcer.policy_for(env.t);
+    let (_, d) = planned_draft(&env).await;
+    let customer = Uuid::parse_str(d.parameters["customer"].as_str().unwrap()).unwrap();
+    approve(&env, &d, &bob(env.t)).await.unwrap();
+    let (w, _) = worker(&env, vec![], "w-exec");
+    w.run_until_idle(env.t, 5).await.unwrap();
+    let d2 = draft(&env, d.id).await;
+    let comps: Vec<Compensation> = serde_json::from_value(d2.compensation.clone().unwrap()).unwrap();
+    let (_, v_exec) = customer_health(&env, customer).await;
+    let versioned = matches!(comps.first(), Some(Compensation::Restore { version, .. }) if *version == v_exec);
+    // (a) A human without any grant on the object: refused, nothing written.
+    let nobody = Subject { id: "rita".into(), roles: BTreeSet::new(), clearance: Classification::Internal, ..bob(env.t) };
+    let mut tx = as_human(&env.db, env.t, "rita", true, false).await;
+    let unauth = apply_compensation(&mut tx, &policy, &nobody, d.id, &comps, Utc::now()).await;
+    let _ = tx.rollback().await;
+    // (b) A later edit: the rollback is stale and refused (no lost update).
+    let mut tx = as_service(&env.db, env.t).await;
+    sqlx::query("UPDATE axiom.entities SET properties = properties || '{\"health_score\": 77}'::jsonb, version = version + 1 WHERE id = $1")
+        .bind(customer)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = as_human(&env.db, env.t, "bob", true, false).await;
+    let stale = apply_compensation(&mut tx, &policy, &bob(env.t), d.id, &comps, Utc::now()).await;
+    let _ = tx.rollback().await;
+    let (h_stale, _) = customer_health(&env, customer).await;
+    // (c) The requester, even with MFA, cannot mark it compensated (database).
+    let mut tx = as_human(&env.db, env.t, "olga", true, false).await;
+    let by_requester = store::finish(&mut tx, d.id, DraftStatus::Compensated, d2.execution.as_ref(), d2.compensation.as_ref(), None).await;
+    let _ = tx.rollback().await;
+    // (d) A fresh execution rolls back cleanly for an authorised reviewer.
+    let (_, e) = planned_draft(&env).await;
+    approve(&env, &e, &bob(env.t)).await.unwrap();
+    w.run_until_idle(env.t, 5).await.unwrap();
+    let e2 = draft(&env, e.id).await;
+    let comps2: Vec<Compensation> = serde_json::from_value(e2.compensation.clone().unwrap()).unwrap();
+    let mut tx = as_human(&env.db, env.t, "bob", true, false).await;
+    let applied = apply_compensation(&mut tx, &policy, &bob(env.t), e.id, &comps2, Utc::now()).await;
+    let finished = store::finish(&mut tx, e.id, DraftStatus::Compensated, e2.execution.as_ref(), e2.compensation.as_ref(), None).await;
+    tx.commit().await.unwrap();
+    let (h_back, _) = customer_health(&env, customer).await;
+    record(
+        "AG-PG-015-compensation-checked",
+        "compensation records the post-execution version; an unauthorised human and a stale rollback are refused with nothing written; the requester cannot compensate; an authorised reviewer restores the value",
+        versioned
+            && matches!(unauth, Err(StoreError::Forbidden(_)))
+            && matches!(stale, Err(StoreError::Conflict(ref m)) if m.contains("stale"))
+            && h_stale == 77
+            && matches!(by_requester, Err(StoreError::Forbidden(_)))
+            && applied.is_ok()
+            && finished.is_ok()
+            && h_back == 77
+            && draft(&env, e.id).await.status == DraftStatus::Compensated,
+        format!(
+            "versioned={versioned} unauth={unauth:?} stale={stale:?} h_stale={h_stale} requester={by_requester:?} applied={applied:?} finished={finished:?} h_back={h_back}"
+        ),
+    );
 }
