@@ -34,6 +34,7 @@ mod agents;
 mod catalog;
 mod intelligence;
 mod ontology;
+mod outcomes;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -237,6 +238,7 @@ pub fn router(state: AppState) -> Router {
         .merge(ontology::routes(state.demo_routes_enabled()))
         .merge(catalog::routes())
         .merge(intelligence::routes())
+        .merge(outcomes::routes())
         .merge(agents::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
