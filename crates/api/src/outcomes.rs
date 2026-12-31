@@ -10,7 +10,8 @@
 //!
 //! Authorization borrows existing grants until WS A adds outcome resource types (documented in
 //! docs/outcomes/M6_OUTCOMES.md): reads `list entity`; measurement, recommendations, ledger
-//! recording and reversal `list entity` + `create entity`; action ingestion `create entity`;
+//! recording and reversal `list entity` + `create entity` (a reversal additionally never by the
+//! entry's author, and with MFA for a certified entry); action ingestion `create entity`;
 //! definitions and contracts `create object_type`; contract approval and ledger certification
 //! `approve object_type` (today only the MFA-bound administrator) and never the author.
 
@@ -493,7 +494,27 @@ struct ContractedReq {
     contract: String,
     version: i32,
     #[serde(default)]
-    as_of: Option<String>,
+    idempotency_key: Option<String>,
+}
+
+/// The client idempotency key: the body's `idempotency_key`, else the `Idempotency-Key` header
+/// (both given and different is a 400).
+fn idem_key(rid: &RequestId, headers: &HeaderMap, body_key: Option<String>) -> Result<Option<String>, ApiError> {
+    let header = match headers.get("idempotency-key") {
+        Some(v) => Some(
+            v.to_str()
+                .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid_header", "Idempotency-Key must be printable", rid))?
+                .to_string(),
+        ),
+        None => None,
+    };
+    match (body_key, header) {
+        (Some(b), Some(h)) if b != h => {
+            Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_body", "idempotency_key and the Idempotency-Key header differ", rid))
+        }
+        (Some(b), _) => Ok(Some(b)),
+        (None, h) => Ok(h),
+    }
 }
 
 async fn record_contracted(
@@ -506,13 +527,16 @@ async fn record_contracted(
     guard(&st, &p, &headers, &rid, "record_contracted").await?;
     let policy = require_write(&st, &p, &rid, "value_ledger", "record_contracted").await?;
     let req: ContractedReq = parse(&rid, &body)?;
-    let today = day(&rid, req.as_of.as_deref())?;
+    let key = idem_key(&rid, &headers, req.idempotency_key)?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
     let what = ("value_ledger", Some(format!("{}@{}", req.contract, req.version)), "record_contracted");
-    let e = check(&st, &p, &rid, what, ledger::record_contracted(tx.conn(), &sec, &req.contract, req.version, today).await).await?;
-    audit_and_commit(tx, &rid, allow("value_ledger", Some(e.id.to_string()), "record_contracted", policy)).await?;
-    Ok((StatusCode::CREATED, Json(json!({"entry": e}))))
+    let r =
+        check(&st, &p, &rid, what, ledger::record_contracted(tx.conn(), &sec, &req.contract, req.version, key.as_deref()).await).await?;
+    let action = if r.created { "record_contracted" } else { "record_contracted_replay" };
+    audit_and_commit(tx, &rid, allow("value_ledger", Some(r.entry.id.to_string()), action, policy)).await?;
+    let status = if r.created { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(json!({"entry": r.entry, "created": r.created}))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -523,6 +547,8 @@ struct EstimatedReq {
     version: Option<i32>,
     #[serde(default)]
     as_of: Option<String>,
+    #[serde(default)]
+    idempotency_key: Option<String>,
 }
 
 async fn record_estimated(
@@ -536,12 +562,16 @@ async fn record_estimated(
     let policy = require_write(&st, &p, &rid, "value_ledger", "record_estimated").await?;
     let req: EstimatedReq = parse(&rid, &body)?;
     let today = day(&rid, req.as_of.as_deref())?;
+    let key = idem_key(&rid, &headers, req.idempotency_key.clone())?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
     let what = ("value_ledger", Some(req.outcome.clone()), "record_estimated");
-    let e = check(&st, &p, &rid, what, ledger::record_estimated(tx.conn(), &sec, &req.outcome, req.version, today).await).await?;
-    audit_and_commit(tx, &rid, allow("value_ledger", Some(e.id.to_string()), "record_estimated", policy)).await?;
-    Ok((StatusCode::CREATED, Json(json!({"entry": e}))))
+    let r = check(&st, &p, &rid, what, ledger::record_estimated(tx.conn(), &sec, &req.outcome, req.version, today, key.as_deref()).await)
+        .await?;
+    let action = if r.created { "record_estimated" } else { "record_estimated_replay" };
+    audit_and_commit(tx, &rid, allow("value_ledger", Some(r.entry.id.to_string()), action, policy)).await?;
+    let status = if r.created { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(json!({"entry": r.entry, "created": r.created}))))
 }
 
 async fn certify_entry(
