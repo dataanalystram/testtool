@@ -58,6 +58,17 @@ jobs:
           # (`! cmd` is exempt from set -e, so each guard exits explicitly)
           if grep -nE '^kind:[[:space:]]*Secret[[:space:]]*$' rendered/*.yaml; then echo "::error::chart rendered a Secret object"; exit 1; fi
           if grep -nE '^[[:space:]]*stringData:' rendered/*.yaml; then echo "::error::chart rendered inline stringData"; exit 1; fi
+          # M0.5: secrets reach the workloads only as files (no secretKeyRef env), GKE metadata-server
+          # egress only for byoc-gcp (auto), the migration Job's NetworkPolicy is a hook ordered
+          # before the Job, and the trusted proxy networks reach the server.
+          if grep -n 'secretKeyRef' rendered/*.yaml; then echo "::error::secret passed as an environment variable"; exit 1; fi
+          grep -q 'cidr: 169.254.169.252/32' rendered/byoc.yaml || { echo "::error::byoc-gcp lacks GKE metadata egress"; exit 1; }
+          if grep -q '169.254.169' rendered/pooled.yaml rendered/silo.yaml; then echo "::error::metadata egress outside byoc-gcp"; exit 1; fi
+          helm template axiom "$C" -n axiom -f "$C/ci/test-values.yaml" --set networkPolicy.gkeMetadataServer=on | grep -q 'port: 988' \
+            || { echo "::error::gkeMetadataServer=on did not open egress"; exit 1; }
+          awk '/^kind: NetworkPolicy/{np=1} /^---/{np=0} np && /name: axiom-migrate/{f=1} f && /helm.sh\/hook-weight: "-10"/{ok=1} END{exit !ok}' rendered/pooled.yaml \
+            || { echo "::error::migration NetworkPolicy is not a weight -10 hook"; exit 1; }
+          grep -q 'value: "10.8.0.0/14"' rendered/pooled.yaml || { echo "::error::trusted proxy CIDRs not wired"; exit 1; }
       - name: Chart refuses unsafe values (each render must fail)
         run: bash deployment/helm/axiom/ci/refusals.sh
       - name: kubeconform (strict, Kubernetes 1.31; ExternalSecret CRD not in the default schemas)

@@ -7,8 +7,6 @@ metadata:
   labels:
     {{- include "axiom.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
-  annotations:
-    checkov.io/skip1: CKV_K8S_35=axiom-config reads database URLs only from environment variables; values come from a secretKeyRef, never from chart values
 spec:
   replicas: {{ .Values.worker.replicas }}
   revisionHistoryLimit: 5
@@ -44,11 +42,8 @@ spec:
             - name: AXIOM_GCP_PROJECT
               value: {{ . | quote }}
             {{- end }}
-            - name: AXIOM_RELAY_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
-                  key: relay-database-url
+            - name: AXIOM_RELAY_DATABASE_URL_FILE
+              value: /run/secrets/axiom/relay-database-url
             {{- end }}
             - name: AXIOM_PERMIT_PURGE
               value: {{ ternary "on" "off" .Values.worker.permitPurge.enabled | quote }}
@@ -58,6 +53,8 @@ spec:
               value: {{ ternary "on" "off" .Values.worker.automation.enabled | quote }}
             - name: AXIOM_AUTOMATION_POLL_SECS
               value: {{ .Values.worker.automation.pollSecs | quote }}
+            - name: AXIOM_WORKER_AGENTS
+              value: {{ ternary "on" "off" .Values.worker.agentsExecutor.enabled | quote }}
             - name: AXIOM_WORKER_TENANTS
               value: {{ .Values.worker.tenants | quote }}
             - name: AXIOM_SHUTDOWN_DRAIN_SECS
@@ -73,6 +70,8 @@ spec:
           securityContext:
             {{- include "axiom.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
-            - { name: binding-key, mountPath: /run/secrets/axiom, readOnly: true }
+            - { name: secrets, mountPath: /run/secrets/axiom, readOnly: true }
       volumes:
-        {{- include "axiom.bindingKeyVolume" . | nindent 8 }}
+        {{- $keys := list "binding-key" "database-url" }}
+        {{- if .Values.worker.outbox.enabled }}{{ $keys = append $keys "relay-database-url" }}{{ end }}
+        {{- include "axiom.secretsVolume" (dict "root" . "keys" $keys) | nindent 8 }}
