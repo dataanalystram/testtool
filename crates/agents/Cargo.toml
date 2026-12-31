@@ -1,0 +1,36 @@
+[package]
+name = "axiom-agents"
+description = "Axiom M5 governed agent runtime core: agent definitions, tool registry, injection defences, planning loop with budgets and kill switch, draft state machine, ontology action-rule planning (dry-run diff + compensation), evaluation harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Script-driven fake model for tests and the evaluation harness. Never enable from a normal dependency.
+test-impls = ["dep:axiom-config", "axiom-config/test-impls", "axiom-model-gateway/test-impls"]
+
+[dependencies]
+axiom-config = { workspace = true, optional = true }
+axiom-authorization = { workspace = true }
+axiom-catalog = { workspace = true }
+axiom-contracts = { workspace = true }
+axiom-model-gateway = { workspace = true }
+axiom-ontology = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+axiom-agents = { path = ".", features = ["test-impls"] }
+proptest = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true
