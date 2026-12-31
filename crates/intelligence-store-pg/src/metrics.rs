@@ -43,8 +43,6 @@ pub struct MetricSummary {
     pub source: String,
 }
 
-const COLS: &str = "id, name, version, spec, source_yaml, spec_sha256, ontology_version, created_by, created_at, certified, certified_by, certified_at";
-
 fn version_from(r: &sqlx::postgres::PgRow) -> Result<MetricVersion, Error> {
     let spec: Value = r.try_get("spec")?;
     let spec: MetricSpec = serde_json::from_value(spec).map_err(|e| OntologyError::Corrupt(format!("stored metric spec: {e}")))?;
@@ -173,6 +171,3 @@ pub async fn certify(conn: &mut PgConnection, name: &str, version: i32, actor: &
     .await?;
     version_from(&row)
 }
-
-#[doc(hidden)]
-pub const _COLUMNS: &str = COLS;
