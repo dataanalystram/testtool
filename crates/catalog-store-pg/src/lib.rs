@@ -8,6 +8,13 @@
 //! identically for every backend; [`search`] and [`lineage::PgLineage`] take the caller's
 //! [`axiom_catalog::security::Viewer`] and never return hidden assets.
 
+/// `format!` for SQL built only from constants of this crate (never from input).
+macro_rules! sqlf {
+    ($($t:tt)*) => {
+        sqlx::AssertSqlSafe(format!($($t)*))
+    };
+}
+
 pub mod assets;
 pub mod discovery;
 pub mod glossary;

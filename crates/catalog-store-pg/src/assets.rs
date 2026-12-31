@@ -140,7 +140,7 @@ async fn insert_version(
 }
 
 pub async fn get_asset(conn: &mut PgConnection, id: Uuid) -> Result<Option<AssetRow>, CatalogError> {
-    let r = sqlx::query(&format!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.id = $1"))
+    let r = sqlx::query(sqlf!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.id = $1"))
         .bind(id)
         .fetch_optional(&mut *conn)
         .await
@@ -149,7 +149,7 @@ pub async fn get_asset(conn: &mut PgConnection, id: Uuid) -> Result<Option<Asset
 }
 
 pub async fn asset_by_qualified_name(conn: &mut PgConnection, q: &str) -> Result<Option<AssetRow>, CatalogError> {
-    let r = sqlx::query(&format!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.qualified_name = $1"))
+    let r = sqlx::query(sqlf!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.qualified_name = $1"))
         .bind(q)
         .fetch_optional(&mut *conn)
         .await
@@ -162,8 +162,8 @@ pub async fn assets_sec(conn: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Ass
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = sqlx::query(&format!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.id = ANY($1)"))
-        .bind(ids)
+    let rows = sqlx::query(sqlf!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.id = ANY($1)"))
+        .bind(ids.to_vec())
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -172,7 +172,7 @@ pub async fn assets_sec(conn: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Ass
 
 /// Direct children of an asset (columns of a table, ...), unfiltered.
 pub async fn children(conn: &mut PgConnection, id: Uuid) -> Result<Vec<AssetRow>, CatalogError> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlf!(
         "SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.parent_id = $1 AND a.status <> 'removed' ORDER BY a.qualified_name LIMIT 5000"
     ))
     .bind(id)
@@ -213,7 +213,7 @@ pub async fn update_asset(conn: &mut PgConnection, id: Uuid, p: &AssetPatch, act
 }
 
 pub(crate) async fn lock_asset(conn: &mut PgConnection, id: Uuid) -> Result<Option<AssetRow>, CatalogError> {
-    let r = sqlx::query(&format!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.id = $1 FOR UPDATE"))
+    let r = sqlx::query(sqlf!("SELECT {ASSET_COLS} FROM axiom.catalog_assets a WHERE a.id = $1 FOR UPDATE"))
         .bind(id)
         .fetch_optional(&mut *conn)
         .await
