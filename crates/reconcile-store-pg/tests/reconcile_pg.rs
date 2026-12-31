@@ -308,8 +308,10 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
     )
     .await
     .unwrap();
-    let ident = sqlx::query("UPDATE axiom.discovery_sources SET markings = '{finance}' WHERE name = 'crm'").execute(tx.conn()).await;
     tx.commit().await.unwrap();
+    let mut tx = as_human(&env.db, env.t, "olga").await;
+    let ident = sqlx::query("UPDATE axiom.discovery_sources SET markings = '{finance}' WHERE name = 'crm'").execute(tx.conn()).await;
+    let _ = tx.rollback().await;
     let runner = DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider(syn.clone())), "discovery-runner");
     let first = runner.tick(env.t, 10).await.unwrap();
     let again = runner.tick(env.t, 10).await.unwrap();
