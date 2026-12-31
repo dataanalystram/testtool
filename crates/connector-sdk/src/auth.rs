@@ -119,12 +119,9 @@ pub struct Hs256TestSigner;
 #[cfg(any(test, feature = "test-impls"))]
 impl JwtSigner for Hs256TestSigner {
     fn sign(&self, claims: &JwtClaims, key: &[u8]) -> Result<String, ConnectorError> {
-        jsonwebtoken::encode(
-            &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
-            claims,
-            &jsonwebtoken::EncodingKey::from_secret(key),
-        )
-        .map_err(|e| ConnectorError::Auth(e.to_string()))
+        let key = jsonwebtoken::EncodingKey::from_secret(key).map_err(|e| ConnectorError::Auth(e.to_string()))?;
+        jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), claims, &key)
+            .map_err(|e| ConnectorError::Auth(e.to_string()))
     }
 }
 
