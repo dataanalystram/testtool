@@ -31,7 +31,7 @@ mod traverse_tests;
 
 pub use api::{Caller, EventInput, EventRecord, GraphQuery, OntologyStore, SearchRequest, SearchResult};
 pub use model::*;
-pub use security::{EvidenceRecord, LinkRecord, ObjectRecord, SecurityContext, VisibleObject};
+pub use security::{EvidenceRecord, LinkRecord, MarkingRemoval, ObjectRecord, SecurityContext, VisibleObject};
 pub use traverse::{Direction, GraphBackend, GraphPath, Subgraph, TraversalRequest};
 pub use validate::Issue;
 
