@@ -71,7 +71,10 @@ fn recording(id: &str) -> (Arc<FakeProvider>, Arc<Mutex<Vec<String>>>) {
 
 fn req_with(segments: Vec<Segment>) -> ChatRequest {
     ChatRequest {
-        messages: vec![Message::system("rules"), Message { role: Role::Tool, segments, tool_call_id: Some("c1".into()), tool_calls: vec![] }],
+        messages: vec![
+            Message::system("rules"),
+            Message { role: Role::Tool, segments, tool_call_id: Some("c1".into()), tool_calls: vec![] },
+        ],
         tools: vec![],
         max_output_tokens: 64,
         response_schema: None,
@@ -82,7 +85,8 @@ fn req_with(segments: Vec<Segment>) -> ChatRequest {
 #[tokio::test]
 async fn segments_above_clearance_or_marking_never_reach_the_provider() {
     let (p, seen) = recording("fake-a");
-    let gw = Gateway::new(vec![model("m1", "fake-a", "eu", Classification::Restricted)], vec![p.clone() as Arc<dyn ModelProvider>]).unwrap();
+    let gw =
+        Gateway::new(vec![model("m1", "fake-a", "eu", Classification::Restricted)], vec![p.clone() as Arc<dyn ModelProvider>]).unwrap();
     let t = Uuid::new_v4();
     gw.configure_tenant(t, tenant_cfg(&["m1"]));
     let fin: BTreeSet<String> = ["finance".to_string()].into_iter().collect();
@@ -186,10 +190,7 @@ fn routing_enforces_approval_capability_classification_and_residency() {
     let (eligible, skipped) = route(&reg, &policy, &caps(&[Capability::Chat, Capability::ToolCalling]), Classification::Confidential);
     assert_eq!(eligible.iter().map(|m| m.model_id.as_str()).collect::<Vec<_>>(), vec!["m-ok"]);
     let reasons: Vec<&str> = skipped.iter().map(|s| s.reason).collect();
-    assert_eq!(
-        reasons,
-        vec!["not_approved", "residency", "classification_exceeds_model_approval", "missing_capability", "not_registered"]
-    );
+    assert_eq!(reasons, vec!["not_approved", "residency", "classification_exceeds_model_approval", "missing_capability", "not_registered"]);
 }
 
 #[tokio::test]

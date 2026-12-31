@@ -164,7 +164,9 @@ impl Gateway {
     pub fn new(registry: Vec<ModelEntry>, providers: Vec<Arc<dyn ModelProvider>>) -> Result<Self, GatewayError> {
         let providers: BTreeMap<String, Arc<dyn ModelProvider>> = providers.into_iter().map(|p| (p.id().to_string(), p)).collect();
         for m in &registry {
-            let p = providers.get(&m.provider_id).ok_or_else(|| GatewayError::Config(format!("model {} names an unknown provider", m.model_id)))?;
+            let p = providers
+                .get(&m.provider_id)
+                .ok_or_else(|| GatewayError::Config(format!("model {} names an unknown provider", m.model_id)))?;
             if !m.capabilities.is_subset(&p.capabilities()) {
                 return Err(GatewayError::Config(format!("model {} claims capabilities its provider lacks", m.model_id)));
             }
@@ -286,7 +288,8 @@ impl Gateway {
         // 4. Budget + rate limit, estimated on the primary model.
         let est_in = op.chars().div_ceil(4);
         let est_tokens = est_in + op.max_output();
-        let est_cost = cost_micros(eligible[0], u32::try_from(est_in).unwrap_or(u32::MAX), u32::try_from(op.max_output()).unwrap_or(u32::MAX));
+        let est_cost =
+            cost_micros(eligible[0], u32::try_from(est_in).unwrap_or(u32::MAX), u32::try_from(op.max_output()).unwrap_or(u32::MAX));
         if let Err(e) = self.ledger.admit(cx.tenant_id, &cfg.limits, est_tokens, est_cost, cx.now) {
             let ge = match e {
                 BudgetError::Rate => GatewayError::RateLimited,

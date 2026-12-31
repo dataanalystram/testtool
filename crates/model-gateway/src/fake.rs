@@ -98,11 +98,8 @@ impl ModelProvider for FakeProvider {
     }
     async fn embed(&self, _model: &str, req: &EmbeddingRequest) -> Result<EmbeddingResponse, GatewayError> {
         self.tick()?;
-        let vectors = req
-            .inputs
-            .iter()
-            .map(|s| Sha256::digest(s.text.as_bytes()).iter().take(8).map(|b| f32::from(*b) / 255.0).collect())
-            .collect();
+        let vectors =
+            req.inputs.iter().map(|s| Sha256::digest(s.text.as_bytes()).iter().take(8).map(|b| f32::from(*b) / 255.0).collect()).collect();
         let input_tokens = req.inputs.iter().map(|s| fake_tokens(&s.text)).sum();
         Ok(EmbeddingResponse { vectors, usage: Usage { input_tokens, output_tokens: 0 } })
     }

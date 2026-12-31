@@ -61,7 +61,14 @@ fn minute_key(now: DateTime<Utc>) -> (NaiveDate, u32) {
 impl BudgetLedger {
     /// Admit one request estimated at `est_tokens` (and `est_cost`) or refuse it. Fails closed
     /// when the ledger lock is poisoned.
-    pub fn admit(&self, tenant: Uuid, limits: &TenantLimits, est_tokens: u64, est_cost: u64, now: DateTime<Utc>) -> Result<(), BudgetError> {
+    pub fn admit(
+        &self,
+        tenant: Uuid,
+        limits: &TenantLimits,
+        est_tokens: u64,
+        est_cost: u64,
+        now: DateTime<Utc>,
+    ) -> Result<(), BudgetError> {
         let mut g = self.inner.lock().map_err(|_| BudgetError::Rate)?;
         let st = g.entry(tenant).or_default();
         let today = now.date_naive();
@@ -111,10 +118,6 @@ impl BudgetLedger {
     }
 
     pub fn usage(&self, tenant: Uuid, now: DateTime<Utc>) -> DayUsage {
-        self.inner
-            .lock()
-            .ok()
-            .and_then(|g| g.get(&tenant).filter(|s| s.day == Some(now.date_naive())).map(|s| s.usage))
-            .unwrap_or_default()
+        self.inner.lock().ok().and_then(|g| g.get(&tenant).filter(|s| s.day == Some(now.date_naive())).map(|s| s.usage)).unwrap_or_default()
     }
 }
