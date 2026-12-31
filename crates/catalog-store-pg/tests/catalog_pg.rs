@@ -232,6 +232,45 @@ async fn classification_propagates_through_lineage_and_hides_derived_data() {
 }
 
 #[tokio::test]
+async fn markings_propagate_to_derived_assets() {
+    let db = TestDb::create().await;
+    let ta = db.provision_tenant("cat-mark").await;
+    let mut t = tx(&db, ta, "steward-1").await;
+    let mut src = new_asset(AssetType::Table, "fin.ledger", None, Classification::Internal);
+    src.markings = ["finance".to_string()].into_iter().collect();
+    let src = assets::create_asset(t.conn(), &src, "s").await.unwrap();
+    let agg = assets::create_asset(t.conn(), &new_asset(AssetType::Table, "fin.ledger_monthly", None, Classification::Internal), "s")
+        .await
+        .unwrap();
+    let agent =
+        assets::create_asset(t.conn(), &new_asset(AssetType::Agent, "ai.close_agent", None, Classification::Internal), "s").await.unwrap();
+    lineage::add_edge(t.conn(), src, agg, LineageLevel::Table, None, None, "s").await.unwrap();
+    lineage::add_edge(t.conn(), agg, agent, LineageLevel::Table, None, None, "s").await.unwrap();
+    let a1 = assets::get_asset(t.conn(), agent).await.unwrap().unwrap();
+    let bad = assets::update_asset(
+        t.conn(),
+        agg,
+        &AssetPatch { markings: Some(["Bad Label".to_string()].into_iter().collect()), ..Default::default() },
+        "s",
+    )
+    .await;
+    // Removing the source marking withdraws it downstream.
+    assets::update_asset(t.conn(), src, &AssetPatch { markings: Some(BTreeSet::new()), ..Default::default() }, "s").await.unwrap();
+    let a2 = assets::get_asset(t.conn(), agent).await.unwrap().unwrap();
+    t.commit().await.unwrap();
+    record(
+        "CS-012-markings-propagate",
+        "a marking on a source table reaches every derived asset (incl. an AI agent) as an effective marking; invalid labels refused; removal withdraws it",
+        a1.effective_markings.contains("finance")
+            && a1.markings.is_empty()
+            && a1.sec().markings.contains("finance")
+            && matches!(bad, Err(CatalogError::Invalid(_)))
+            && a2.effective_markings.is_empty(),
+        format!("before={:?} bad={bad:?} after={:?}", a1.effective_markings, a2.effective_markings),
+    );
+}
+
+#[tokio::test]
 async fn governed_tags_owners_glossary_and_quality() {
     let db = TestDb::create().await;
     let ta = db.provision_tenant("cat-gov").await;

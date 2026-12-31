@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use axiom_authorization::{Classification, FieldRule, RoleGrant, Verb};
+use axiom_authorization::{Classification, Condition, FieldRule, RoleGrant, Verb};
 
 use crate::security::{ACCESS_REQUEST_RESOURCE, ASSET_RESOURCE};
 
@@ -38,6 +38,10 @@ pub fn catalog_grants(reader_role: &str, steward_role: &str) -> Vec<RoleGrant> {
     let hide_owners: BTreeSet<String> = ["owners".to_string()].into_iter().collect();
     vec![
         grant("catalog-reader-assets", reader_role, ASSET_RESOURCE, &read, c, FieldRule::Except(hide_owners)),
+        RoleGrant {
+            conditions: vec![Condition::OwnerOnly],
+            ..grant("catalog-reader-own-requests", reader_role, ACCESS_REQUEST_RESOURCE, &[Create, Read], c, FieldRule::All)
+        },
         grant("catalog-steward-assets", steward_role, ASSET_RESOURCE, &curate, c, FieldRule::All),
         grant("catalog-steward-requests", steward_role, ACCESS_REQUEST_RESOURCE, &[Read, List, Approve], c, FieldRule::All),
     ]
