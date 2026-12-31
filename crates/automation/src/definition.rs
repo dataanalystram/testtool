@@ -151,14 +151,33 @@ impl StepKind {
     }
 }
 
+/// Serialized flat (`name`, `kind`, the kind's members, `next`); unknown members are refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "Map<String, Value>")]
 pub struct Step {
     pub name: String,
     #[serde(flatten)]
     pub kind: StepKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
+}
+
+impl TryFrom<Map<String, Value>> for Step {
+    type Error = String;
+
+    fn try_from(mut m: Map<String, Value>) -> Result<Self, Self::Error> {
+        let name = match m.remove("name") {
+            Some(Value::String(s)) => s,
+            _ => return Err("a step needs a string `name`".into()),
+        };
+        let next = match m.remove("next") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s),
+            Some(_) => return Err(format!("step {name}: `next` must be a string")),
+        };
+        let kind: StepKind = serde_json::from_value(Value::Object(m)).map_err(|e| format!("step {name}: {e}"))?;
+        Ok(Step { name, kind, next })
+    }
 }
 
 /// Runtime limits of one workflow (all bounded).
