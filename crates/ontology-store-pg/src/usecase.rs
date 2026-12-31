@@ -239,7 +239,7 @@ pub fn definition() -> OntologyDefinition {
                 api_name: "invoice_overdue".into(),
                 display_name: "Invoice overdue".into(),
                 subject: "invoice".into(),
-                payload: vec![p("days_overdue", D::Integer, true), pc("amount", D::Money, "confidential")],
+                payload: vec![p("days_overdue", D::Integer, true), pc("amount", D::Money, "restricted")],
             },
             EventType {
                 api_name: "ticket_escalated".into(),
