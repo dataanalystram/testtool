@@ -1,9 +1,10 @@
-import { BackendPending, Kbd, PageHeader, SplitPane, TagList, useContextMenu, type ContextMenuItem } from "@axiom/ui";
+import { PageHeader, SplitPane, TagList, useContextMenu, type ContextMenuItem } from "@axiom/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useApi } from "@/api/ApiContext";
-import type { Paged } from "@/api/contracts";
-import type { FeedItem, LinkRef } from "@/api/views";
+import type { FeedItem, FeedPage, LinkRef } from "@/api/views";
+import { Problem } from "@/live/common";
+import { defaultRemindAt } from "@/live/format";
 import { useAuth } from "@/auth/AuthContext";
 import { useActions, type Action } from "@/commands/CommandContext";
 import { AgentPanel } from "./AgentPanel";
@@ -13,43 +14,28 @@ import { counts, moveIndex, nextAfterRemoval, visibleItems, type FeedTab } from 
 
 const DESCRIPTION = "One triage feed for risks, approvals, tasks and agent drafts. J/K move · E done · H remind · A agent panel · ⌘/Ctrl K for every action.";
 
-/** Home: unified triage feed. Real mode is honest (feed API pending); the populated feed exists only with dev-only mocks. */
+/**
+ * Home: unified triage feed on the REAL `GET /api/v1/feed` (Signal / Noise decided by the server rule). The
+ * dev-only mock session (VITE_AXIOM_MOCKS=1) serves the same shape from MSW and says so in a banner.
+ */
 export function HomePage() {
   const { mock } = useAuth();
   return (
-    <div className="ax-home" data-module="home">
+    <div className="ax-home" data-module="home" data-real={mock ? undefined : "true"}>
       <PageHeader title="Home" description={DESCRIPTION} />
-      {mock ? <TriageWorkspace /> : <PendingHome />}
+      <TriageWorkspace mock={mock} />
     </div>
   );
 }
 
-function PendingHome() {
-  return (
-    <div className="ax-home__pending">
-      <BackendPending module="The unified triage feed" workstream="F/G/I — risks, approvals, tasks, agent drafts" contract="GET /api/v1/feed (planned)">
-        <p>When those APIs land, this list fills with Signal (needs you) and Noise (informational) items. Everything is keyboard-first:</p>
-        <ul className="ax-hints">
-          <li>
-            <Kbd keys="J" /> <Kbd keys="K" /> move · <Kbd keys="E" /> mark done · <Kbd keys="H" /> remind later
-          </li>
-          <li>
-            <Kbd keys="A" /> agent draft panel (review → edit → approve) · right-click or <Kbd keys="Shift F10" /> for the row menu
-          </li>
-          <li>
-            <Kbd keys="Ctrl K" /> command menu · <Kbd keys="?" /> all shortcuts
-          </li>
-        </ul>
-      </BackendPending>
-    </div>
-  );
-}
-
-function TriageWorkspace() {
+function TriageWorkspace({ mock }: { mock: boolean }) {
   const api = useApi();
   const qc = useQueryClient();
   const feed = useQuery({ queryKey: ["feed"], queryFn: ({ signal }) => api.listFeed(signal) });
-  const linkQ = useQuery({ queryKey: ["linkables"], queryFn: ({ signal }) => api.listLinkables(signal) });
+  // @-link targets: the dev-only mock serves a list; in real mode there is no links API yet, so the targets are
+  // the links the server put on feed items the caller can see.
+  const linkQ = useQuery({ queryKey: ["linkables"], queryFn: ({ signal }) => api.listLinkables(signal), enabled: mock });
+  const [failure, setFailure] = useState<unknown>(null);
   const [tab, setTab] = useState<FeedTab>("signal");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -65,7 +51,12 @@ function TriageWorkspace() {
   const n = counts(all);
   const index = list.findIndex((i) => i.id === selectedId);
   const selected = index >= 0 ? list[index] : undefined;
-  const linkables: LinkRef[] = linkQ.data?.items ?? [];
+  const linkables: LinkRef[] = useMemo(() => {
+    if (mock) return linkQ.data?.items ?? [];
+    const seen = new Map<string, LinkRef>();
+    for (const i of all) for (const l of i.links) seen.set(`${l.kind}:${l.id}`, l);
+    return [...seen.values()];
+  }, [mock, linkQ.data, all]);
   // Keyboard actions read the live selection (not a render-time closure) so a key pressed right after a
   // state change never acts on a stale row.
   const live = useRef({ list, index, selected });
@@ -82,23 +73,34 @@ function TriageWorkspace() {
   }, [mobileDetail, selected]);
 
   const patch = (id: string, f: (i: FeedItem) => FeedItem) =>
-    qc.setQueryData<Paged<FeedItem>>(["feed"], (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? f(i) : i)) } : old));
+    qc.setQueryData<FeedPage>(["feed"], (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? f(i) : i)) } : old));
 
   const close = useMutation({
-    mutationFn: ({ item, how }: { item: FeedItem; how: "done" | "reminded" }) => (how === "done" ? api.markFeedDone(item.id) : api.remindFeed(item.id)),
-    onMutate: ({ item, how }) => {
-      // Optimistic: the row leaves the list immediately; selection moves to the next row.
-      const prev = qc.getQueryData<Paged<FeedItem>>(["feed"]);
+    mutationFn: ({ item, how }: { item: FeedItem; how: "done" | "reminded" }) =>
+      how === "done" ? api.markFeedDone(item.id) : api.remindFeed(item.id, defaultRemindAt(new Date())),
+    onMutate: async ({ item, how }) => {
+      // Optimistic: the row leaves the list immediately; selection moves to the next row. Rolled back on error.
+      await qc.cancelQueries({ queryKey: ["feed"] });
+      setFailure(null);
+      const prev = qc.getQueryData<FeedPage>(["feed"]);
+      const prevSelected = live.current.selected?.id ?? null;
       const cur = live.current.list;
       const i = cur.findIndex((x) => x.id === item.id);
       setSelectedId(nextAfterRemoval(cur, i));
       patch(item.id, (x) => ({ ...x, status: how }));
-      setAnnounce(`${how === "done" ? "Marked done" : "Will remind you later"}: ${item.title} (mock session — not saved to a backend)`);
-      return { prev };
+      setAnnounce(`${how === "done" ? "Marked done" : "Will remind you tomorrow at 09:00"}: ${item.title}${mock ? " (mock session — not saved to a backend)" : ""}`);
+      return { prev, prevSelected };
     },
-    onError: (_e, _v, ctx) => {
+    onSuccess: (res, { item }) => {
+      // The server answers with the item's stored state; keep it (no refetch needed).
+      const stored = (res as { item?: FeedItem } | undefined)?.item;
+      if (stored && stored.id === item.id) patch(item.id, () => stored);
+    },
+    onError: (e, { item }, ctx) => {
       if (ctx?.prev) qc.setQueryData(["feed"], ctx.prev);
-      setAnnounce("That change failed and was undone.");
+      if (ctx?.prevSelected) setSelectedId(ctx.prevSelected);
+      setFailure(e);
+      setAnnounce(`That change failed and was undone: ${item.title}`);
     },
   });
 
@@ -124,7 +126,7 @@ function TriageWorkspace() {
     { id: "open", label: "Open", shortcut: "Enter", onSelect: () => select(item.id, true) },
     { id: "done", label: "Mark done", shortcut: "E", onSelect: () => done(item) },
     { id: "remind", label: "Remind me later", shortcut: "H", onSelect: () => remind(item) },
-    { id: "agent", label: "Open agent panel", shortcut: "A", onSelect: () => (setSelectedId(item.id), setAgentOpen(true)), disabledReason: item.draft ? undefined : "No agent draft on this item" },
+    { id: "agent", label: "Open agent panel", shortcut: "A", onSelect: () => (setSelectedId(item.id), setAgentOpen(true)), disabledReason: mock && !item.draft ? "No agent draft on this item" : undefined },
     { id: "note", label: "Add a note with @-links", shortcut: "C", onSelect: () => (setSelectedId(item.id), setMobileDetail(true), requestAnimationFrame(() => noteRef.current?.focus())) },
     ...item.tags.map((t) => ({ id: `tag-${t}`, label: `Show only #${t}`, onSelect: () => setTagFilter(t) })),
   ];
@@ -187,10 +189,11 @@ function TriageWorkspace() {
         </div>
       </div>
       <div id="feed-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="ax-triage__panel">
+        {failure ? <Problem error={failure} what="Feed update" /> : null}
         {feed.isLoading ? (
           <p className="ax-muted">Loading feed…</p>
         ) : feed.error ? (
-          <p className="ax-error">Could not load the feed: {(feed.error as Error).message}</p>
+          <Problem error={feed.error} what="Feed" />
         ) : (
           <SplitPane
             label="Resize feed list"
@@ -213,8 +216,9 @@ function TriageWorkspace() {
                     agentOpen={agentOpen}
                     onBack={() => setMobileDetail(false)}
                     noteRef={noteRef}
+                    localOnly={!mock}
                   />
-                  {agentOpen && <AgentPanel item={selected} mock onClose={() => setAgentOpen(false)} />}
+                  {agentOpen && <AgentPanel item={selected} mock={mock} onClose={() => setAgentOpen(false)} />}
                 </div>
               ) : (
                 <div className="ax-reading ax-reading--empty">
