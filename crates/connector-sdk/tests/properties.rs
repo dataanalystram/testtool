@@ -93,8 +93,8 @@ proptest! {
 
     #[test]
     fn idempotency_key_is_deterministic_and_content_sensitive(id in "[0-9A-Za-z]{1,18}", v1 in any::<i64>(), v2 in any::<i64>()) {
-        let h1 = content_hash(&json!({"Amount": v1, "Name": "Acme"}));
-        let h2 = content_hash(&json!({"Name": "Acme", "Amount": v2}));
+        let h1 = content_hash(&json!({"Amount": v1, "Name": "Example Alpha"}));
+        let h2 = content_hash(&json!({"Name": "Example Alpha", "Amount": v2}));
         let rk = |h: &str| RecordKey { tenant: "t-1", connector: "salesforce", connection: "org-a", object: "Opportunity", record_id: &id, content_hash: h }.idempotency_key();
         prop_assert_eq!(rk(&h1), rk(&h1));
         prop_assert_eq!(v1 == v2, rk(&h1) == rk(&h2));
