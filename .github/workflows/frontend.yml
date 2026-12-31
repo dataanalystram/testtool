@@ -146,28 +146,34 @@ jobs:
             sleep 2
           done
           docker logs keycloak | tail -100; exit 1
-      - name: Provision synthetic e2e user (CI only; realm file untouched)
+      - name: Provision synthetic e2e users (CI only; realm file untouched)
+        # Three synthetic users in ONE synthetic tenant: an ontology admin (draft/publish + demo seed),
+        # an analyst holding the "finance" marking, and a restricted analyst WITHOUT it. Roles named
+        # axiom-marking-<m> are read by crates/api as ontology markings; they are created here only.
         run: |
           set -euo pipefail
           kc() { docker exec -i keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
           kc config credentials --server http://localhost:8080 --realm master --user ci-admin --password "$KC_ADMIN_PW"
           # Keycloak 26 declarative user profile drops unknown attributes; allow admin-managed ones so axiom_tenant persists.
           kc get users/profile -r axiom | jq '. + {unmanagedAttributePolicy: "ADMIN_EDIT"}' | kc update users/profile -r axiom -f -
-          PW="$(openssl rand -hex 16)"; echo "::add-mask::$PW"
+          for role in axiom-ontology-admin axiom-marking-finance; do kc create roles -r axiom -s name="$role"; done
           TENANT="$(cat /proc/sys/kernel/random/uuid)"
-          USERNAME="e2e.analyst"
-          kc create users -r axiom -s username="$USERNAME" -s enabled=true -s email=e2e.analyst@example.test -s emailVerified=true \
-            -s firstName=E2E -s lastName=Analyst -s "attributes.axiom_tenant=[\"$TENANT\"]"
-          UID_="$(kc get users -r axiom -q username="$USERNAME" --fields id --format csv --noquotes)"
-          kc update "users/$UID_" -r axiom -s 'requiredActions=[]'
-          kc set-password -r axiom --userid "$UID_" --new-password "$PW"
-          kc add-roles -r axiom --uid "$UID_" --rolename axiom-analyst
-          kc get "users/$UID_" -r axiom --fields username,attributes,requiredActions
-          {
-            echo "AXIOM_E2E_USERNAME=$USERNAME"
-            echo "AXIOM_E2E_PASSWORD=$PW"
-            echo "AXIOM_E2E_TENANT=$TENANT"
-          } >> "$GITHUB_ENV"
+          mkuser() { # $1 username, $2 env prefix, rest = realm roles
+            local USERNAME="$1" PREFIX="$2"; shift 2
+            local PW; PW="$(openssl rand -hex 16)"; echo "::add-mask::$PW"
+            kc create users -r axiom -s username="$USERNAME" -s enabled=true -s email="$USERNAME@example.test" -s emailVerified=true \
+              -s firstName=E2E -s lastName="$PREFIX" -s "attributes.axiom_tenant=[\"$TENANT\"]"
+            local UID_; UID_="$(kc get users -r axiom -q username="$USERNAME" --fields id --format csv --noquotes)"
+            kc update "users/$UID_" -r axiom -s 'requiredActions=[]'
+            kc set-password -r axiom --userid "$UID_" --new-password "$PW"
+            for r in "$@"; do kc add-roles -r axiom --uid "$UID_" --rolename "$r"; done
+            kc get "users/$UID_" -r axiom --fields username,attributes,requiredActions
+            { echo "${PREFIX}_USERNAME=$USERNAME"; echo "${PREFIX}_PASSWORD=$PW"; } >> "$GITHUB_ENV"
+          }
+          mkuser e2e.analyst AXIOM_E2E axiom-analyst axiom-marking-finance
+          mkuser e2e.ontology-admin AXIOM_E2E_ADMIN axiom-ontology-admin axiom-analyst axiom-marking-finance
+          mkuser e2e.restricted AXIOM_E2E_RESTRICTED axiom-analyst
+          echo "AXIOM_E2E_TENANT=$TENANT" >> "$GITHUB_ENV"
       - name: Start the real axiom-api (loopback) and wait for /healthz
         working-directory: apps/web/e2e/api-host
         run: |
