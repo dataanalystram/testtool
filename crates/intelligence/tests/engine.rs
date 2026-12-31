@@ -796,7 +796,10 @@ fn numbers(a: &calc::Analysis) -> Value {
     })
 }
 
-fn feed_numbers(a: &calc::Analysis) -> Vec<(String, BTreeMap<String, i64>, Option<u32>, Label)> {
+/// (insight id, amounts, score, label) per feed item.
+type FeedNumbers = Vec<(String, BTreeMap<String, i64>, Option<u32>, Label)>;
+
+fn feed_numbers(a: &calc::Analysis) -> FeedNumbers {
     insights(a, None).into_iter().map(|i| (i.id, i.amounts, i.score, i.label)).collect()
 }
 
