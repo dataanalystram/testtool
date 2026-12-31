@@ -90,6 +90,8 @@ async fn user_token(http: &Client, base: &str, user: &str, pw: &str, otp: bool) 
     let mut p =
         vec![("grant_type", "password"), ("client_id", HARNESS.0), ("client_secret", HARNESS.1), ("username", user), ("password", pw)];
     if otp {
+        // Keycloak's direct-grant OTP authenticator reads "otp" (older releases: "totp").
+        p.push(("otp", code.as_str()));
         p.push(("totp", code.as_str()));
     }
     token(http, base, REALM, &p).await
@@ -137,6 +139,76 @@ async fn setup_realm(http: &Client, base: &str) {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::CREATED, "create realm: {}", r.text().await.unwrap_or_default());
+    bind_mfa_direct_grant(http, base, &admin).await;
+}
+
+async fn kc_admin(http: &Client, base: &str, admin: &str, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let mut req = http.request(method, format!("{base}/admin/realms/{REALM}{path}")).bearer_auth(admin);
+    if let Some(b) = body {
+        req = req.header("content-type", "application/json").body(b.to_string());
+    }
+    let resp = req.send().await.unwrap();
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+}
+
+/// Same setup as identity's KCM-003b: a client-bound copy of the direct-grant flow carries
+/// authentication references (pwd, otp) and an amr mapper, so a password + TOTP token states
+/// `amr=[pwd, otp]` and Axiom sees `mfa=true`. Without it a direct grant never carries MFA.
+async fn bind_mfa_direct_grant(http: &Client, base: &str, admin: &str) {
+    let (_, v) = kc_admin(http, base, admin, Method::GET, &format!("/clients?clientId={}", HARNESS.0), None).await;
+    let harness_id = v[0]["id"].as_str().unwrap_or_default().to_string();
+    let (s, _) = kc_admin(
+        http,
+        base,
+        admin,
+        Method::POST,
+        "/authentication/flows/direct%20grant/copy",
+        Some(json!({"newName": "axiom-direct-grant-mfa"})),
+    )
+    .await;
+    assert!(s.is_success(), "copy direct grant flow: {s}");
+    let (_, execs) = kc_admin(http, base, admin, Method::GET, "/authentication/flows/axiom-direct-grant-mfa/executions", None).await;
+    for e in execs.as_array().cloned().unwrap_or_default() {
+        let reference = match e["providerId"].as_str() {
+            Some("direct-grant-validate-password") => "pwd",
+            Some("direct-grant-validate-otp") => "otp",
+            _ => continue,
+        };
+        let id = e["id"].as_str().unwrap_or_default().to_string();
+        let (s, _) = kc_admin(
+            http,
+            base,
+            admin,
+            Method::POST,
+            &format!("/authentication/executions/{id}/config"),
+            Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference}})),
+        )
+        .await;
+        assert!(s.is_success(), "execution reference {reference}: {s}");
+    }
+    let (_, flows) = kc_admin(http, base, admin, Method::GET, "/authentication/flows", None).await;
+    let flow_id = flows
+        .as_array()
+        .and_then(|a| a.iter().find(|f| f["alias"] == "axiom-direct-grant-mfa"))
+        .and_then(|f| f["id"].as_str())
+        .unwrap_or_default()
+        .to_string();
+    let (_, mut client_rep) = kc_admin(http, base, admin, Method::GET, &format!("/clients/{harness_id}"), None).await;
+    client_rep["authenticationFlowBindingOverrides"] = json!({"direct_grant": flow_id});
+    let (s, _) = kc_admin(http, base, admin, Method::PUT, &format!("/clients/{harness_id}"), Some(client_rep)).await;
+    assert!(s.is_success(), "bind flow: {s}");
+    let (s, _) = kc_admin(
+        http,
+        base,
+        admin,
+        Method::POST,
+        &format!("/clients/{harness_id}/protocol-mappers/models"),
+        Some(json!({"name": "amr", "protocol": "openid-connect", "protocolMapper": "oidc-amr-mapper", "config": {"access.token.claim": "true", "introspection.token.claim": "true"}})),
+    )
+    .await;
+    assert!(s.is_success(), "amr mapper: {s}");
 }
 
 fn enforcer() -> Enforcer {
