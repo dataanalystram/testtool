@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use axiom_evidence::{Evidence, Target};
 
-use crate::{CloudError, EncryptionKeyProvider, MessageQueueProvider, ObjectStorageProvider, PutOptions, SecretProvider, SecretValue};
+use crate::{CloudError, CloudResult, EncryptionKeyProvider, MessageQueueProvider, ObjectStorageProvider, PutOptions, SecretProvider, SecretValue};
 
 #[derive(Debug, Clone)]
 pub struct CheckResult {
@@ -196,12 +196,39 @@ pub async fn encryption(p: &dyn EncryptionKeyProvider, key_id: &str, env: &Contr
 
 const QUEUE_CONTROLS: &[&str] = &["DIRECTIVE-22", "ADR-003"];
 
+/// Visibility timeout the queue contract asks for on the first receive.
+pub const MQ_VISIBILITY: Duration = Duration::from_secs(2);
+/// Extra time after [`MQ_VISIBILITY`] within which an unacknowledged message must reappear.
+/// Generous on purpose: emulators requeue expired leases from periodic sweepers, so the check
+/// polls instead of sleeping a fixed amount and is independent of sweep timing.
+pub const MQ_REDELIVERY_GRACE_SECS: u64 = 15;
+/// Poll interval while waiting for redelivery.
+pub const MQ_POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Poll `receive` every [`MQ_POLL_INTERVAL`] until a message arrives or `deadline` elapses.
+/// Each poll uses `visibility` for whatever it returns. Returns the messages and the time waited.
+pub async fn poll_receive(
+    p: &dyn MessageQueueProvider,
+    queue: &str,
+    visibility: Duration,
+    deadline: Duration,
+) -> CloudResult<(Vec<crate::ReceivedMessage>, Duration)> {
+    let start = std::time::Instant::now();
+    loop {
+        let got = p.receive(queue, 10, visibility).await?;
+        if !got.is_empty() || start.elapsed() >= deadline {
+            return Ok((got, start.elapsed()));
+        }
+        tokio::time::sleep(MQ_POLL_INTERVAL).await;
+    }
+}
+
 pub async fn message_queue(p: &dyn MessageQueueProvider, env: &ContractEnv) -> Vec<CheckResult> {
     let queue = format!("axiom-contract-{}", &Uuid::now_v7().simple().to_string()[20..]);
     let mut out = Vec::new();
     let ensured = p.ensure_queue(&queue).await;
     let sent = p.send(&queue, b"{\"n\":1}", Some("dedup-1")).await;
-    let got = p.receive(&queue, 10, Duration::from_secs(2)).await;
+    let got = p.receive(&queue, 10, MQ_VISIBILITY).await;
     let first = got.as_ref().ok().and_then(|v| v.first().cloned());
     out.push(check(
         "MQ-01-send-receive",
@@ -209,13 +236,20 @@ pub async fn message_queue(p: &dyn MessageQueueProvider, env: &ContractEnv) -> V
         format!("ensure={:?} send={:?} received={:?}", ensured.err(), sent.err(), got.as_ref().map(|v| v.len()).map_err(|e| e.to_string())),
     ));
     // Unacknowledged message is redelivered after the visibility timeout (at-least-once).
-    tokio::time::sleep(Duration::from_millis(2500)).await;
-    let again = p.receive(&queue, 10, Duration::from_secs(30)).await;
-    let redelivered = again.as_ref().ok().and_then(|v| v.first().cloned());
+    // Timing-independent: poll until it reappears, bounded by visibility + grace. The redelivered
+    // copy is held for 30 s so it cannot reappear again before it is acknowledged below.
+    let bound = MQ_VISIBILITY + Duration::from_secs(MQ_REDELIVERY_GRACE_SECS);
+    let again = poll_receive(p, &queue, Duration::from_secs(30), bound).await;
+    let redelivered = again.as_ref().ok().and_then(|(v, _)| v.first().cloned());
     out.push(check(
         "MQ-02-redelivery-after-visibility-timeout",
         redelivered.as_ref().map(|m| m.body == b"{\"n\":1}").unwrap_or(false),
-        format!("redelivered={}", redelivered.is_some()),
+        format!(
+            "redelivered={} waited_ms={:?} bound_ms={}",
+            redelivered.is_some(),
+            again.as_ref().map(|(_, d)| d.as_millis()).map_err(|e| e.to_string()),
+            bound.as_millis()
+        ),
     ));
     let acked = match &redelivered {
         Some(m) => p.ack(&queue, &m.receipt).await,
