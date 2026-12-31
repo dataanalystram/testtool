@@ -5,7 +5,7 @@
 //! * [`gate`] - trigger gating: hidden objects never trigger and never reach a condition.
 //! * [`runtime`] - run / step state machines, backoff, trigger idempotency keys, schedule slots.
 //! * [`policy`] - resource types and role grants.
-//! * [`events`] - the `axiom.action_taken/v1` event this producer emits.
+//! * [`events`] - event types produced / consumed (action_taken uses the M6 type).
 //!
 //! Every data change a workflow makes is an M5 agent draft executed by the M5 governed executor
 //! (`axiom-agents-store-pg::exec`); this crate has no write path at all.
