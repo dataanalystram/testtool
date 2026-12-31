@@ -764,6 +764,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-intelligence"
+version = "0.1.0"
+dependencies = [
+ "axiom-authorization",
+ "axiom-ontology",
+ "chrono",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-ontology"
 version = "0.1.0"
 dependencies = [

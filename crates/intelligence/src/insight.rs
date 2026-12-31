@@ -222,6 +222,8 @@ pub fn insights(a: &Analysis, action: Option<&str>) -> Vec<Insight> {
         i.markings = x.markings.clone();
         out.push(i);
     }
-    out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.category.cmp(b.category)).then(a.subject.name.cmp(&b.subject.name)).then(a.id.cmp(&b.id)));
+    out.sort_by(|a, b| {
+        b.severity.cmp(&a.severity).then(a.category.cmp(b.category)).then(a.subject.name.cmp(&b.subject.name)).then(a.id.cmp(&b.id))
+    });
     out
 }

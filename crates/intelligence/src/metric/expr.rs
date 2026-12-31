@@ -430,7 +430,8 @@ pub fn parse_measure(src: &str) -> Result<Agg, String> {
     let toks = lex(src)?;
     let mut p = Parser { toks, pos: 0, depth: 0 };
     let func = match p.next() {
-        Some(Tok::Ident(w)) => agg_fn(&w).ok_or_else(|| format!("{w}: a measure is COUNT(), COUNT_DISTINCT(path), SUM(path), AVG(path), MIN(path) or MAX(path)"))?,
+        Some(Tok::Ident(w)) => agg_fn(&w)
+            .ok_or_else(|| format!("{w}: a measure is COUNT(), COUNT_DISTINCT(path), SUM(path), AVG(path), MIN(path) or MAX(path)"))?,
         _ => return Err("a measure is COUNT(), COUNT_DISTINCT(path), SUM(path), AVG(path), MIN(path) or MAX(path)".into()),
     };
     p.expect(Tok::LParen, "( after the aggregate")?;

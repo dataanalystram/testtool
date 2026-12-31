@@ -248,9 +248,10 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
         let mut overdue = MoneyByCurrency::new();
         let mut cvar = MoneyByCurrency::new();
         let mut ov_exp = Explanation::new(formulas::OVERDUE_EXPOSURE.id, formulas::OVERDUE_EXPOSURE.version, Label::Derived, "");
-        let mut cv_exp = Explanation::new(formulas::CONTRACT_VALUE_AT_RISK.id, formulas::CONTRACT_VALUE_AT_RISK.version, Label::Inferred, "")
-            .param("renewal_window_days", params::RENEWAL_WINDOW_DAYS)
-            .param("low_health_below", params::LOW_HEALTH_BELOW);
+        let mut cv_exp =
+            Explanation::new(formulas::CONTRACT_VALUE_AT_RISK.id, formulas::CONTRACT_VALUE_AT_RISK.version, Label::Inferred, "")
+                .param("renewal_window_days", params::RENEWAL_WINDOW_DAYS)
+                .param("low_health_below", params::LOW_HEALTH_BELOW);
         let mut invoices = Vec::new();
         let mut affected = Vec::new();
         let mut projects = Vec::new();
@@ -315,7 +316,11 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
                 reasons.push(Finding {
                     rule: "R2".into(),
                     label: Label::Inferred,
-                    statement: format!("contract ends {end} (within {} days) and health score is {h} (< {})", params::RENEWAL_WINDOW_DAYS, params::LOW_HEALTH_BELOW),
+                    statement: format!(
+                        "contract ends {end} (within {} days) and health score is {h} (< {})",
+                        params::RENEWAL_WINDOW_DAYS,
+                        params::LOW_HEALTH_BELOW
+                    ),
                     object_ids: vec![k.object.id, c.object.id],
                     confidence: None,
                 });
@@ -463,7 +468,11 @@ pub fn revenue_concentration(ctx: &Ctx<'_>) -> Result<RevenueConcentration, Inte
             formulas::REVENUE_CONCENTRATION.id,
             formulas::REVENUE_CONCENTRATION.version,
             Label::Derived,
-            format!("{cur}: total {total_i64}, top {} = {top_share_bp} bp, HHI {hhi_bp} bp over {} visible customers", top.name(), members.len()),
+            format!(
+                "{cur}: total {total_i64}, top {} = {top_share_bp} bp, HHI {hhi_bp} bp over {} visible customers",
+                top.name(),
+                members.len()
+            ),
         );
         for (c, _) in &members {
             exp.inputs.push(input(c, Some("arr"), Label::Fact));
@@ -766,7 +775,11 @@ pub fn margin_risk(ctx: &Ctx<'_>) -> Result<Vec<MarginRisk>, IntelError> {
                 drivers.push(Finding {
                     rule: "M2".into(),
                     label: Label::Inferred,
-                    statement: format!("{} open sev1 ticket(s): +{}% support cost assumption", sev1.len(), params::OVERRUN_PCT_SEV1_SUPPORT),
+                    statement: format!(
+                        "{} open sev1 ticket(s): +{}% support cost assumption",
+                        sev1.len(),
+                        params::OVERRUN_PCT_SEV1_SUPPORT
+                    ),
                     object_ids: sev1.iter().map(|t| t.object.id).collect(),
                     confidence: None,
                 });
@@ -817,14 +830,22 @@ pub fn expansion_signals(ctx: &Ctx<'_>) -> Vec<ExpansionSignal> {
     for c in snap.of_type(bind::CUSTOMER) {
         let Some(h) = c.int_prop("health_score") else { continue };
         let Some((u, bp)) = latest_utilisation(snap, c.object.id) else { continue };
-        if bp < params::EXPANSION_UTILISATION_FROM_BP || h < params::EXPANSION_HEALTH_FROM || !open_severe_tickets(snap, c.object.id).is_empty() {
+        if bp < params::EXPANSION_UTILISATION_FROM_BP
+            || h < params::EXPANSION_HEALTH_FROM
+            || !open_severe_tickets(snap, c.object.id).is_empty()
+        {
             continue;
         }
         let mut exp = Explanation::new(
             formulas::EXPANSION_SIGNAL.id,
             formulas::EXPANSION_SIGNAL.version,
             Label::Inferred,
-            format!("{}: utilisation {bp} bp >= {} and health {h} >= {}; no open sev1/sev2", c.name(), params::EXPANSION_UTILISATION_FROM_BP, params::EXPANSION_HEALTH_FROM),
+            format!(
+                "{}: utilisation {bp} bp >= {} and health {h} >= {}; no open sev1/sev2",
+                c.name(),
+                params::EXPANSION_UTILISATION_FROM_BP,
+                params::EXPANSION_HEALTH_FROM
+            ),
         )
         .param("utilisation_from_bp", params::EXPANSION_UTILISATION_FROM_BP)
         .param("health_from", params::EXPANSION_HEALTH_FROM);

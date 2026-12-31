@@ -82,11 +82,7 @@ pub fn answer(analysis: &Analysis, snap: &Snapshot, sec: &SecurityContext, def: 
     q4.dedup();
     let not_visible_types: Vec<String> = def
         .map(|d| {
-            d.object_types
-                .iter()
-                .filter(|t| !t.markings.iter().all(|m| sec.markings.contains(m)))
-                .map(|t| t.api_name.clone())
-                .collect()
+            d.object_types.iter().filter(|t| !t.markings.iter().all(|m| sec.markings.contains(m))).map(|t| t.api_name.clone()).collect()
         })
         .unwrap_or_default();
     let mut redacted: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -97,7 +93,8 @@ pub fn answer(analysis: &Analysis, snap: &Snapshot, sec: &SecurityContext, def: 
     let statement = if not_visible_types.is_empty() && redacted.is_empty() {
         "every object type and property used by these answers is visible to you".to_string()
     } else {
-        "answers are computed only from what you may see; object types you cannot see and withheld properties contribute nothing".to_string()
+        "answers are computed only from what you may see; object types you cannot see and withheld properties contribute nothing"
+            .to_string()
     };
     Answers {
         as_of: analysis.as_of,

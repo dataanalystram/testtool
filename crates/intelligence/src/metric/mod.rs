@@ -103,7 +103,10 @@ fn issue(path: impl Into<String>, message: impl Into<String>) -> Issue {
 
 fn valid_name(s: &str) -> bool {
     let b = s.as_bytes();
-    !b.is_empty() && b.len() <= 63 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+    !b.is_empty()
+        && b.len() <= 63
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
 /// Parse a YAML (or JSON, which is YAML) metric document. Size-capped; unknown keys, `joins`,
@@ -119,7 +122,10 @@ pub fn parse_yaml(text: &str) -> Result<MetricSpec, IntelError> {
     };
     let mut issues = Vec::new();
     if obj.contains_key("joins") || obj.contains_key("join") {
-        issues.push(issue("joins", "joins are not supported; follow relationships with link paths declared by the ontology (e.g. contract.customer.segment)"));
+        issues.push(issue(
+            "joins",
+            "joins are not supported; follow relationships with link paths declared by the ontology (e.g. contract.customer.segment)",
+        ));
     }
     for k in ["sql", "query", "raw_sql"] {
         if obj.contains_key(k) {
@@ -182,7 +188,9 @@ pub fn resolve_path(def: &OntologyDefinition, start: &str, path: &[String]) -> R
         let fwd: Vec<_> = def
             .link_types
             .iter()
-            .filter(|l| l.source == cur && (l.forward_name.as_deref() == Some(seg.as_str()) || (l.forward_name.is_none() && &l.api_name == seg)))
+            .filter(|l| {
+                l.source == cur && (l.forward_name.as_deref() == Some(seg.as_str()) || (l.forward_name.is_none() && &l.api_name == seg))
+            })
             .collect();
         let inv: Vec<_> = def.link_types.iter().filter(|l| l.target == cur && l.inverse_name.as_deref() == Some(seg.as_str())).collect();
         let (l, forward) = match (fwd.as_slice(), inv.as_slice()) {
@@ -197,13 +205,20 @@ pub fn resolve_path(def: &OntologyDefinition, start: &str, path: &[String]) -> R
             matches!(l.cardinality, Cardinality::OneToMany | Cardinality::OneToOne)
         };
         if !to_one {
-            return Err(format!("{seg}: navigates to many {}; define the metric on that type instead", if forward { &l.target } else { &l.source }));
+            return Err(format!(
+                "{seg}: navigates to many {}; define the metric on that type instead",
+                if forward { &l.target } else { &l.source }
+            ));
         }
         cur = if forward { l.target.clone() } else { l.source.clone() };
         hops.push(Hop { link_type: l.api_name.clone(), forward, to_type: cur.clone() });
     }
     let t = def.object_type(&cur).ok_or_else(|| format!("object type {cur} is not defined"))?;
-    let p = def.effective_properties(t).into_iter().find(|p| &p.api_name == prop).ok_or_else(|| format!("{prop}: no property {prop} on {cur}"))?;
+    let p = def
+        .effective_properties(t)
+        .into_iter()
+        .find(|p| &p.api_name == prop)
+        .ok_or_else(|| format!("{prop}: no property {prop} on {cur}"))?;
     if p.multi_valued {
         return Err(format!("{prop}: multi-valued properties cannot be used in metrics yet"));
     }

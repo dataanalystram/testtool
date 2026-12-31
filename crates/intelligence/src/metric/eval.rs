@@ -245,7 +245,10 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
                 }
                 AggFn::Sum | AggFn::Avg => match (v.as_i64(), v.as_f64()) {
                     (Some(i), _) if !acc.is_dec => {
-                        acc.int_sum = acc.int_sum.checked_add(i128::from(i)).ok_or_else(|| IntelError::Overflow(format!("metric {}", m.spec.name)))?;
+                        acc.int_sum = acc
+                            .int_sum
+                            .checked_add(i128::from(i))
+                            .ok_or_else(|| IntelError::Overflow(format!("metric {}", m.spec.name)))?;
                     }
                     (_, Some(f)) => {
                         if !acc.is_dec {
@@ -276,7 +279,13 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
         }
         label = label.weakest(row.label);
         if explained < MAX_EXPLAINED_INPUTS {
-            exp.inputs.push(InputRef { object_id: obj.object.id, object_type: obj.object.object_type.clone(), property: None, value: None, label: Label::Fact });
+            exp.inputs.push(InputRef {
+                object_id: obj.object.id,
+                object_type: obj.object.object_type.clone(),
+                property: None,
+                value: None,
+                label: Label::Fact,
+            });
             exp.evidence.extend(obj.evidence_ref());
             explained += 1;
         }
