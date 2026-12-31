@@ -264,6 +264,15 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
 .ax-draft__title { font-size: 15px; margin: 0; text-transform: capitalize; }
 .ax-draft__why { margin: 0; font-size: 13px; }
 .ax-agent .ax-table-wrap { max-width: 100%; overflow-x: auto; }
+/* Diff: nothing may push the panel/pane wider than its column (flex items default to min-width:auto). */
+.ax-agent, .ax-draft, .ax-draft > *, .ax-diff { min-width: 0; max-width: 100%; }
+.ax-diff .ax-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.ax-diff .ax-table td code { overflow-wrap: anywhere; }
+.ax-diffcards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ax-diffcard { border: 1px solid var(--ax-border); border-radius: var(--ax-radius); background: var(--ax-surface); padding: 8px 10px; }
+.ax-diffcard__dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.ax-diffcard__dl dt { color: var(--ax-text-muted); }
+.ax-diffcard__dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 /* Reading pane + agent panel: wrap the panel below the item when the pane is too narrow for both. */
 .ax-reading.has-agent { flex-wrap: wrap; align-content: flex-start; }
 .ax-reading.has-agent .ax-detail { flex: 1 1 360px; }

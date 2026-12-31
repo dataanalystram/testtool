@@ -205,6 +205,16 @@ test("admin: remind me later sets remind_at via POST /feed/{id}/remind; agent pa
   await expect(panel).toHaveAttribute("data-real", "true");
   await expect(panel.getByTestId("draft-review")).toBeVisible();
   await expect(panel.getByTestId("approval-rule")).toContainText("second human");
+  // The diff is readable inside the panel: no part of it clips or overflows to the right.
+  await expect(panel.getByTestId("diff-after").first()).toBeVisible();
+  const overflow = await panel.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const diff = el.querySelector('[data-testid="draft-diff"]')?.getBoundingClientRect();
+    return { scroll: el.scrollWidth - el.clientWidth, diffRight: diff ? diff.right - box.right : 0, panelRight: box.right - window.innerWidth };
+  });
+  expect(overflow.scroll).toBeLessThanOrEqual(1);
+  expect(overflow.diffRight).toBeLessThanOrEqual(1);
+  expect(overflow.panelRight).toBeLessThanOrEqual(1);
   await expectAccessible(page, "home agent panel");
   await shot(page, info, "j5-03-home-agent-panel-light", panel);
   await panel.getByRole("button", { name: /Close/ }).click();

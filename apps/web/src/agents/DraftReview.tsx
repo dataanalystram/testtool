@@ -111,19 +111,48 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
       </p>
 
       <h4 className="ax-detail__h">Dry-run diff</h4>
-      <div data-testid="draft-diff">
-        <DataTable
-          caption={`Proposed changes (${rows.length})`}
-          rowKey={(r: DiffRow) => `${r.op}-${r.target}-${r.property}`}
-          rows={rows}
-          columns={[
-            { key: "o", header: "Change", render: (r) => r.op.replace(/_/g, " ") },
-            { key: "t", header: "Target", render: (r) => <code>{r.target}</code> },
-            { key: "p", header: "Property", render: (r) => r.property },
-            { key: "b", header: "Before", render: (r) => <span data-testid="diff-before">{r.before}</span> },
-            { key: "a", header: "After", render: (r) => <span data-testid="diff-after">{r.after}</span> },
-          ]}
-        />
+      <div data-testid="draft-diff" className="ax-diff">
+        {compact ? (
+          // Narrow panel: one card per change, so Before/After never clip or need sideways scrolling.
+          <ul className="ax-diffcards" aria-label={`Proposed changes (${rows.length})`}>
+            {rows.length === 0 && <li className="ax-muted">No changes.</li>}
+            {rows.map((r) => (
+              <li key={`${r.op}-${r.target}-${r.property}`} className="ax-diffcard">
+                <dl className="ax-diffcard__dl">
+                  <dt>Change</dt>
+                  <dd>{r.op.replace(/_/g, " ")}</dd>
+                  <dt>Target</dt>
+                  <dd>
+                    <code>{r.target}</code>
+                  </dd>
+                  <dt>Property</dt>
+                  <dd>{r.property}</dd>
+                  <dt>Before</dt>
+                  <dd>
+                    <span data-testid="diff-before">{r.before}</span>
+                  </dd>
+                  <dt>After</dt>
+                  <dd>
+                    <span data-testid="diff-after">{r.after}</span>
+                  </dd>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <DataTable
+            caption={`Proposed changes (${rows.length})`}
+            rowKey={(r: DiffRow) => `${r.op}-${r.target}-${r.property}`}
+            rows={rows}
+            columns={[
+              { key: "o", header: "Change", render: (r) => r.op.replace(/_/g, " ") },
+              { key: "t", header: "Target", render: (r) => <code>{r.target}</code> },
+              { key: "p", header: "Property", render: (r) => r.property },
+              { key: "b", header: "Before", render: (r) => <span data-testid="diff-before">{r.before}</span> },
+              { key: "a", header: "After", render: (r) => <span data-testid="diff-after">{r.after}</span> },
+            ]}
+          />
+        )}
       </div>
 
       {requester && open && !compact && (
