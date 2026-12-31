@@ -1182,6 +1182,7 @@ version = "0.1.0"
 dependencies = [
  "axiom-api",
  "axiom-authorization",
+ "axiom-automation-store-pg",
  "axiom-cloud",
  "axiom-cloud-gcp",
  "axiom-config",

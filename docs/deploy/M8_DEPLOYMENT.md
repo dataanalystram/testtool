@@ -10,7 +10,7 @@ release gate and stays **closed** until the owner authorises it (checklist at th
 | Artifact | Path | Notes |
 |---|---|---|
 | `axiom-server` | `crates/server/src/main.rs` | `serve` (API), `migrate` (migration role, advisory lock), `check-config` |
-| `axiom-worker` | `crates/server/src/bin/axiom-worker.rs` | outbox relay (lease-based claim), daily permit-ledger purge |
+| `axiom-worker` | `crates/server/src/bin/axiom-worker.rs` | outbox relay (lease-based claim), daily permit-ledger purge, automation runs (lease-based job queue) |
 | server / worker images | `deployment/docker/rust.Dockerfile` | multi-stage; runtime `distroless/cc-debian12:nonroot` pinned by digest; uid 65532; no shell |
 | web image | `deployment/docker/web.Dockerfile`, `nginx.conf.template` | static build, unprivileged nginx; CSP + `frame-ancestors 'none'` + HSTS as HTTP headers; same-origin `/api/` proxy |
 | full-stack compose | `deployment/compose/compose.full.yaml`, `full/` | PG18 + PgBouncer + Keycloak + server + worker + web (+ Floci GCP/AWS, floci-az, Azurite profiles) |
@@ -43,6 +43,7 @@ Process settings added by M8 (`crates/server/src/settings.rs`):
 | `AXIOM_RELAY_DATABASE_URL`, `AXIOM_OUTBOX_QUEUE`, `AXIOM_GCP_PROJECT` | - | worker outbox relay |
 | `AXIOM_WORKER_TENANTS` | empty | tenant UUIDs for the permit purge (the runtime role cannot list tenants) |
 | `AXIOM_PERMIT_RETENTION_DAYS` | 30 | 1-400 (database floor 1 day) |
+| `AXIOM_WORKER_AUTOMATION`, `AXIOM_AUTOMATION_POLL_SECS` | `on`, 5 | automation loop per tenant in `AXIOM_WORKER_TENANTS` |
 
 The API server declares its profile to `axiom_api::AppState::with_profile`, so the synthetic demo
 seed route exists only in local profiles. It also wires the back-channel logout revocation hub
@@ -111,8 +112,11 @@ stdout with correlation ids from the API; configuration errors log the violation
 * **Agents queue not started by the worker**: no hosted model adapter in this build makes live
   calls (`axiom_model_gateway::StubAdapter`), so planning jobs would only fail. The smoke e2e
   therefore checks agent registration/approval **refusals** without MFA, not a planned draft.
-* **Automation / outcomes workers**: no automation crate on main yet; outcomes has no background
-  queue. Nothing to run.
+* **Automation runs park at action execution**: the worker advances automation runs (triggers,
+  insight polling, timers, approvals), but approved action drafts are executed by the M5 agents
+  worker, which cannot be started without a model (it claims plan and execute jobs together).
+  Request to the agents owner: an execute-only claim so approved drafts run without a model.
+  Outcomes has no background queue (nothing to run).
 * **Outbox publisher wired for GCP Pub/Sub only.** AWS/Azure profiles must set
   `AXIOM_WORKER_OUTBOX=off` (the worker refuses otherwise). Pooled deployments need a shared topic;
   the tenant-data module creates per-tenant topics (fits silo/BYOC).

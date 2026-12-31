@@ -81,6 +81,9 @@ runs="$(grep '^axiom_permit_purge_runs_total' <<<"$wm" | awk '{print $2}')"
 tfail="$(grep '^axiom_permit_purge_tenant_failures_total' <<<"$wm" | awk '{print $2}')"
 check M8-SMOKE-20-worker-purge "$([ "${runs:-0}" -ge 1 ] && [ "${tfail:-1}" = 0 ]; echo $?)" "worker permit purge ran (runs=${runs:-0} tenant_failures=${tfail:-?})"
 
+acyc="$(grep '^axiom_automation_cycle_errors_total' <<<"$wm" | awk '{print $2}')"
+check M8-SMOKE-20b-worker-automation "$([ "${acyc:-0}" = 0 ] && grep -q 'axiom-worker running' <("${DC[@]}" logs --no-color worker 2>/dev/null); echo $?)" "automation loop running without cycle errors (errors=${acyc:-0})"
+
 # Migrations are idempotent and guarded.
 "${DC[@]}" run --rm --no-deps migrate >/tmp/migrate2.log 2>&1; rc=$?
 check M8-SMOKE-21-migrate-idempotent "$([ "$rc" = 0 ] && grep -q '"applied_now":"\[\]"\|applied_now.*\[\]' /tmp/migrate2.log; echo $?)" "second migrate run exits $rc with nothing applied"

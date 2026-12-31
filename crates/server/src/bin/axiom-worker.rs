@@ -10,6 +10,11 @@
 //! * **permit purge** (`AXIOM_PERMIT_PURGE`, default `on`): once a day at 03:15 UTC
 //!   (`axiom_authorization::durable::PERMIT_PURGE_SCHEDULE`) for each tenant in
 //!   `AXIOM_WORKER_TENANTS`, retention `AXIOM_PERMIT_RETENTION_DAYS` (default 30).
+//! * **automation** (`AXIOM_WORKER_AUTOMATION`, default `on`): for each tenant in
+//!   `AXIOM_WORKER_TENANTS` every `AXIOM_AUTOMATION_POLL_SECS` (default 5): ingest trigger
+//!   events, poll insights, wake waiting runs and advance due runs on the durable job queue
+//!   (`axiom_automation_store_pg::worker::Worker`, lease-based). Action drafts it proposes are
+//!   executed by the agents worker, which is not started (below), so approved action steps wait.
 //! * **agents queue**: not started. No hosted model adapter in this build makes live calls
 //!   (`axiom_model_gateway::StubAdapter`), so planning jobs would only fail; the gauge
 //!   `axiom_worker_agents_enabled` reports 0 until a provider adapter lands.
@@ -18,7 +23,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axiom_authorization::Enforcer;
 use axiom_authorization::durable::{PERMIT_RETENTION_DEFAULT_DAYS, run_permit_purge};
+use axiom_automation_store_pg::worker::Worker as AutomationWorker;
 use axiom_cloud::MessageQueueProvider;
 use axiom_cloud_gcp::{GcpEmulator, PubSubQueue};
 use axiom_config::{AppConfig, CloudProvider, EnvSnapshot, Redacted};
@@ -69,9 +76,15 @@ async fn main() -> ExitCode {
             return ExitCode::from(EXIT_CONFIG);
         }
     };
-    let (outbox_on, purge_on) = match (switch(&env, "AXIOM_WORKER_OUTBOX"), switch(&env, "AXIOM_PERMIT_PURGE")) {
-        (Ok(a), Ok(b)) => (a, b),
-        (Err(e), _) | (_, Err(e)) => return refuse(&e),
+    let (outbox_on, purge_on, automation_on) =
+        match (switch(&env, "AXIOM_WORKER_OUTBOX"), switch(&env, "AXIOM_PERMIT_PURGE"), switch(&env, "AXIOM_WORKER_AUTOMATION")) {
+            (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return refuse(&e),
+        };
+    let automation_poll = match env.get("AXIOM_AUTOMATION_POLL_SECS").map(str::parse::<u64>) {
+        None => 5,
+        Some(Ok(v)) if (1..=3600).contains(&v) => v,
+        Some(_) => return refuse("AXIOM_AUTOMATION_POLL_SECS: integer between 1 and 3600"),
     };
     let tenants: Vec<TenantId> = match parse_tenants(env.get("AXIOM_WORKER_TENANTS")) {
         Ok(t) => t,
@@ -199,6 +212,44 @@ async fn main() -> ExitCode {
             tracing::info!("outbox relay stopped");
         }));
     }
+    if automation_on {
+        let (m, stop) = (metrics.clone(), stop.clone());
+        let worker_id = format!("axiom-worker-{}", uuid::Uuid::new_v4().simple());
+        let automation = AutomationWorker::new(tdb.clone(), Enforcer::new(), &worker_id);
+        let tenants = tenants.clone();
+        tasks.push(tokio::spawn(async move {
+            tracing::info!(tenants = tenants.len(), poll_secs = automation_poll, "automation worker started");
+            loop {
+                if *stop.borrow() {
+                    break;
+                }
+                for t in &tenants {
+                    let tenant = t.as_uuid();
+                    let now = Utc::now();
+                    let cycle = async {
+                        automation.ingest(tenant, now).await?;
+                        automation.poll_insights(tenant, now).await?;
+                        automation.wake_waiting(tenant).await?;
+                        automation.run_until_idle(tenant, 50).await
+                    }
+                    .await;
+                    match cycle {
+                        Ok(done) => m.inc("axiom_automation_jobs_processed_total", done.len() as u64),
+                        Err(e) => {
+                            m.inc("axiom_automation_cycle_errors_total", 1);
+                            tracing::warn!(error = %e, "automation cycle failed for a tenant");
+                        }
+                    }
+                }
+                let mut s = stop.clone();
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(automation_poll)) => {}
+                    _ = s.changed() => {}
+                }
+            }
+            tracing::info!("automation worker stopped");
+        }));
+    }
     if purge_on {
         let (m, stop, tdb) = (metrics.clone(), stop.clone(), tdb.clone());
         let retain = ChronoDuration::days(retention_days);
@@ -238,7 +289,7 @@ async fn main() -> ExitCode {
             return ExitCode::from(EXIT_RUNTIME);
         }
     };
-    tracing::info!(profile = %cfg.profile, admin = %rt.admin_addr, outbox = outbox_on, purge = purge_on, "axiom-worker running");
+    tracing::info!(profile = %cfg.profile, admin = %rt.admin_addr, outbox = outbox_on, purge = purge_on, automation = automation_on, "axiom-worker running");
     let admin_app = admin::router(metrics.clone(), "worker");
     let _ = axum::serve(admin_listener, admin_app).with_graceful_shutdown(shutdown::wait(stop)).await;
     for t in tasks {

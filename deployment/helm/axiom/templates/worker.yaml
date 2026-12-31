@@ -54,6 +54,10 @@ spec:
               value: {{ ternary "on" "off" .Values.worker.permitPurge.enabled | quote }}
             - name: AXIOM_PERMIT_RETENTION_DAYS
               value: {{ .Values.worker.permitPurge.retentionDays | quote }}
+            - name: AXIOM_WORKER_AUTOMATION
+              value: {{ ternary "on" "off" .Values.worker.automation.enabled | quote }}
+            - name: AXIOM_AUTOMATION_POLL_SECS
+              value: {{ .Values.worker.automation.pollSecs | quote }}
             - name: AXIOM_WORKER_TENANTS
               value: {{ .Values.worker.tenants | quote }}
             - name: AXIOM_SHUTDOWN_DRAIN_SECS

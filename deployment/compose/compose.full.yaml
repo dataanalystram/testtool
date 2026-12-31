@@ -129,6 +129,7 @@ services:
       AXIOM_WORKER_OUTBOX: "off"
       AXIOM_PERMIT_PURGE: "on"
       AXIOM_PERMIT_PURGE_ON_START: "true"
+      AXIOM_WORKER_AUTOMATION: "on"
       AXIOM_WORKER_TENANTS: ${AXIOM_FULL_TENANTS:-}
     secrets: [axiom_binding_key]
     ports: ["127.0.0.1:9191:9090"]

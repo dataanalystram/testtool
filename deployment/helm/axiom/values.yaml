@@ -65,6 +65,7 @@ worker:
   replicas: 1
   outbox: { enabled: true, queue: "", gcpProject: "" }
   permitPurge: { enabled: true, retentionDays: 30 }
+  automation: { enabled: true, pollSecs: 5 }
   tenants: ""                  # comma-separated tenant UUIDs from the operator's tenant registry
   resources:
     requests: { cpu: 100m, memory: 128Mi }
