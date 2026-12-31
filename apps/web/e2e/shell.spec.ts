@@ -1,8 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_TENANT, expectAccessible, signIn, snap, watchPage } from "./helpers";
 
-/** Modules wired to the real M1 ontology API (covered by ontology.spec.ts); every other module is honestly pending. */
-const REAL_MODULES = new Set(["/ontology/studio", "/ontology/graph", "/ontology/entities", "/intelligence/financial", "/data/catalog", "/data/glossary", "/data/lineage"]);
+/** Modules wired to real APIs (ontology/catalog/workspace specs cover them); every other module is honestly pending. */
+const REAL_MODULES = new Set([
+  "/ontology/studio", "/ontology/graph", "/ontology/entities", "/intelligence/financial", "/intelligence/risk", "/data/catalog", "/data/glossary",
+  "/data/lineage", "/outcomes", "/agents", "/automation/approvals",
+]);
 
 const MODULE_PATHS: Array<[string, string]> = [
   ["/overview", "Executive Overview"], ["/outcomes", "Outcomes"], ["/ontology/studio", "Ontology Studio"], ["/ontology/graph", "Knowledge Graph"],
@@ -28,13 +31,14 @@ test("real Keycloak login (code + PKCE) → shell bound to token tenant; no toke
   const problems = watchPage(page);
   await signIn(page);
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-  await expect(page.getByTestId("backend-pending")).toContainText("GET /api/v1/feed (planned)");
+  await expect(page.getByTestId("triage")).toBeVisible();
+  await expect(page.locator('[data-module="home"][data-real="true"]')).toBeVisible();
   await expect(page.getByTestId("tenant-switcher")).toContainText(E2E_TENANT);
   await expect(page.getByTestId("mock-banner")).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.stringify({ l: { ...localStorage }, s: { ...sessionStorage } }));
   expect(stored).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}\./); // no JWTs persisted
   await expectAccessible(page, "home");
-  await snap(page, info, "02-home-real-pending");
+  await snap(page, info, "02-home-real-feed");
 
   await clientNav(page, "/platform/admin");
   await expect(page.getByTestId("session-tenant")).toHaveText(E2E_TENANT);
@@ -56,7 +60,7 @@ test("every module route renders an honest state and passes axe", async ({ page 
   for (const [path, title] of MODULE_PATHS) {
     await clientNav(page, path);
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    if (REAL_MODULES.has(path)) await expect(page.locator('[data-real="true"]')).toBeVisible();
+    if (REAL_MODULES.has(path)) await expect(page.locator('[data-real="true"]').first()).toBeVisible();
     else await expect(page.getByTestId("backend-pending")).toBeVisible();
     await expectAccessible(page, path);
   }

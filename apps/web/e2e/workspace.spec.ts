@@ -344,7 +344,8 @@ test("restricted user: hidden insights, outcomes and drafts never appear (UI + J
 
   // What the browser received never carries a finance-marked item.
   await expect.poll(() => api.some((a) => a.url.includes("/intelligence/insights"))).toBe(true);
-  const text = JSON.stringify(api.map((a) => a.body));
+  // Results of the M4/M5/M6 routes only (definition-level ontology reads legitimately name type markings).
+  const text = JSON.stringify(api.filter((a) => /\/api\/v1\/(intelligence\/(insights|analysis|customers)|outcomes|agents|feed)/.test(a.url)).map((a) => a.body));
   expect(text).not.toContain('"finance"');
   expect(text).not.toContain(OUTCOME);
   expect(text).not.toContain("exposure-reviewer");
