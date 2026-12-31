@@ -64,7 +64,11 @@ async fn discovery_and_describe() {
     assert_eq!(s.cursor_field.as_deref(), Some("SystemModstamp"));
     assert!(s.field("Synthetic_Tier__c").unwrap().custom);
     assert_eq!(s.field("ParentId").unwrap().references, vec!["Account"]);
-    assert!(s.relationships.iter().any(|r| r.to_object == "Account" && r.cardinality == Cardinality::ManyToOne && r.name.as_deref() == Some("Parent")));
+    assert!(
+        s.relationships
+            .iter()
+            .any(|r| r.to_object == "Account" && r.cardinality == Cardinality::ManyToOne && r.name.as_deref() == Some("Parent"))
+    );
     assert!(s.relationships.iter().any(|r| r.to_object == "Contact" && r.cardinality == Cardinality::OneToMany));
     let c = http(&server, AuthConfig::None, &[]).await;
     assert!(SalesforceConnector::new(c, "62.0").is_err(), "api version must look like v62.0");
@@ -121,9 +125,16 @@ async fn incremental_read_adds_tombstones_from_get_deleted() {
     let mut st = SyncState::initial("salesforce", "org-synthetic", "Account");
     st.watermark = Some(Watermark::Timestamp(since));
     store.save(&st).await.unwrap();
-    let r = sync_object(&sf, &sink, &store, "tenant-synthetic", &SyncOptions::new(ConnectionId::new("org-synthetic").unwrap(), "run-2"), "Account")
-        .await
-        .unwrap();
+    let r = sync_object(
+        &sf,
+        &sink,
+        &store,
+        "tenant-synthetic",
+        &SyncOptions::new(ConnectionId::new("org-synthetic").unwrap(), "run-2"),
+        "Account",
+    )
+    .await
+    .unwrap();
     assert_eq!((r.records, r.deleted), (1, 1));
     let del = sink.of_type(EVENT_RECORD_DELETED);
     assert_eq!(del[0].payload["record_id"], "001SYNTHETIC0002AAA");
@@ -136,7 +147,9 @@ async fn request_limit_exceeded_stops_without_retry() {
     Mock::given(method("GET"))
         .and(path(format!("/services/data/{V}/query")))
         .and(query_param_contains("q", "FROM Account ORDER BY"))
-        .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!([{"errorCode": "REQUEST_LIMIT_EXCEEDED", "message": "synthetic"}])))
+        .respond_with(
+            ResponseTemplate::new(403).set_body_json(serde_json::json!([{"errorCode": "REQUEST_LIMIT_EXCEEDED", "message": "synthetic"}])),
+        )
         .expect(1)
         .mount(&server)
         .await;
@@ -156,7 +169,9 @@ async fn foreign_next_records_url_is_refused() {
     let req = ReadRequest {
         object: "Account".into(),
         watermark: None,
-        page: Some(axiom_connector_sdk::pagination::PageToken::NextUrl("https://attacker.example.invalid/services/data/v62.0/query/x".into())),
+        page: Some(axiom_connector_sdk::pagination::PageToken::NextUrl(
+            "https://attacker.example.invalid/services/data/v62.0/query/x".into(),
+        )),
         page_size: 2000,
     };
     assert!(matches!(sf.read_page(&req).await, Err(ConnectorError::Pagination(_))));

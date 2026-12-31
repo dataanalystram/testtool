@@ -6,14 +6,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use serde_json::Value;
 
 pub fn field(name: &str, label: Option<&str>, data_type: &str, nullable: bool, custom: bool, references: Vec<String>) -> FieldSchema {
-    FieldSchema {
-        name: name.to_owned(),
-        label: label.map(str::to_owned),
-        data_type: data_type.to_owned(),
-        nullable,
-        custom,
-        references,
-    }
+    FieldSchema { name: name.to_owned(), label: label.map(str::to_owned), data_type: data_type.to_owned(), nullable, custom, references }
 }
 
 /// A record id from a JSON string or number.

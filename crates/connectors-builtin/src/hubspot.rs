@@ -38,7 +38,8 @@ use serde_json::{Value, json};
 use crate::common::{field, id_string, parse_timestamp, path_segment, shape};
 
 /// Standard CRM objects read by default (names accepted by the objects and search endpoints).
-pub const DEFAULT_STANDARD_OBJECTS: &[(&str, &str)] = &[("companies", "Company"), ("contacts", "Contact"), ("deals", "Deal"), ("tickets", "Ticket")];
+pub const DEFAULT_STANDARD_OBJECTS: &[(&str, &str)] =
+    &[("companies", "Company"), ("contacts", "Contact"), ("deals", "Deal"), ("tickets", "Ticket")];
 /// Documented page size limits.
 pub const LIST_MAX_LIMIT: u32 = 100;
 pub const SEARCH_MAX_LIMIT: u32 = 200;
@@ -186,7 +187,10 @@ impl Connector for HubSpotConnector {
             let custom = !p.get("hubspotDefined").and_then(Value::as_bool).unwrap_or(false);
             fields.push(field(name, p.get("label").and_then(Value::as_str), t, true, custom, vec![]));
         }
-        self.properties.lock().unwrap_or_else(|p| p.into_inner()).insert(object.to_owned(), fields.iter().map(|f| f.name.clone()).collect());
+        self.properties
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(object.to_owned(), fields.iter().map(|f| f.name.clone()).collect());
 
         let custom_schema = self.schemas.lock().unwrap_or_else(|p| p.into_inner()).get(object).cloned();
         let relationships = custom_schema
@@ -216,7 +220,9 @@ impl Connector for HubSpotConnector {
             cursor_field: Some(Self::cursor_property(object).to_owned()),
             fields,
             relationships,
-            vendor_metadata: custom_schema.map(|s| json!({"objectTypeId": s.get("objectTypeId"), "fullyQualifiedName": s.get("fullyQualifiedName")})).unwrap_or(Value::Null),
+            vendor_metadata: custom_schema
+                .map(|s| json!({"objectTypeId": s.get("objectTypeId"), "fullyQualifiedName": s.get("fullyQualifiedName")}))
+                .unwrap_or(Value::Null),
         })
     }
 

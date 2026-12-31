@@ -65,7 +65,8 @@ pub fn quote_ident(s: &str) -> String {
 
 /// `format_type()` output used in casts; catalog-derived, still checked.
 fn safe_type(t: &str) -> Result<&str, ConnectorError> {
-    let ok = !t.is_empty() && t.len() <= 128 && t.chars().all(|c| c.is_ascii_alphanumeric() || " _.,()[]\"".contains(c)) && !t.contains("--");
+    let ok =
+        !t.is_empty() && t.len() <= 128 && t.chars().all(|c| c.is_ascii_alphanumeric() || " _.,()[]\"".contains(c)) && !t.contains("--");
     if ok { Ok(t) } else { Err(ConnectorError::Source(format!("unsupported key type {t:?}"))) }
 }
 
@@ -83,7 +84,8 @@ impl PostgresConnector {
         }
         let me = Self { pool, manifest: crate::manifests::load(crate::manifests::POSTGRES)?, cfg };
         let mut tx = me.read_tx().await?;
-        let superuser: bool = sqlx::query_scalar("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetch_one(&mut *tx).await.map_err(src)?;
+        let superuser: bool =
+            sqlx::query_scalar("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetch_one(&mut *tx).await.map_err(src)?;
         if superuser {
             return Err(ConnectorError::Config("source login is a superuser; use a dedicated read-only role".into()));
         }
@@ -143,7 +145,13 @@ impl PostgresConnector {
         rows.iter().map(|r| Ok(KeyCol { name: r.try_get("name").map_err(src)?, sql_type: r.try_get("typ").map_err(src)? })).collect()
     }
 
-    async fn column(&self, tx: &mut Transaction<'static, Postgres>, schema: &str, table: &str, col: &str) -> Result<(KeyCol, bool), ConnectorError> {
+    async fn column(
+        &self,
+        tx: &mut Transaction<'static, Postgres>,
+        schema: &str,
+        table: &str,
+        col: &str,
+    ) -> Result<(KeyCol, bool), ConnectorError> {
         let r = sqlx::query(
             "SELECT a.attname::text AS name, format_type(a.atttypid, a.atttypmod) AS typ, a.attnotnull AS notnull
              FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -320,7 +328,8 @@ impl Connector for PostgresConnector {
         let pk_start = usize::from(cursor.is_some());
         for r in &rows {
             let doc: Value = r.try_get("doc").map_err(src)?;
-            let keys: Vec<String> = (0..order.len()).map(|i| r.try_get::<String, _>(format!("k{i}").as_str()).map_err(src)).collect::<Result<_, _>>()?;
+            let keys: Vec<String> =
+                (0..order.len()).map(|i| r.try_get::<String, _>(format!("k{i}").as_str()).map_err(src)).collect::<Result<_, _>>()?;
             let pk_vals = &keys[pk_start..];
             let id = if pk_vals.len() == 1 { pk_vals[0].clone() } else { json!(pk_vals).to_string() };
             let watermark = cursor.as_ref().map(|c| {
@@ -340,10 +349,11 @@ impl Connector for PostgresConnector {
     async fn count(&self, object: &str) -> Result<Option<u64>, ConnectorError> {
         let (schema, table) = self.split(object)?;
         let mut tx = self.read_tx().await?;
-        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {}.{}", quote_ident(schema), quote_ident(table))))
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(src)?;
+        let n: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {}.{}", quote_ident(schema), quote_ident(table))))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(src)?;
         tx.rollback().await.map_err(src)?;
         Ok(u64::try_from(n).ok())
     }

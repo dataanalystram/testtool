@@ -61,9 +61,9 @@ pub struct SalesforceConnector {
 }
 
 fn valid_version(v: &str) -> bool {
-    v.strip_prefix('v')
-        .and_then(|r| r.split_once('.'))
-        .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit()))
+    v.strip_prefix('v').and_then(|r| r.split_once('.')).is_some_and(|(a, b)| {
+        !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit())
+    })
 }
 
 /// SOQL identifiers come from describe; still refuse anything that is not a plain API name.
@@ -132,7 +132,12 @@ impl SalesforceConnector {
     }
 
     /// Ids updated in `[start, end]` (Get Updated; at most 30 days back).
-    pub async fn updated_ids(&self, object: &str, start: DateTime<Utc>, end: DateTime<Utc>) -> Result<(Vec<String>, Option<DateTime<Utc>>), ConnectorError> {
+    pub async fn updated_ids(
+        &self,
+        object: &str,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Result<(Vec<String>, Option<DateTime<Utc>>), ConnectorError> {
         let object = soql_ident(object)?;
         let req = HttpRequest::get(self.data_url(&format!("/sobjects/{object}/updated/"))?)
             .query("start", soql_datetime(start))
@@ -238,10 +243,7 @@ impl Connector for SalesforceConnector {
         if !select.iter().any(|s| s == "Id") {
             return Err(shape("describe without Id field"));
         }
-        self.described
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(object.to_owned(), Described { select, cursor: cursor.clone() });
+        self.described.lock().unwrap_or_else(|p| p.into_inner()).insert(object.to_owned(), Described { select, cursor: cursor.clone() });
         let custom = v.get("custom").and_then(Value::as_bool).unwrap_or(false);
         Ok(ObjectSchema {
             name: object.to_owned(),
@@ -287,7 +289,9 @@ impl Connector for SalesforceConnector {
                     }
                     soql.push_str(&format!(" ORDER BY {c} ASC"));
                 } else if incremental {
-                    return Err(ConnectorError::Unsupported(format!("{object} has no SystemModstamp/LastModifiedDate for incremental reads")));
+                    return Err(ConnectorError::Unsupported(format!(
+                        "{object} has no SystemModstamp/LastModifiedDate for incremental reads"
+                    )));
                 }
                 let v = self.http.send_json(&HttpRequest::get(self.data_url("/query")?).query("q", soql)).await?;
                 Ok(Page { items: Self::records(object, &v, d.cursor.as_deref())?, next: Self::query_next(&v, incremental) })
@@ -297,7 +301,8 @@ impl Connector for SalesforceConnector {
 
     async fn count(&self, object: &str) -> Result<Option<u64>, ConnectorError> {
         let object = soql_ident(object)?;
-        let v = self.http.send_json(&HttpRequest::get(self.data_url("/query")?).query("q", format!("SELECT COUNT() FROM {object}"))).await?;
+        let v =
+            self.http.send_json(&HttpRequest::get(self.data_url("/query")?).query("q", format!("SELECT COUNT() FROM {object}"))).await?;
         Ok(v.get("totalSize").and_then(Value::as_u64))
     }
 }

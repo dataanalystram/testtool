@@ -132,12 +132,14 @@ impl OpenApiConnector {
     /// `include`: object paths to expose (all eligible paths when `None`). An included path that
     /// is not an eligible list operation is an error, never silently dropped.
     pub fn new(http: HttpClient, manifest: ConnectorManifest, spec: &str, include: Option<&[&str]>) -> Result<Self, ConnectorError> {
-        let doc: Value = serde_norway::from_str(spec).map_err(|e| ConnectorError::Config(format!("OpenAPI document is not YAML/JSON: {e}")))?;
+        let doc: Value =
+            serde_norway::from_str(spec).map_err(|e| ConnectorError::Config(format!("OpenAPI document is not YAML/JSON: {e}")))?;
         let version = doc.get("openapi").and_then(Value::as_str).unwrap_or("");
         if !version.starts_with("3.") {
             return Err(ConnectorError::Config(format!("only OpenAPI 3.x documents are supported (got {version:?})")));
         }
-        let paths = doc.get("paths").and_then(Value::as_object).ok_or_else(|| ConnectorError::Config("OpenAPI document has no paths".into()))?;
+        let paths =
+            doc.get("paths").and_then(Value::as_object).ok_or_else(|| ConnectorError::Config("OpenAPI document has no paths".into()))?;
         let mut resources = BTreeMap::new();
         for (path, item) in paths {
             if path.contains('{') || !path.starts_with('/') {
@@ -219,12 +221,21 @@ impl Connector for OpenApiConnector {
     }
 
     async fn discover_objects(&self) -> Result<Vec<ObjectRef>, ConnectorError> {
-        Ok(self.resources.values().map(|r| ObjectRef { name: r.path.clone(), label: r.summary.clone(), kind: ObjectKind::Standard }).collect())
+        Ok(self
+            .resources
+            .values()
+            .map(|r| ObjectRef { name: r.path.clone(), label: r.summary.clone(), kind: ObjectKind::Standard })
+            .collect())
     }
 
     async fn describe_object(&self, object: &str) -> Result<ObjectSchema, ConnectorError> {
         let r = self.resource(object)?;
-        let required: Vec<&str> = r.item_schema.get("required").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let required: Vec<&str> = r
+            .item_schema
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         let mut fields: Vec<FieldSchema> = Vec::new();
         if let Some(props) = r.item_schema.get("properties").and_then(Value::as_object) {
             for (name, s) in props {

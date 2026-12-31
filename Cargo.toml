@@ -17,6 +17,7 @@ members = [
     "crates/cloud-azure",
     "crates/contracts",
     "crates/connector-sdk",
+    "crates/connectors-builtin",
     "tests/recovery",
     "tests/cloud-e2e",
 ]

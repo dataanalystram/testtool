@@ -10,7 +10,8 @@ use axiom_connectors_builtin::manifests::ALL;
 fn all_manifests_validate_and_are_read_only() {
     let v = ManifestValidator::new().unwrap();
     let dir = format!("{}/../../connectors/manifests", env!("CARGO_MANIFEST_DIR"));
-    let on_disk: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".yaml")).collect();
+    let on_disk: Vec<String> =
+        std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".yaml")).collect();
     assert_eq!(on_disk.len(), ALL.len(), "every manifest file is registered in manifests::ALL");
     for (name, text) in ALL {
         let m = v.validate_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));

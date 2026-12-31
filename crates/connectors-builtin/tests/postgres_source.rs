@@ -71,7 +71,8 @@ async fn postgres_source_read_only_discovery_keyset_and_incremental() {
     .await
     .unwrap();
 
-    let reader = PgPoolOptions::new().max_connections(2).connect_with(base.clone().database(&db).username(&role).password(&pw)).await.unwrap();
+    let reader =
+        PgPoolOptions::new().max_connections(2).connect_with(base.clone().database(&db).username(&role).password(&pw)).await.unwrap();
     let mut cfg = PgSourceConfig::default();
     cfg.cursors.insert("public.accounts".into(), "change_seq".into());
     cfg.cursors.insert("public.contacts".into(), "updated_at".into());
@@ -116,7 +117,8 @@ async fn postgres_source_read_only_discovery_keyset_and_incremental() {
     let page = pg.read_page(&ReadRequest { object: "public.contacts".into(), watermark: None, page: None, page_size: 10 }).await.unwrap();
     assert_eq!(page.items.len(), 2);
     let tok = page.items[1].watermark.clone().unwrap();
-    let inc = pg.read_page(&ReadRequest { object: "public.contacts".into(), watermark: Some(tok), page: None, page_size: 10 }).await.unwrap();
+    let inc =
+        pg.read_page(&ReadRequest { object: "public.contacts".into(), watermark: Some(tok), page: None, page_size: 10 }).await.unwrap();
     assert_eq!(inc.items.len(), 1);
     assert_eq!(inc.items[0].fields["email"], "b@example.invalid");
 

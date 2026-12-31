@@ -751,6 +751,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-connectors-builtin"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-cloud-local",
+ "axiom-connector-sdk",
+ "axiom-contracts",
+ "axiom-events",
+ "base64 0.22.1",
+ "chrono",
+ "proptest",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
 name = "axiom-contracts"
 version = "0.1.0"
 dependencies = [

@@ -178,7 +178,12 @@ impl FilesConnector {
         if !root.is_dir() {
             return Err(ConnectorError::Config("files root is not a directory".into()));
         }
-        Ok(Self { root, manifest: crate::manifests::load(crate::manifests::FILES)?, max_bytes: DEFAULT_MAX_FILE_BYTES, keys: HashMap::new() })
+        Ok(Self {
+            root,
+            manifest: crate::manifests::load(crate::manifests::FILES)?,
+            max_bytes: DEFAULT_MAX_FILE_BYTES,
+            keys: HashMap::new(),
+        })
     }
 
     pub fn with_key(mut self, file: &str, column: &str) -> Self {
@@ -210,7 +215,11 @@ impl FilesConnector {
     }
 
     fn path_of(&self, object: &str) -> Result<(PathBuf, Format), ConnectorError> {
-        let (name, fmt) = self.listing()?.into_iter().find(|(n, _)| n == object).ok_or_else(|| ConnectorError::Config(format!("unknown file {object:?}")))?;
+        let (name, fmt) = self
+            .listing()?
+            .into_iter()
+            .find(|(n, _)| n == object)
+            .ok_or_else(|| ConnectorError::Config(format!("unknown file {object:?}")))?;
         Ok((self.root.join(Path::new(&name)), fmt))
     }
 
@@ -236,7 +245,12 @@ impl FilesConnector {
                     .filter(|(_, r)| !(r.len() == 1 && r[0].is_empty()))
                     .map(|(i, r)| {
                         if r.len() != header.len() {
-                            return Err(ConnectorError::Decode(format!("{object}: row {} has {} fields, header has {}", i + 2, r.len(), header.len())));
+                            return Err(ConnectorError::Decode(format!(
+                                "{object}: row {} has {} fields, header has {}",
+                                i + 2,
+                                r.len(),
+                                header.len()
+                            )));
                         }
                         let mut m = Map::new();
                         for (h, v) in header.iter().zip(r) {
@@ -332,7 +346,10 @@ impl Connector for FilesConnector {
             .iter()
             .map(|r| {
                 let id = match key {
-                    Some(k) => r.get(k).and_then(id_string).ok_or_else(|| ConnectorError::Decode(format!("{}: row without key {k}", req.object)))?,
+                    Some(k) => r
+                        .get(k)
+                        .and_then(id_string)
+                        .ok_or_else(|| ConnectorError::Decode(format!("{}: row without key {k}", req.object)))?,
                     None => content_hash(r),
                 };
                 Ok(Record { object: req.object.clone(), id, fields: r.clone(), modified_at: None, watermark: None, deleted: false })
