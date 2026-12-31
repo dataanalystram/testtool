@@ -86,7 +86,6 @@ export function LineageView() {
   const types = useMemo(() => [...new Set(nodes.map((n) => String(n.asset_type ?? "asset")))].sort(), [nodes]);
   const canvasNodes: CanvasNode[] = useMemo(
     () => (g ? nodes.map((n) => ({ id: n.id, label: name(n), typeKey: String(n.asset_type ?? "asset"), hop: Math.abs(g.level.get(n.id) ?? 0), focus: n.id === g.focus })) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [g, nodes],
   );
   const canvasEdges: CanvasEdge[] = useMemo(() => edges.map((e) => ({ id: e.id, source: e.source, target: e.target, label: e.transformation ?? e.level, assertion: "fact" as const })), [edges]);
