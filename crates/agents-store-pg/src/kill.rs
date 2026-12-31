@@ -12,6 +12,10 @@ use crate::{StoreError, WORKER_PRINCIPAL};
 /// Tenant-wide scope.
 pub const ALL_AGENTS: &str = "*";
 
+/// Capability the API binds (after an Administer permit) to release a switch; the database
+/// trigger refuses a release without it.
+pub const ADMINISTER_CAPABILITY: &str = "agents.administer";
+
 /// Engage or release a switch. `actor` must be the transaction's bound principal.
 pub async fn set(tx: &mut TenantTx, scope: &str, engaged: bool, reason: &str, actor: &str) -> Result<(), StoreError> {
     let n = sqlx::query("UPDATE axiom.agent_kill_switches SET engaged = $2, reason = $3, changed_by = $4 WHERE scope = $1")

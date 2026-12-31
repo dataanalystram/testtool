@@ -22,7 +22,8 @@ use axiom_agents::policy::{AGENT, AGENT_DRAFT, AGENT_RUN, ONTOLOGY_ACTION};
 use axiom_agents::tools::ToolRegistry;
 use axiom_agents_store_pg::exec::{action_resource, apply_compensation, dry_run, published};
 use axiom_agents_store_pg::queue::{self, JobKind};
-use axiom_agents_store_pg::store::{self as astore, DraftRow};
+use axiom_agents_store_pg::store::{self as astore, DraftLabels, DraftRow};
+use axiom_agents_store_pg::worker::class_str;
 use axiom_agents_store_pg::{StoreError, kill, registry};
 use axiom_audit::{AuditEvent, Decision as AuditDecision, Outcome, append};
 use axiom_authorization::durable::APPROVE_CAPABILITY;
@@ -343,7 +344,13 @@ async fn set_kill(cx: Cx, scope: String, body: Bytes) -> Result<Json<Value>, Api
         return Err(cx.bad("reason must be 1..=2000 bytes"));
     }
     let res = plain(cx.tenant(), AGENT, Some(scope.clone()), Classification::Restricted);
-    let mut tx = cx.tx().await?;
+    // Administer is decided before a transaction carrying agents.administer is opened; the
+    // database refuses a release without that capability.
+    if !cx.allowed(Verb::Administer, &res) {
+        return Err(cx.deny(AGENT, Some(scope), "kill_switch", "administer_not_permitted".into()).await);
+    }
+    let bp = bound_principal(&cx.p).with_capability(kill::ADMINISTER_CAPABILITY);
+    let mut tx = cx.st.inner.tdb.begin_as(&cx.p.tenant_context(&cx.rid.0), &bp).await.map_err(|e| cx.internal(&e.to_string()))?;
     let policy_ref = cx.permit_durable(Verb::Administer, &res, "kill_switch", &mut tx).await?;
     if scope != kill::ALL_AGENTS && registry::current(&mut tx, &scope).await.map_err(|e| cx.internal(&e.to_string()))?.is_none() {
         let _ = tx.rollback().await;
@@ -546,8 +553,21 @@ async fn edit_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Json<
         }
     };
     let rationale = b.rationale.unwrap_or_else(|| d.rationale.clone());
+    // Labels recomputed from the edited parameters, never lower than the stored ones (the draft
+    // trigger enforces the same): reviewer visibility, Approve and Execute use these.
+    let class = class_str(Classification::parse(&d.classification).unwrap_or(Classification::Restricted).max(dr.classification));
+    let mut marks: BTreeSet<String> = d.markings.iter().cloned().collect();
+    marks.extend(dr.markings.iter().cloned());
+    let rank = |r: &str| match r {
+        "low" => 0,
+        "medium" => 1,
+        _ => 2,
+    };
+    let risk = if rank(&d.risk_class) >= rank(dr.risk_class) { d.risk_class.clone() } else { dr.risk_class.to_string() };
+    let labels = DraftLabels { classification: &class, markings: &marks, risk_class: &risk };
     if let Err(e) =
-        astore::edit_draft(&mut tx, id, b.version, &Value::Object(b.parameters.clone()), &rationale, &dr.plan.diff(), &dr.touched).await
+        astore::edit_draft(&mut tx, id, b.version, &Value::Object(b.parameters.clone()), &rationale, &dr.plan.diff(), &dr.touched, &labels)
+            .await
     {
         let _ = tx.rollback().await;
         return Err(cx.store_err(e, AGENT_DRAFT, Some(id.to_string()), "edit").await);
@@ -579,6 +599,22 @@ async fn decide_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Jso
     let event = DraftEvent::parse_decision(&b.decision).ok_or_else(|| cx.bad("decision must be approve, reject or request_changes"))?;
     if b.comment.as_ref().is_some_and(|c| c.len() > 2000) {
         return Err(cx.bad("comment must be at most 2000 bytes"));
+    }
+    if event == DraftEvent::Approve {
+        // MFA and the Approve decisions come BEFORE a transaction carrying the approve capability
+        // is opened (the capability is only ever bound for a caller who already passed them).
+        if !cx.p.mfa {
+            return Err(cx.deny(AGENT_DRAFT, Some(id.to_string()), "decide", "mfa_required".into()).await);
+        }
+        let mut pre = cx.tx().await?;
+        let (d, _) = load_visible(&cx, &mut pre, id, false).await?;
+        let _ = pre.rollback().await;
+        let class = Classification::parse(&d.classification).unwrap_or(Classification::Restricted);
+        let marks: BTreeSet<String> = d.markings.iter().cloned().collect();
+        let action_res = action_resource(cx.tenant(), Some(d.id), &d.requested_by, class, &marks);
+        if !cx.allowed(Verb::Approve, &draft_resource(cx.tenant(), &d)) || !cx.allowed(Verb::Approve, &action_res) {
+            return Err(cx.deny(AGENT_DRAFT, Some(id.to_string()), "decide", "approve_not_permitted".into()).await);
+        }
     }
     let mut tx = if event == DraftEvent::Approve { cx.approver_tx().await? } else { cx.tx().await? };
     let (d, role) = load_visible(&cx, &mut tx, id, true).await?;
@@ -699,7 +735,10 @@ struct CompensateBody {
 }
 
 /// Roll back an executed draft with its recorded compensation: a reviewer (MFA, not the
-/// requester) with Approve on the action; applied in the reviewer's transaction and audited.
+/// requester; also enforced by the draft trigger) with Approve on the action. Every inverse edit
+/// is version-checked, validated against the current ontology and authorised for the reviewer
+/// against the objects' CURRENT labels; any refusal rolls everything back (never a partial
+/// "compensated"). Applied in the reviewer's transaction and audited.
 async fn compensate_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
     cx.human_only()?;
     let id = cx.uuid(&id)?;
@@ -729,7 +768,8 @@ async fn compensate_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result
         .transpose()
         .map_err(|e| cx.internal(&e.to_string()))?
         .unwrap_or_default();
-    if let Err(e) = apply_compensation(&mut tx, id, &comps).await {
+    let policy = cx.enforcer().policy_for(cx.tenant());
+    if let Err(e) = apply_compensation(&mut tx, &policy, &cx.subject(), id, &comps, Utc::now()).await {
         let _ = tx.rollback().await;
         return Err(cx.store_err(e, ONTOLOGY_ACTION, Some(id.to_string()), "compensate").await);
     }
