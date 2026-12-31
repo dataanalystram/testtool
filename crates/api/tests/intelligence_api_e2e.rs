@@ -428,6 +428,7 @@ async fn intelligence_routes_http_security() {
 
     // IA-006 tenant header naming another tenant: 403 tenant_mismatch + deny audit, on every
     // intelligence route family.
+    let customer_path = format!("/v1/intelligence/customers/{customer}");
     let mut statuses = Vec::new();
     for (i, path) in [
         "/v1/intelligence/questions",
