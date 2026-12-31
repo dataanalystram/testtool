@@ -695,3 +695,74 @@ mod non_interference {
         }
     }
 }
+
+/// Benchmark (recorded, generous bound): the secure snapshot gate plus a full analysis over
+/// ~14,000 synthetic objects and ~12,000 links in one process, no database. Measured before any
+/// additional graph database is considered (directive section 10).
+#[test]
+fn benchmark_full_analysis_14k_objects() {
+    let def = definition();
+    let mut w = World::default();
+    for i in 0..2_000i64 {
+        let cur = if i % 3 == 0 { "EUR" } else { "GBP" };
+        let c = w.obj(
+            &format!("bc{i}"),
+            "customer",
+            "internal",
+            &[],
+            json!({"name": format!("Bench {i} (synthetic)"), "segment": "smb", "arr": 1_000 + i, "currency": cur, "health_score": i % 100}),
+        );
+        let k = w.obj(
+            &format!("bk{i}"),
+            "contract",
+            "internal",
+            &[],
+            json!({"name": format!("BK{i}"), "contract_value": 10_000 + i, "currency": cur, "end_date": day(i % 200), "status": "active"}),
+        );
+        w.link("contract_with", k, c, "fact", None);
+        for j in 0..3i64 {
+            let inv = w.obj(
+                &format!("bi{i}-{j}"),
+                "invoice",
+                "confidential",
+                &["finance"],
+                json!({"name": format!("BI{i}-{j}"), "amount": 100 + j, "currency": cur, "due_date": day(-j), "paid": j == 0, "days_overdue": j}),
+            );
+            w.link("invoice_for", inv, k, "fact", None);
+        }
+        let u = w.obj(
+            &format!("bu{i}"),
+            "product_usage",
+            "internal",
+            &[],
+            json!({"name": format!("BU{i}"), "period": day(-30), "active_users": i % 100, "licensed_users": 100}),
+        );
+        w.link("usage_of", u, c, "fact", None);
+        let p = w.obj(
+            &format!("bp{i}"),
+            "project",
+            "internal",
+            &[],
+            json!({"name": format!("BP{i}"), "status": if i % 7 == 0 { "delayed" } else { "on_track" }}),
+        );
+        w.link("delivers", p, k, "fact", None);
+    }
+    let fiona = sec(Classification::Confidential, &["finance"]);
+    let started = std::time::Instant::now();
+    let s = snap(&w, &fiona, &def);
+    let ctx = Ctx { snap: &s, sec: &fiona, def: Some(&def), as_of: as_of() };
+    let a = calc::analyse(&ctx, &NoModel).unwrap();
+    let feed = insights(&a, None);
+    let elapsed = started.elapsed();
+    println!(
+        "benchmark: objects={} links={} exposed={} insights={} elapsed_ms={}",
+        s.len(),
+        s.link_count(),
+        a.exposure.len(),
+        feed.len(),
+        elapsed.as_millis()
+    );
+    assert_eq!(s.len(), 14_000);
+    assert_eq!(s.link_count(), 12_000);
+    assert!(elapsed.as_secs() < 60, "analysis took {elapsed:?}");
+}
