@@ -99,11 +99,12 @@ pub async fn create(
 
 /// Recommendations of an outcome the reader may see, oldest first.
 pub async fn visible_for(conn: &mut PgConnection, r: &Reader, outcome: &str) -> Result<Vec<Recommendation>, Error> {
-    let rows = sqlx::query(&format!("SELECT {COLS} FROM axiom.outcome_recommendations WHERE outcome_name = $1 ORDER BY created_at, id LIMIT $2"))
-        .bind(outcome)
-        .bind(MAX_ROWS + 1)
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows =
+        sqlx::query(&format!("SELECT {COLS} FROM axiom.outcome_recommendations WHERE outcome_name = $1 ORDER BY created_at, id LIMIT $2"))
+            .bind(outcome)
+            .bind(MAX_ROWS + 1)
+            .fetch_all(&mut *conn)
+            .await?;
     let rows = bounded(rows, "recommendations")?;
     let mut out = Vec::new();
     for row in &rows {

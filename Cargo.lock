@@ -545,6 +545,8 @@ dependencies = [
  "axiom-intelligence-store-pg",
  "axiom-ontology",
  "axiom-ontology-store-pg",
+ "axiom-outcomes",
+ "axiom-outcomes-store-pg",
  "axiom-tenancy",
  "axiom-testkit",
  "axum",

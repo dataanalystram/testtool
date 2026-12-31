@@ -38,7 +38,12 @@ pub async fn report(
 }
 
 /// Report for a version the caller already holds (visible by construction).
-pub async fn report_for(conn: &mut PgConnection, sec: &SecurityContext, ov: OutcomeVersion, today: NaiveDate) -> Result<OutcomeReport, Error> {
+pub async fn report_for(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    ov: OutcomeVersion,
+    today: NaiveDate,
+) -> Result<OutcomeReport, Error> {
     let r = reader(sec);
     let obs = observations::visible_for(conn, &r, &ov.name, ov.version).await?;
     let acts = actions::visible_for(conn, &r, &ov.name).await?;

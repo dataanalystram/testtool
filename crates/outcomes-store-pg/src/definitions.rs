@@ -133,7 +133,12 @@ pub async fn save(conn: &mut PgConnection, sec: &SecurityContext, body: &[u8]) -
 }
 
 /// One version (`None` = newest). `None` when missing or hidden (indistinguishable).
-pub async fn get(conn: &mut PgConnection, sec: &SecurityContext, name: &str, version: Option<i32>) -> Result<Option<OutcomeVersion>, Error> {
+pub async fn get(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    name: &str,
+    version: Option<i32>,
+) -> Result<Option<OutcomeVersion>, Error> {
     let row = sqlx::query(&format!(
         "SELECT {COLS} FROM axiom.outcome_definitions WHERE name = $1 AND ($2::integer IS NULL OR version = $2) ORDER BY version DESC LIMIT 1"
     ))
@@ -148,9 +153,10 @@ pub async fn get(conn: &mut PgConnection, sec: &SecurityContext, name: &str, ver
 
 /// The newest version of every outcome whose newest version the caller may see.
 pub async fn list(conn: &mut PgConnection, sec: &SecurityContext) -> Result<Vec<OutcomeVersion>, Error> {
-    let rows = sqlx::query(&format!("SELECT DISTINCT ON (name) {COLS} FROM axiom.outcome_definitions ORDER BY name, version DESC LIMIT 1000"))
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows =
+        sqlx::query(&format!("SELECT DISTINCT ON (name) {COLS} FROM axiom.outcome_definitions ORDER BY name, version DESC LIMIT 1000"))
+            .fetch_all(&mut *conn)
+            .await?;
     let mut out = Vec::new();
     for r in &rows {
         let (v, markings) = from_row(r)?;

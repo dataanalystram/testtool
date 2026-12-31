@@ -104,12 +104,18 @@ pub async fn save(conn: &mut PgConnection, sec: &SecurityContext, body: &[u8]) -
 }
 
 /// One version (`None` = newest). `None` when missing or hidden.
-pub async fn get(conn: &mut PgConnection, sec: &SecurityContext, name: &str, version: Option<i32>) -> Result<Option<ContractVersion>, Error> {
-    let row = sqlx::query(&format!("{SELECT} WHERE c.name = $1 AND ($2::integer IS NULL OR c.version = $2) ORDER BY c.version DESC LIMIT 1"))
-        .bind(name)
-        .bind(version)
-        .fetch_optional(&mut *conn)
-        .await?;
+pub async fn get(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    name: &str,
+    version: Option<i32>,
+) -> Result<Option<ContractVersion>, Error> {
+    let row =
+        sqlx::query(&format!("{SELECT} WHERE c.name = $1 AND ($2::integer IS NULL OR c.version = $2) ORDER BY c.version DESC LIMIT 1"))
+            .bind(name)
+            .bind(version)
+            .fetch_optional(&mut *conn)
+            .await?;
     let Some(row) = row else { return Ok(None) };
     let c = from_row(&row)?;
     Ok(visible(sec, &c).then_some(c))

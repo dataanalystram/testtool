@@ -151,10 +151,8 @@ pub async fn reverse(conn: &mut PgConnection, sec: &SecurityContext, id: Uuid, r
         return Err(Error::Invalid(vec![Issue::new("reason", "1..=500 printable characters")]));
     }
     let e = get(conn, sec, id).await?.ok_or(Error::NotFound)?;
-    let reversed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.value_ledger WHERE reverses = $1)")
-        .bind(id)
-        .fetch_one(&mut *conn)
-        .await?;
+    let reversed: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.value_ledger WHERE reverses = $1)").bind(id).fetch_one(&mut *conn).await?;
     if reversed {
         return Err(Error::Conflict("this entry is already reversed".into()));
     }
@@ -164,13 +162,12 @@ pub async fn reverse(conn: &mut PgConnection, sec: &SecurityContext, id: Uuid, r
 
 /// Entries the reader may see (optionally of one outcome), in sequence order.
 pub async fn visible(conn: &mut PgConnection, r: &Reader, outcome: Option<&str>) -> Result<Vec<LedgerEntry>, Error> {
-    let rows = sqlx::query(&format!(
-        "SELECT {COLS} FROM axiom.value_ledger WHERE ($1::text IS NULL OR outcome_name = $1) ORDER BY seq LIMIT $2"
-    ))
-    .bind(outcome)
-    .bind(MAX_ROWS + 1)
-    .fetch_all(&mut *conn)
-    .await?;
+    let rows =
+        sqlx::query(&format!("SELECT {COLS} FROM axiom.value_ledger WHERE ($1::text IS NULL OR outcome_name = $1) ORDER BY seq LIMIT $2"))
+            .bind(outcome)
+            .bind(MAX_ROWS + 1)
+            .fetch_all(&mut *conn)
+            .await?;
     let rows = bounded(rows, "ledger entries")?;
     let mut out = Vec::new();
     for row in &rows {
@@ -183,7 +180,11 @@ pub async fn visible(conn: &mut PgConnection, r: &Reader, outcome: Option<&str>)
 }
 
 /// Per-currency totals over the entries the caller may see.
-pub async fn totals(conn: &mut PgConnection, sec: &SecurityContext, outcome: Option<&str>) -> Result<BTreeMap<String, CurrencyTotals>, Error> {
+pub async fn totals(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    outcome: Option<&str>,
+) -> Result<BTreeMap<String, CurrencyTotals>, Error> {
     let entries = visible(conn, &reader(sec), outcome).await?;
     Ok(engine::totals(&entries)?)
 }

@@ -23,7 +23,9 @@ use axiom_ontology::{OntologyError, SecurityContext};
 use axiom_outcomes::actions::ActionTakenEvent;
 use axiom_outcomes::feed::FeedStatus;
 use axiom_outcomes_store_pg::recommendations::NewRecommendation;
-use axiom_outcomes_store_pg::{Error as StoreError, actions, analysis, contracts, definitions, feed, ledger, observations, reader, recommendations};
+use axiom_outcomes_store_pg::{
+    Error as StoreError, actions, analysis, contracts, definitions, feed, ledger, observations, reader, recommendations,
+};
 use axiom_tenancy::TenantTx;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -84,9 +86,12 @@ fn store_err(rid: &RequestId, e: StoreError) -> ApiError {
         StoreError::Unprocessable(m) => ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "unprocessable", m, rid),
         StoreError::Intel(e) => match *e {
             axiom_intelligence_store_pg::Error::Intel(IntelError::Invalid(issues))
-            | axiom_intelligence_store_pg::Error::Ontology(OntologyError::Invalid(issues)) => {
-                ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed", serde_json::to_string(&issues).unwrap_or_default(), rid)
-            }
+            | axiom_intelligence_store_pg::Error::Ontology(OntologyError::Invalid(issues)) => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validation_failed",
+                serde_json::to_string(&issues).unwrap_or_default(),
+                rid,
+            ),
             axiom_intelligence_store_pg::Error::Ontology(OntologyError::TooLarge(m)) => {
                 ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "query_too_large", m, rid)
             }
@@ -107,18 +112,28 @@ async fn check<T>(
 ) -> Result<T, ApiError> {
     match r {
         Ok(v) => Ok(v),
-        Err(e) => {
-            if let StoreError::Forbidden(_) = &e {
-                audit_denial(st, &p.tenant_context(&rid.0), what.0, what.1, what.2, "outcomes_rule".into()).await;
-            }
-            Err(store_err(rid, e))
-        }
+        Err(e) => Err(fail(st, p, rid, what, e).await),
     }
+}
+
+async fn fail(st: &AppState, p: &Principal, rid: &RequestId, what: (&str, Option<String>, &str), e: StoreError) -> ApiError {
+    if let StoreError::Forbidden(_) = &e {
+        audit_denial(st, &p.tenant_context(&rid.0), what.0, what.1, what.2, "outcomes_rule".into()).await;
+    }
+    store_err(rid, e)
 }
 
 /// Central authorisation for a type-level operation: a bound permit, redeemed once; a refusal
 /// is audited (in its own transaction) and answered 403.
-async fn require(st: &AppState, p: &Principal, rid: &RequestId, verb: Verb, rtype: &str, audit_rtype: &str, action_name: &str) -> Result<String, ApiError> {
+async fn require(
+    st: &AppState,
+    p: &Principal,
+    rid: &RequestId,
+    verb: Verb,
+    rtype: &str,
+    audit_rtype: &str,
+    action_name: &str,
+) -> Result<String, ApiError> {
     let subject = subject_for(p);
     let resource = Resource {
         tenant_id: p.tenant_id.as_uuid(),
@@ -251,7 +266,9 @@ async fn get_outcome(
     let today = day(&rid, q.as_of.as_deref())?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
-    let rep = check(&st, &p, &rid, ("outcome", Some(name.clone()), "read"), analysis::report(tx.conn(), &sec, &name, q.version, today).await).await?;
+    let rep =
+        check(&st, &p, &rid, ("outcome", Some(name.clone()), "read"), analysis::report(tx.conn(), &sec, &name, q.version, today).await)
+            .await?;
     let Some(rep) = rep else {
         let _ = tx.rollback().await;
         return Err(not_found(&rid));
@@ -272,7 +289,9 @@ async fn measure(
     let policy = require_write(&st, &p, &rid, "outcome", "measure").await?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
-    let m = check(&st, &p, &rid, ("outcome", Some(name.clone()), "measure"), observations::measure(tx.conn(), &sec, &name, q.version).await).await?;
+    let m =
+        check(&st, &p, &rid, ("outcome", Some(name.clone()), "measure"), observations::measure(tx.conn(), &sec, &name, q.version).await)
+            .await?;
     audit_and_commit(tx, &rid, allow("outcome", Some(format!("{}@{}", m.outcome, m.outcome_version)), "measure", policy)).await?;
     Ok((StatusCode::CREATED, Json(json!({"measurement": m}))))
 }
@@ -313,8 +332,14 @@ async fn create_recommendation(
     let today = day(&rid, q.as_of.as_deref())?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
-    let r = check(&st, &p, &rid, ("outcome", Some(name.clone()), "recommend"), recommendations::create(tx.conn(), &sec, &name, &req, today).await)
-        .await?;
+    let r = check(
+        &st,
+        &p,
+        &rid,
+        ("outcome", Some(name.clone()), "recommend"),
+        recommendations::create(tx.conn(), &sec, &name, &req, today).await,
+    )
+    .await?;
     audit_and_commit(tx, &rid, allow("outcome_recommendation", Some(r.id.to_string()), "create", policy)).await?;
     Ok((StatusCode::CREATED, Json(json!({"recommendation": r}))))
 }
@@ -339,11 +364,15 @@ async fn ingest_action(
             let _ = tx.rollback().await;
             return Err(ApiError::new(StatusCode::CONFLICT, "idempotency_key_reused", m, &rid));
         }
-        Err(e) => return Err(check(&st, &p, &rid, ("outcome_action", Some(ev.event_id.to_string()), "ingest"), Err(e)).await.err().unwrap_or_else(|| not_found(&rid))),
+        Err(e) => return Err(fail(&st, &p, &rid, ("outcome_action", Some(ev.event_id.to_string()), "ingest"), e).await),
     };
     let status = if r.created { StatusCode::CREATED } else { StatusCode::OK };
-    audit_and_commit(tx, &rid, allow("outcome_action", Some(r.action.id.to_string()), if r.created { "ingest" } else { "ingest_replay" }, policy))
-        .await?;
+    audit_and_commit(
+        tx,
+        &rid,
+        allow("outcome_action", Some(r.action.id.to_string()), if r.created { "ingest" } else { "ingest_replay" }, policy),
+    )
+    .await?;
     Ok((status, Json(json!({"action": r.action, "created": r.created}))))
 }
 
@@ -393,7 +422,8 @@ async fn get_contract(
     let policy = require_read(&st, &p, &rid, "outcome_contract", "read").await?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
-    let c = check(&st, &p, &rid, ("outcome_contract", Some(name.clone()), "read"), contracts::get(tx.conn(), &sec, &name, q.version).await).await?;
+    let c = check(&st, &p, &rid, ("outcome_contract", Some(name.clone()), "read"), contracts::get(tx.conn(), &sec, &name, q.version).await)
+        .await?;
     let Some(c) = c else {
         let _ = tx.rollback().await;
         return Err(not_found(&rid));
@@ -414,7 +444,9 @@ async fn approve_contract(
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
     let id = format!("{name}@{version}");
-    let c = check(&st, &p, &rid, ("outcome_contract", Some(id.clone()), "approve"), contracts::approve(tx.conn(), &sec, &name, version).await).await?;
+    let c =
+        check(&st, &p, &rid, ("outcome_contract", Some(id.clone()), "approve"), contracts::approve(tx.conn(), &sec, &name, version).await)
+            .await?;
     let ev = allow("outcome_contract", Some(id), "approve", policy).result_state(c.spec_sha256.as_bytes());
     audit_and_commit(tx, &rid, ev).await?;
     Ok(Json(json!({"contract": c})))
@@ -433,7 +465,8 @@ async fn list_ledger(
     let policy = require_read(&st, &p, &rid, "value_ledger", "list").await?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
-    let v = check(&st, &p, &rid, ("value_ledger", None, "list"), ledger::visible(tx.conn(), &reader(&sec), q.outcome.as_deref()).await).await?;
+    let v =
+        check(&st, &p, &rid, ("value_ledger", None, "list"), ledger::visible(tx.conn(), &reader(&sec), q.outcome.as_deref()).await).await?;
     audit_and_commit(tx, &rid, allow("value_ledger", q.outcome, "list", policy)).await?;
     Ok(Json(json!({"entries": v})))
 }
@@ -548,7 +581,9 @@ async fn reverse_entry(
     let req: ReverseReq = parse(&rid, &body)?;
     let sec = sec_for(&st, &p);
     let mut tx = begin(&st, &p, &rid).await?;
-    let e = check(&st, &p, &rid, ("value_ledger", Some(id.to_string()), "reverse"), ledger::reverse(tx.conn(), &sec, id, &req.reason).await).await?;
+    let e =
+        check(&st, &p, &rid, ("value_ledger", Some(id.to_string()), "reverse"), ledger::reverse(tx.conn(), &sec, id, &req.reason).await)
+            .await?;
     audit_and_commit(tx, &rid, allow("value_ledger", Some(e.id.to_string()), "reverse", policy)).await?;
     Ok((StatusCode::CREATED, Json(json!({"entry": e}))))
 }
@@ -594,7 +629,9 @@ async fn set_feed_state(
     let today = day(rid, as_of)?;
     let sec = sec_for(st, p);
     let mut tx = begin(st, p, rid).await?;
-    let it = check(st, p, rid, ("feed", Some(id.to_string()), action), feed::set_state(tx.conn(), &sec, id, status, remind_at, today).await).await?;
+    let it =
+        check(st, p, rid, ("feed", Some(id.to_string()), action), feed::set_state(tx.conn(), &sec, id, status, remind_at, today).await)
+            .await?;
     audit_and_commit(tx, rid, allow("feed", Some(id.to_string()), action, policy)).await?;
     Ok(Json(json!({"item": it})))
 }
