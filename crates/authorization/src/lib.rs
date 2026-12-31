@@ -32,7 +32,12 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub mod enforcer;
-pub use enforcer::{Approval, ApprovalRequest, Authorized, Denied, Enforcer, POLICY_RESOURCE, Permit, PermitBinding, PermitError};
+pub use enforcer::{
+    Approval, ApprovalRequest, Authorized, Denied, Enforcer, POLICY_RESOURCE, Permit, PermitBinding, PermitError, SealedPermit,
+};
+/// PostgreSQL-backed permit ledger and approval store (feature `pg`).
+#[cfg(feature = "pg")]
+pub mod durable;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -88,6 +93,10 @@ impl Verb {
     ];
     pub fn is_mutating(self) -> bool {
         !matches!(self, Verb::Read | Verb::List)
+    }
+    /// Parse a wire name.
+    pub fn parse(s: &str) -> Option<Verb> {
+        Verb::ALL.into_iter().find(|v| v.as_str() == s)
     }
     /// Wire name (same as serde).
     pub fn as_str(self) -> &'static str {
@@ -463,7 +472,7 @@ pub struct PolicySet {
     pub cross_tenant: Vec<CrossTenantGrant>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     Allowed,
@@ -487,7 +496,7 @@ pub enum Reason {
     ExpandAccessRequiresHuman,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Obligations {
     /// None = all requested fields visible.
     pub visible_fields: Option<BTreeSet<String>>,
@@ -495,7 +504,7 @@ pub struct Obligations {
     pub dry_run_only: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub allowed: bool,
     pub reason: Reason,

@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
 use rand::RngCore;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ use crate::{
 pub const POLICY_RESOURCE: &str = "policy";
 
 /// Everything a permit is bound to. Readable, never writable from outside this module.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermitBinding {
     pub permit_id: Uuid,
     pub principal: String,
@@ -76,6 +76,42 @@ impl Permit {
     }
     pub fn binding(&self) -> &PermitBinding {
         &self.binding
+    }
+    /// Seal the permit for hand-over to another API instance or a job (delayed execution). The
+    /// sealed form is still bound to exactly one operation, still expires, and is single-use
+    /// across every instance ONLY when redeemed through the PostgreSQL ledger
+    /// (`Enforcer::redeem_durable`, feature `pg`). Instances must share the permit key
+    /// ([`Enforcer::with_key`]) to unseal it.
+    pub fn seal(self) -> SealedPermit {
+        let wire = SealedWire { binding: self.binding, decision: self.decision, mac: self.mac };
+        SealedPermit(hex::encode(serde_json::to_vec(&wire).unwrap_or_default()))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct SealedWire {
+    binding: PermitBinding,
+    decision: Decision,
+    mac: String,
+}
+
+/// A permit in transit (hex of its JSON). Carries no secret: its MAC only verifies under the
+/// shared permit key. Never log it (it is a bearer capability for one operation).
+#[derive(Clone, PartialEq, Eq)]
+pub struct SealedPermit(String);
+
+impl SealedPermit {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+    pub fn from_string(s: String) -> Self {
+        Self(s)
+    }
+}
+
+impl fmt::Debug for SealedPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SealedPermit(<redacted>)")
     }
 }
 
@@ -218,9 +254,17 @@ fn is_sensitive(a: &Action, r: &Resource) -> bool {
 }
 
 impl Enforcer {
+    /// An enforcer with a fresh random permit key (permits verify only in this process).
     pub fn new() -> Self {
         let mut key = [0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut key);
+        Self::with_key(key)
+    }
+
+    /// An enforcer with a permit key shared by every API instance of a deployment (from the
+    /// secret manager), so sealed permits can be redeemed on another instance. Single use across
+    /// instances is then guaranteed only by the durable ledger (`redeem_durable`).
+    pub fn with_key(key: [u8; 32]) -> Self {
         Self {
             inner: Arc::new(Inner {
                 policies: RwLock::new(HashMap::new()),
@@ -293,13 +337,30 @@ impl Enforcer {
 
     /// Decide and, on allow, issue a permit bound to exactly this operation.
     pub fn check(&self, subject: &Subject, action: &Action, resource: &Resource, ctx: &RequestContext) -> Result<Permit, Denied> {
-        if self.inner.policies.is_poisoned() {
-            return Err(deny(Reason::NoMatchingGrant, "enforcer-poisoned"));
-        }
         if let Some(r) = ctx.approval_ref.as_deref()
             && self.approval_matches(r, subject, action, resource, ctx.now).is_err()
         {
             return Err(deny(Reason::ApprovalRequired, "approval-invalid"));
+        }
+        self.issue(subject, action, resource, ctx)
+    }
+
+    /// Rebuild a sealed permit. Fails unless its MAC verifies under this enforcer's key; the
+    /// binding is then checked again at redemption like any permit.
+    pub fn unseal(&self, sealed: &SealedPermit) -> Result<Permit, PermitError> {
+        let bytes = hex::decode(sealed.as_str()).map_err(|_| PermitError::Forged)?;
+        let wire: SealedWire = serde_json::from_slice(&bytes).map_err(|_| PermitError::Forged)?;
+        let expected = self.sign(&wire.binding, &wire.decision);
+        if Sha256::digest(expected.as_bytes()) != Sha256::digest(wire.mac.as_bytes()) {
+            return Err(PermitError::Forged);
+        }
+        Ok(Permit { binding: wire.binding, decision: wire.decision, mac: wire.mac })
+    }
+
+    /// Decision + permit issuance once any approval reference has been verified by the caller.
+    pub(crate) fn issue(&self, subject: &Subject, action: &Action, resource: &Resource, ctx: &RequestContext) -> Result<Permit, Denied> {
+        if self.inner.policies.is_poisoned() {
+            return Err(deny(Reason::NoMatchingGrant, "enforcer-poisoned"));
         }
         let (policy, version) = self.installed(subject.tenant_id);
         let d = authorize(&policy, subject, action, resource, ctx);
@@ -385,6 +446,23 @@ impl Enforcer {
         resource: &Resource,
         ctx: &RequestContext,
     ) -> Result<Authorized, PermitError> {
+        let approval = |r: &str| self.approval_matches(r, subject, action, resource, ctx.now);
+        let auth = self.redeem_unrecorded(permit, subject, action, resource, ctx, &approval)?;
+        self.record_in_memory(&auth.binding, ctx.now)?;
+        Ok(auth)
+    }
+
+    /// Verify + revalidate without consuming. `approval` re-checks `ctx.approval_ref` against the
+    /// approval store in use (memory or PostgreSQL).
+    pub(crate) fn redeem_unrecorded(
+        &self,
+        permit: Permit,
+        subject: &Subject,
+        action: &Action,
+        resource: &Resource,
+        ctx: &RequestContext,
+        approval: &dyn Fn(&str) -> Result<(), PermitError>,
+    ) -> Result<Authorized, PermitError> {
         self.verify(&permit, subject, action, resource, ctx)?;
         let (policy, version) = self.installed(subject.tenant_id);
         let stale = version != permit.binding.policy_version;
@@ -393,7 +471,7 @@ impl Enforcer {
         let revalidated = stale || delayed || is_sensitive(action, resource);
         if revalidated {
             if let Some(r) = ctx.approval_ref.as_deref() {
-                self.approval_matches(r, subject, action, resource, ctx.now).map_err(|_| PermitError::Revoked(Reason::ApprovalRequired))?;
+                approval(r).map_err(|_| PermitError::Revoked(Reason::ApprovalRequired))?;
             }
             let fresh = authorize(&policy, subject, action, resource, ctx);
             if !fresh.allowed {
@@ -401,17 +479,24 @@ impl Enforcer {
             }
             obligations = fresh.obligations;
         }
-        {
-            let mut ledger = self.inner.ledger.lock().map_err(|_| PermitError::AlreadyRedeemed)?;
-            let now = ctx.now;
-            ledger.retain(|_, exp| *exp > now - Duration::minutes(5));
-            if ledger.insert(permit.binding.permit_id, permit.binding.expires_at).is_some() {
-                return Err(PermitError::AlreadyRedeemed);
-            }
-        }
         let mut binding = permit.binding;
         binding.policy_version = version;
         Ok(Authorized { binding, obligations, revalidated })
+    }
+
+    /// The per-process single-use ledger (first line; the durable ledger is authoritative).
+    pub(crate) fn record_in_memory(&self, b: &PermitBinding, now: DateTime<Utc>) -> Result<(), PermitError> {
+        let mut ledger = self.inner.ledger.lock().map_err(|_| PermitError::AlreadyRedeemed)?;
+        ledger.retain(|_, exp| *exp > now - Duration::minutes(5));
+        if ledger.insert(b.permit_id, b.expires_at).is_some() {
+            return Err(PermitError::AlreadyRedeemed);
+        }
+        Ok(())
+    }
+
+    /// Default lifetime of a recorded approval.
+    pub fn approval_ttl(&self) -> Duration {
+        self.inner.approval_ttl
     }
 
     /// Record a human approval. `approver_permit` must be an `Approve` permit on the same
@@ -425,19 +510,7 @@ impl Enforcer {
         resource: &Resource,
         ctx: &RequestContext,
     ) -> Result<String, PermitError> {
-        if approver.kind != SubjectKind::Human || !approver.mfa || approver.on_behalf_of.is_some() {
-            return Err(PermitError::ApprovalRejected("approver must be an MFA-authenticated human acting for themselves"));
-        }
-        if approver.id == request.requester {
-            return Err(PermitError::ApprovalRejected("requester cannot approve their own request"));
-        }
-        if approver.tenant_id != request.tenant_id
-            || resource.tenant_id != request.tenant_id
-            || resource.resource_type != request.resource_type
-            || resource.id != request.resource_id
-        {
-            return Err(PermitError::ApprovalRejected("approval must target the requested resource in the approver's tenant"));
-        }
+        validate_approver(approver, &request, resource)?;
         self.redeem(approver_permit, approver, &Action::new(Verb::Approve, &request.resource_type), resource, ctx)?;
         let approval_ref = format!("apr_{}", Uuid::new_v4().simple());
         let a = Approval {
@@ -468,18 +541,41 @@ impl Enforcer {
     fn approval_matches(&self, r: &str, s: &Subject, a: &Action, res: &Resource, now: DateTime<Utc>) -> Result<(), PermitError> {
         let g = self.inner.approvals.read().map_err(|_| PermitError::ApprovalRejected("store unavailable"))?;
         let ap = g.get(r).ok_or(PermitError::ApprovalRejected("unknown approval"))?;
-        let q = &ap.request;
-        let ok = !ap.revoked
-            && now < ap.expires_at
-            && q.requester == s.id
-            && q.tenant_id == s.tenant_id
-            && q.tenant_id == res.tenant_id
-            && q.resource_type == res.resource_type
-            && q.resource_id == res.id
-            && q.verb == a.verb
-            && ap.approver != s.id;
-        if ok { Ok(()) } else { Err(PermitError::ApprovalRejected("approval does not cover this operation")) }
+        approval_covers(ap, s, a, res, now)
     }
+}
+
+/// The approver rules shared by the in-memory and durable stores.
+pub(crate) fn validate_approver(approver: &Subject, request: &ApprovalRequest, resource: &Resource) -> Result<(), PermitError> {
+    if approver.kind != SubjectKind::Human || !approver.mfa || approver.on_behalf_of.is_some() {
+        return Err(PermitError::ApprovalRejected("approver must be an MFA-authenticated human acting for themselves"));
+    }
+    if approver.id == request.requester {
+        return Err(PermitError::ApprovalRejected("requester cannot approve their own request"));
+    }
+    if approver.tenant_id != request.tenant_id
+        || resource.tenant_id != request.tenant_id
+        || resource.resource_type != request.resource_type
+        || resource.id != request.resource_id
+    {
+        return Err(PermitError::ApprovalRejected("approval must target the requested resource in the approver's tenant"));
+    }
+    Ok(())
+}
+
+/// Whether a recorded approval covers exactly this requester, resource and verb, now.
+pub(crate) fn approval_covers(ap: &Approval, s: &Subject, a: &Action, res: &Resource, now: DateTime<Utc>) -> Result<(), PermitError> {
+    let q = &ap.request;
+    let ok = !ap.revoked
+        && now < ap.expires_at
+        && q.requester == s.id
+        && q.tenant_id == s.tenant_id
+        && q.tenant_id == res.tenant_id
+        && q.resource_type == res.resource_type
+        && q.resource_id == res.id
+        && q.verb == a.verb
+        && ap.approver != s.id;
+    if ok { Ok(()) } else { Err(PermitError::ApprovalRejected("approval does not cover this operation")) }
 }
 
 #[cfg(test)]
