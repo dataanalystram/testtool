@@ -574,9 +574,11 @@ name = "axiom-cloud"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axiom-config",
  "axiom-evidence",
  "bytes",
  "chrono",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror",
