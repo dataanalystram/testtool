@@ -210,7 +210,7 @@ impl FilesConnector {
                 out.push((name, f));
             }
         }
-        out.sort();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(out)
     }
 
