@@ -164,15 +164,12 @@ stdout with correlation ids from the API; configuration errors log the violation
 * Full-stack compose runs `local-core` (no message bus); the emulators run alongside but the
   server does not use them. Cloud adapter coverage stays in Stage B (`ci-stage-b-emulators`).
 * No real Kubernetes cluster: manifests are validated by kubeconform/checkov/trivy only.
-* **Time-boxed image scan exceptions (server/worker only)**: the `distroless/cc-debian12:nonroot`
-  digest shipped libc6 and libssl3 versions with a Debian fix available (CVE-2026-136270,
-  CVE-2026-84782), and distroless no longer rebuilds Debian 12 images (deprecated Sept 2026), so
-  M0.5 moved the runtime to `cc-debian13:nonroot`; the exceptions stay only while a scan of the new
-  base still reports them. Both are recorded in
-  `deployment/docker/trivyignore-distroless.yaml` with a reachability statement (no setuid
-  binaries, no privilege escalation, binaries use rustls and never load OpenSSL) and expire on
-  2027-01-31, after which the image scan fails again. Bump the base digest as soon as distroless
-  republishes. The web image is scanned with no exceptions (`apk upgrade` at build time).
+* **Image scan exceptions removed (M0.5)**: the `distroless/cc-debian12:nonroot` base shipped libc6
+  and libssl3 versions with a Debian fix (CVE-2026-136270, CVE-2026-84782) and distroless no longer
+  rebuilds Debian 12 images (deprecated Sept 2026). The runtime moved to `cc-debian13:nonroot`,
+  where trivy 0.77.0 reports 0 HIGH/CRITICAL findings; `deployment/docker/trivyignore-distroless.yaml`
+  is now empty (any future entry needs a reachability statement and an expiry). The web image is
+  scanned with no exceptions (`apk upgrade` at build time).
 
 ## Stage C checklist (for Ram; gate stays closed until each item is signed off)
 
