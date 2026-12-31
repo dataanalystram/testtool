@@ -18,5 +18,9 @@ uuid = { workspace = true }
 axiom-evidence = { workspace = true }
 tokio = { workspace = true }
 
+[dev-dependencies]
+axiom-config = { workspace = true }
+proptest = { workspace = true }
+
 [lints]
 workspace = true

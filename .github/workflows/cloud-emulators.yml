@@ -93,6 +93,7 @@ jobs:
     timeout-minutes: 60
     env:
       AXIOM_TEST_GCP_ENDPOINT: http://127.0.0.1:4588
+      AXIOM_TEST_GCP_PROJECTS_STRICT: "1"
       AXIOM_REQUIRE_EMULATORS: "1"
       AXIOM_EVIDENCE_DIR: ${{ github.workspace }}/evidence-out
       # Belt and braces: even if some code path asked for ADC it must not find any.
@@ -105,8 +106,12 @@ jobs:
       - name: Start floci-gcp 0.16.0 (loopback, no Docker socket, resource-limited)
         run: |
           mkdir -p evidence-out
+          # PROJECTS_STRICT: unregistered projects answer 403 (tests register theirs).
+          # Access log on so the metadata-server negative check below can see every request.
           docker run -d --name floci-gcp -p 127.0.0.1:4588:4588 \
             --security-opt no-new-privileges:true --memory 2g --cpus 1.5 --pids-limit 512 \
+            -e FLOCI_GCP_PROJECTS_STRICT=true -e FLOCI_GCP_DEFAULT_PROJECT_ID=axiom-ci-default \
+            -e QUARKUS_HTTP_ACCESS_LOG_ENABLED=true \
             "$FLOCI_GCP_IMAGE"
       - name: Toolchain
         run: rustup toolchain install && rustup show active-toolchain
@@ -125,6 +130,26 @@ jobs:
           docker logs floci-gcp | tail -100; exit 1
       - name: Shared cloud contract suite against floci-gcp (GCS, Secret Manager, Cloud KMS, Pub/Sub) + BYOC
         run: cargo nextest run -p axiom-cloud-gcp --locked --profile ci
+      - name: Metadata-server negative check (our GCP clients never call /computeMetadata/v1)
+        # floci-gcp serves a GCE metadata server on its main port by default
+        # (FLOCI_GCP_SERVICES_COMPUTE_METADATA_SERVER_ENABLED=true), so a client that fell back to
+        # metadata credentials would succeed silently. Required: zero metadata requests during the
+        # whole suite; then a positive control proves the trap is armed and the access log sees it.
+        run: |
+          set -euo pipefail
+          docker logs floci-gcp > gcp-access.log 2>&1
+          api=$(grep -cE '"(GET|POST|PUT|DELETE|PATCH) /(v1|storage|upload)/' gcp-access.log || true)
+          meta=$(grep -c '/computeMetadata/' gcp-access.log || true)
+          echo "api_requests=$api metadata_requests=$meta"
+          [ "$api" -gt 0 ] || { echo "access log captured no API requests; check is not armed"; exit 1; }
+          [ "$meta" -eq 0 ] || { grep '/computeMetadata/' gcp-access.log | head -20; echo "a client called the metadata server"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Metadata-Flavor: Google' http://127.0.0.1:4588/computeMetadata/v1/project/project-id)
+          sleep 1
+          seen=$(docker logs floci-gcp 2>&1 | grep -c '/computeMetadata/' || true)
+          echo "positive_control_http=$code positive_control_logged=$seen"
+          [ "$seen" -ge 1 ] || { echo "positive control not logged"; exit 1; }
+          mkdir -p evidence-out
+          printf '{"suite":"cloud-gcp-metadata-negative","test_id":"GCP-META-01-no-metadata-server-calls","provider":"gcp-floci","target":"emulator","status":"pass","actual":"api_requests=%s metadata_requests=%s positive_control_http=%s"}\n' "$api" "$meta" "$code" > evidence-out/gcp-metadata-negative.jsonl
       - name: Contract summary (passed / failed / skipped are counted separately)
         if: always()
         run: python3 .github/scripts/contract_summary.py evidence-out >> "$GITHUB_STEP_SUMMARY"
@@ -142,7 +167,7 @@ jobs:
 
   azure-emulators-contract:
     # Shared contract suite against floci-az 0.20.0 (Blob, Key Vault secrets + keys, Storage
-    # Queues) and Azurite 3.38.0 (Blob incl. versioning probe, Queues, BYOC account separation).
+    # Queues) and Azurite 3.38.0 (Blob incl. required versioning checks, Queues, BYOC account separation).
     # Azurite account keys are random per run; nothing secret is stored in the repository.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -170,7 +195,8 @@ jobs:
             --read-only --tmpfs /data:rw,size=256m $common \
             -e AZURITE_ACCOUNTS="axiomci:${AXIOM_TEST_AZURITE_KEY};axiomtenantb:${AXIOM_TEST_AZURITE_KEY_B}" \
             "$AZURITE_IMAGE" azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --location /data \
-            --skipApiVersionCheck --disableTelemetry
+            --skipApiVersionCheck --disableTelemetry \
+            --accountConfigAsJson 'axiomci:{"isBlobVersioningEnabled":true},axiomtenantb:{"isBlobVersioningEnabled":false}'
       - name: Toolchain
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -329,9 +355,23 @@ jobs:
         run: |
           export ARM_CLIENT_SECRET="$(openssl rand -hex 24)"
           .github/scripts/tofu_emulators.sh azure
+      - name: AWS - deploy v1, write data, migrate, upgrade to v2 in place, verify data intact, destroy
+        if: always()
+        env:
+          AXIOM_EVIDENCE_DIR: ${{ github.workspace }}/evidence-out
+        run: .github/scripts/tofu_upgrade_emulator.sh
+      - name: Upgrade evidence summary
+        if: always()
+        run: python3 .github/scripts/contract_summary.py evidence-out >> "$GITHUB_STEP_SUMMARY"
       - name: Emulator logs on failure
         if: failure()
         run: for c in floci-aws floci-gcp floci-az; do echo "== $c"; docker logs "$c" 2>&1 | tail -60; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-stage-b-tofu
+          path: evidence-out/
+          if-no-files-found: warn
 
   compose-make-smoke:
     # Proves the developer entry points work on a real Docker host: `make dev-aws` brings up the

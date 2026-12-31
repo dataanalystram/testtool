@@ -22,9 +22,15 @@ const PROJECT_A: &str = "axiom-ci-tenant-a";
 const PROJECT_B: &str = "axiom-ci-tenant-b";
 const NO_GAPS: &[Gap] = &[];
 
-fn emulator(suite: &str, project: &str) -> Option<GcpEmulator> {
+/// Build the emulator handle and register its project (floci-gcp runs with
+/// `FLOCI_GCP_PROJECTS_STRICT=true` in Stage B, so unregistered projects answer 403).
+async fn emulator(suite: &str, project: &str) -> Option<GcpEmulator> {
     match std::env::var("AXIOM_TEST_GCP_ENDPOINT") {
-        Ok(url) => Some(GcpEmulator::loopback(&url, project).expect("loopback emulator endpoint")),
+        Ok(url) => {
+            let em = GcpEmulator::loopback(&url, project).expect("loopback emulator endpoint");
+            em.ensure_project().await.expect("register project on floci-gcp");
+            Some(em)
+        }
         Err(_) => {
             assert!(
                 std::env::var("AXIOM_REQUIRE_EMULATORS").as_deref() != Ok("1"),
@@ -51,7 +57,7 @@ fn short_id() -> String {
 
 #[tokio::test]
 async fn gcs_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-object-storage", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-object-storage", PROJECT_A).await else { return };
     let bucket = format!("axiom-contract-{}", short_id());
     em.create_bucket(&bucket).await.expect("create bucket on emulator");
     let store = em.storage().await.expect("storage client");
@@ -61,7 +67,7 @@ async fn gcs_contract_on_floci_gcp() {
 
 #[tokio::test]
 async fn secret_manager_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-secrets", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-secrets", PROJECT_A).await else { return };
     let store = em.secret_manager().await.expect("secret manager client");
     let r = contract::secrets(&store, &env("gcp-secretmanager")).await;
     report("gcp", "cloud-contract-secrets", "gcp-secretmanager", &r, NO_GAPS);
@@ -69,7 +75,7 @@ async fn secret_manager_contract_on_floci_gcp() {
 
 #[tokio::test]
 async fn kms_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-encryption", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-encryption", PROJECT_A).await else { return };
     let kms = em.kms().await.expect("kms client");
     let key = kms.ensure_symmetric_key(PROJECT_A, "europe-west1", &format!("ring-{}", short_id()), "contract").await.expect("create key");
     let r = contract::encryption(&kms, &key, &env("gcp-kms")).await;
@@ -78,63 +84,109 @@ async fn kms_contract_on_floci_gcp() {
 
 #[tokio::test]
 async fn pubsub_contract_on_floci_gcp() {
-    let Some(em) = emulator("cloud-contract-queue", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-contract-queue", PROJECT_A).await else { return };
     let q = em.pubsub().expect("pubsub client");
     let r = contract::message_queue(&q, &env("gcp-pubsub")).await;
-    report("gcp", "cloud-contract-queue", "gcp-pubsub", &r, PUBSUB_TIMING_GAPS);
+    report("gcp", "cloud-contract-queue", "gcp-pubsub", &r, NO_GAPS);
 }
 
-/// floci-gcp requeues expired leases from a sweeper that runs every 1 s
-/// (`PubSubService.java` `LEASE_EXPIRY_INTERVAL`, floci-gcp@46e2a03), so a 2 s deadline can take
-/// up to ~3 s to redeliver while the shared suite waits 2.5 s. When that timing gap hits, the
-/// two dependent checks are reported as SKIPPED (never as passes) and the same capability is
-/// verified here with a tolerance for the sweep interval. This check is required: it fails
-/// rather than skips.
-const PUBSUB_TIMING_GAPS: &[Gap] = &[
-    Gap {
-        id: "MQ-02-redelivery-after-visibility-timeout",
-        reason: "floci-gcp lease sweeper runs every 1 s; redelivery may lag a 2 s deadline beyond the suite's 2.5 s wait",
-    },
-    Gap { id: "MQ-03-ack-removes-message", reason: "depends on MQ-02 redelivery within 2.5 s (floci-gcp 1 s lease sweep)" },
-];
-
+/// Explicit nack (`modifyAckDeadline` 0) under a long lease: the message comes back promptly with
+/// the same message id. Timing-independent: polls every 250 ms up to 5 s instead of sleeping.
 #[tokio::test]
-async fn pubsub_redelivery_and_ack_with_sweep_tolerance() {
+async fn pubsub_nack_redelivers_immediately() {
     use axiom_cloud::MessageQueueProvider;
+    use axiom_cloud::contract::poll_receive;
     use std::time::Duration;
-    let Some(em) = emulator("cloud-gcp-pubsub-timing", PROJECT_A) else { return };
+    let Some(em) = emulator("cloud-gcp-pubsub-nack", PROJECT_A).await else { return };
     let q = em.pubsub().expect("pubsub client");
-    let name = format!("axiom-timing-{}", short_id());
+    let name = format!("axiom-nack-{}", short_id());
     q.ensure_queue(&name).await.unwrap();
     q.send(&name, b"{\"n\":2}", None).await.unwrap();
-    let first = q.receive(&name, 10, Duration::from_secs(2)).await.unwrap();
-    // Not redelivered while the deadline is running.
-    let early = q.receive(&name, 10, Duration::from_secs(2)).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(4000)).await; // 2 s deadline + 1 s sweep + margin
-    let again = q.receive(&name, 10, Duration::from_secs(30)).await.unwrap();
-    let ok_redeliver = first.len() == 1 && early.is_empty() && again.len() == 1 && again[0].body == first[0].body;
-    single(
-        "gcp",
-        "cloud-gcp-pubsub-timing",
-        "gcp-pubsub",
-        "MQ-02b-redelivery-after-deadline-with-sweep-tolerance",
-        ok_redeliver,
-        format!("first={} hidden_during_deadline={} redelivered={}", first.len(), early.is_empty(), again.len()),
-    );
-    let acked = match again.first() {
-        Some(m) => q.ack(&name, &m.receipt).await.is_ok(),
-        None => false,
+    let first = q.receive(&name, 10, Duration::from_secs(600)).await.unwrap();
+    let nacked = match first.first() {
+        Some(m) => q.nack(&name, &m.receipt).await,
+        None => Err(CloudError::NotFound("nothing received".into())),
     };
-    tokio::time::sleep(Duration::from_millis(2500)).await;
-    let after = q.receive(&name, 10, Duration::from_secs(1)).await.unwrap();
+    let (again, waited) = poll_receive(&q, &name, Duration::from_secs(600), Duration::from_secs(5)).await.unwrap();
+    let ok = first.len() == 1 && nacked.is_ok() && again.len() == 1 && again[0].message_id == first[0].message_id;
     single(
         "gcp",
-        "cloud-gcp-pubsub-timing",
+        "cloud-gcp-pubsub-nack",
         "gcp-pubsub",
-        "MQ-03b-ack-removes-message",
-        acked && after.is_empty(),
-        format!("ack_ok={acked} remaining_after_deadline={}", after.len()),
+        "MQ-02b-nack-redelivers-same-message",
+        ok,
+        format!("first={} nack={:?} redelivered={} waited_ms={}", first.len(), nacked.err(), again.len(), waited.as_millis()),
     );
+    if let Some(m) = again.first() {
+        let _ = q.ack(&name, &m.receipt).await;
+    }
+}
+
+/// Ack wins: a nack sent after the ack must not resurrect the message.
+#[tokio::test]
+async fn pubsub_nack_after_ack_does_not_redeliver() {
+    use axiom_cloud::MessageQueueProvider;
+    use axiom_cloud::contract::poll_receive;
+    use std::time::Duration;
+    let Some(em) = emulator("cloud-gcp-pubsub-nack", PROJECT_A).await else { return };
+    let q = em.pubsub().expect("pubsub client");
+    let name = format!("axiom-acknack-{}", short_id());
+    q.ensure_queue(&name).await.unwrap();
+    q.send(&name, b"{\"n\":3}", None).await.unwrap();
+    let first = q.receive(&name, 10, Duration::from_secs(600)).await.unwrap();
+    let receipt = first.first().map(|m| m.receipt.clone()).unwrap_or_default();
+    let acked = q.ack(&name, &receipt).await;
+    // A nack on an already-acknowledged id may be accepted (no-op) or rejected; either is fine.
+    let late_nack = q.nack(&name, &receipt).await;
+    let (after, _) = poll_receive(&q, &name, Duration::from_secs(600), Duration::from_secs(3)).await.unwrap();
+    single(
+        "gcp",
+        "cloud-gcp-pubsub-nack",
+        "gcp-pubsub",
+        "MQ-03b-nack-after-ack-does-not-redeliver",
+        first.len() == 1 && acked.is_ok() && after.is_empty(),
+        format!("first={} ack={:?} late_nack_ok={} remaining={}", first.len(), acked.err(), late_nack.is_ok(), after.len()),
+    );
+}
+
+/// Real lease expiry (no nack): with a 10 s deadline the message must stay hidden for ~the
+/// deadline and reappear within deadline + generous sweep grace. Polls every 1 s up to 32 s.
+#[tokio::test]
+async fn pubsub_redelivery_after_real_deadline() {
+    use axiom_cloud::MessageQueueProvider;
+    use std::time::{Duration, Instant};
+    let Some(em) = emulator("cloud-gcp-pubsub-deadline", PROJECT_A).await else { return };
+    let q = em.pubsub().expect("pubsub client");
+    let name = format!("axiom-deadline-{}", short_id());
+    q.ensure_queue(&name).await.unwrap();
+    q.send(&name, b"{\"n\":4}", None).await.unwrap();
+    let first = q.receive(&name, 10, Duration::from_secs(10)).await.unwrap();
+    let start = Instant::now();
+    let mut again = Vec::new();
+    while start.elapsed() < Duration::from_secs(32) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        again = q.receive(&name, 10, Duration::from_secs(600)).await.unwrap();
+        if !again.is_empty() {
+            break;
+        }
+    }
+    let waited = start.elapsed();
+    let ok = first.len() == 1
+        && again.len() == 1
+        && again[0].message_id == first[0].message_id
+        && waited >= Duration::from_secs(9)
+        && waited <= Duration::from_secs(33);
+    single(
+        "gcp",
+        "cloud-gcp-pubsub-deadline",
+        "gcp-pubsub",
+        "MQ-02c-redelivery-after-real-ack-deadline",
+        ok,
+        format!("first={} redelivered={} waited_ms={} window=9000..=33000", first.len(), again.len(), waited.as_millis()),
+    );
+    if let Some(m) = again.first() {
+        let _ = q.ack(&name, &m.receipt).await;
+    }
 }
 
 /// BYOC scenario: each customer gets its own project. Verifies the adapters keep resources in
@@ -142,8 +194,8 @@ async fn pubsub_redelivery_and_ack_with_sweep_tolerance() {
 /// isolation: floci-gcp enforces no IAM, so a caller can still name another project.
 #[tokio::test]
 async fn byoc_project_namespace_separation_on_floci_gcp() {
-    let Some(a) = emulator("cloud-byoc-gcp", PROJECT_A) else { return };
-    let b = emulator("cloud-byoc-gcp", PROJECT_B).expect("same endpoint");
+    let Some(a) = emulator("cloud-byoc-gcp", PROJECT_A).await else { return };
+    let b = emulator("cloud-byoc-gcp", PROJECT_B).await.expect("same endpoint");
 
     let name = format!("byoc-{}", short_id());
     let sa = a.secret_manager().await.unwrap();
@@ -181,4 +233,36 @@ async fn byoc_project_namespace_separation_on_floci_gcp() {
     st.put_object(&bucket_a, "doc.txt", Bytes::from_static(b"a"), PutOptions::default()).await.unwrap();
     let missing = st.get_object(&format!("byoc-b-{}", short_id()), "doc.txt").await;
     single("gcp", "cloud-byoc-gcp", "gcp-gcs", "BYOC-03-tenant-bucket-not-shared", missing.is_err(), format!("{:?}", missing.err()));
+}
+
+/// With `FLOCI_GCP_PROJECTS_STRICT=true` (Stage B sets it and `AXIOM_TEST_GCP_PROJECTS_STRICT=1`),
+/// a project that was never registered must be refused, so a mistyped or spoofed project id in a
+/// BYOC profile fails closed instead of silently creating state in a phantom project. Emulator
+/// logic, not IAM.
+#[tokio::test]
+async fn unknown_project_is_refused_in_strict_mode() {
+    use axiom_cloud::MessageQueueProvider;
+    let Ok(url) = std::env::var("AXIOM_TEST_GCP_ENDPOINT") else {
+        record_skipped("cloud-gcp-projects-strict", "gcp-floci", Target::Emulator, "AXIOM_TEST_GCP_ENDPOINT not set");
+        return;
+    };
+    if std::env::var("AXIOM_TEST_GCP_PROJECTS_STRICT").as_deref() != Ok("1") {
+        assert!(
+            std::env::var("AXIOM_REQUIRE_EMULATORS").as_deref() != Ok("1"),
+            "Stage B must run floci-gcp with FLOCI_GCP_PROJECTS_STRICT=true and set AXIOM_TEST_GCP_PROJECTS_STRICT=1"
+        );
+        record_skipped("cloud-gcp-projects-strict", "gcp-floci", Target::Emulator, "projects strict mode not enabled");
+        return;
+    }
+    let ghost = GcpEmulator::loopback(&url, &format!("axiom-ghost-{}", &short_id()[..6])).unwrap();
+    let q = ghost.pubsub().unwrap();
+    let r = q.ensure_queue("axiom-ghost-queue").await;
+    single(
+        "gcp",
+        "cloud-gcp-projects-strict",
+        "gcp-pubsub",
+        "GCP-STRICT-01-unregistered-project-refused",
+        matches!(r, Err(CloudError::PermissionDenied(_))),
+        format!("{:?}", r.err()),
+    );
 }

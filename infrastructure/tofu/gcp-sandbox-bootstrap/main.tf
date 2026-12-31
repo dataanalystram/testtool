@@ -1,21 +1,18 @@
-# Wigmore Axiom GCP SANDBOX (docs/GCP_SANDBOX_PLAN.md).
+# Axiom GCP SANDBOX - BOOTSTRAP stack (docs/GCP_SANDBOX_PLAN.md).
 #
 # STATUS: validate-only. CI runs `tofu validate`, checkov and trivy on this directory. It has
-# NEVER been applied, and must not be until the owner authorises real-cloud execution (directive
-# §3, §9). The only path to apply is the approval-gated workflow .github/workflows/gcp-sandbox.yml
-# (GitHub environment `gcp-sandbox` with a required reviewer), which is disabled by default.
+# NEVER been applied and must not be until the owner authorises real-cloud execution.
 #
-# What it sets up for a short-lived sandbox project in europe-west1 (Belgium):
-#   * Workload Identity Federation for GitHub Actions OIDC (no service-account keys), bound to
-#     ONE repository id + ONE GitHub environment;
-#   * least-privilege service accounts: a deployer (impersonated by CI) and a runtime identity
-#     that only receives resource-level roles on its tenant's resources;
-#   * a custom VPC with no default network, deny-all firewall, Private Google Access, flow logs,
-#     and an optional VPC Service Controls perimeter (needs an org access policy: owner decision);
-#   * org-policy guardrails at project level: resource locations, no SA keys, public access
-#     prevention, uniform bucket access, no external IPs, no default-SA grants;
-#   * a billing budget with alert thresholds and a Pub/Sub kill-switch topic;
-#   * TTL labels (expires-at) on everything for the scheduled cleanup job.
+# Who applies it: the OWNER, once per sandbox project, with their own short-lived user
+# credentials (`gcloud auth application-default login`), never CI. It creates the trust and
+# guardrails the CI identity runs inside, so the CI deployer can never widen its own access:
+#   * APIs; Workload Identity Federation for GitHub Actions OIDC (no service-account keys),
+#     bound to ONE repository id + the two pinned GitHub environments + the main branch;
+#   * the deployer / planner / runtime service accounts and their project roles;
+#   * org-policy guardrails (resource locations, no SA keys, public access prevention, uniform
+#     bucket access, no external IPs, no default-SA grants), optional VPC-SC perimeter (dry run);
+#   * billing budget with alert thresholds and a Pub/Sub kill-switch topic.
+# The DEPLOY stack (../gcp-sandbox-deploy) holds everything the approval-gated workflow manages.
 
 terraform {
   required_version = ">= 1.13.0"
@@ -30,12 +27,12 @@ terraform {
   # supplied only by the approval-gated workflow (`-backend-config=bucket=...`); CI validation
   # runs `tofu init -backend=false`.
   backend "gcs" {
-    prefix = "axiom-sandbox"
+    prefix = "axiom-sandbox/bootstrap"
   }
 }
 
 variable "project_id" {
-  description = "Sandbox project id (created by the owner; Wigmore organisation, sandbox folder)."
+  description = "Sandbox project id (created by the owner in the organisation sandbox folder)."
   type        = string
 }
 
@@ -50,7 +47,7 @@ variable "region" {
   default     = "europe-west1"
   validation {
     condition     = var.region == "europe-west1"
-    error_message = "Only europe-west1 is approved for Wigmore-managed data."
+    error_message = "Only europe-west1 is approved for Axiom-managed data."
   }
 }
 
@@ -65,7 +62,7 @@ variable "dr_region" {
 }
 
 variable "github_repository" {
-  description = "owner/repo allowed to federate. The trust condition below pins this literal so a tfvars override cannot widen it; moving the repo (e.g. to a Wigmore org) is a reviewed code change."
+  description = "owner/repo allowed to federate. The trust condition below pins this literal so a tfvars override cannot widen it; moving the repo (e.g. to another org) is a reviewed code change."
   type        = string
   default     = "dataanalystram/testtool"
   validation {
@@ -131,18 +128,12 @@ variable "access_policy_id" {
   default     = null
 }
 
-variable "sandbox_tenants" {
-  description = "Synthetic tenant slugs to provision (synthetic data only)."
-  type        = set(string)
-  default     = ["sandbox-a"]
-}
-
 provider "google" {
   project = var.project_id
   region  = var.region
   default_labels = {
     "environment" = "sandbox"
-    "system"      = "wigmore-axiom"
+    "system"      = "axiom"
     "owner"       = var.owner_label
     "expires-at"  = var.expires_at
     "managed-by"  = "opentofu"
@@ -277,78 +268,6 @@ resource "google_project_iam_member" "deployer" {
   member  = "serviceAccount:${google_service_account.deployer.email}"
 }
 
-# ---------------------------------------------------------------- network
-
-resource "google_compute_network" "vpc" {
-  project                 = var.project_id
-  name                    = "axiom-sandbox"
-  auto_create_subnetworks = false
-  routing_mode            = "REGIONAL"
-  depends_on              = [google_project_service.apis]
-}
-
-resource "google_compute_subnetwork" "workloads" {
-  project                  = var.project_id
-  name                     = "axiom-sandbox-${var.region}"
-  region                   = var.region
-  network                  = google_compute_network.vpc.id
-  ip_cidr_range            = "10.20.0.0/24"
-  private_ip_google_access = true
-
-  log_config {
-    aggregation_interval = "INTERVAL_5_SEC"
-    flow_sampling        = 1.0
-    metadata             = "INCLUDE_ALL_METADATA"
-  }
-}
-
-resource "google_compute_firewall" "deny_all_ingress" {
-  project   = var.project_id
-  name      = "axiom-sandbox-deny-all-ingress"
-  network   = google_compute_network.vpc.id
-  direction = "INGRESS"
-  priority  = 65534
-  deny {
-    protocol = "all"
-  }
-  source_ranges = ["0.0.0.0/0"]
-  log_config {
-    metadata = "INCLUDE_ALL_METADATA"
-  }
-}
-
-resource "google_compute_firewall" "deny_all_egress" {
-  project            = var.project_id
-  name               = "axiom-sandbox-deny-all-egress"
-  network            = google_compute_network.vpc.id
-  direction          = "EGRESS"
-  priority           = 65534
-  destination_ranges = ["0.0.0.0/0"]
-  deny {
-    protocol = "all"
-  }
-  log_config {
-    metadata = "INCLUDE_ALL_METADATA"
-  }
-}
-
-# Google APIs only via restricted.googleapis.com (VPC-SC compatible VIP).
-resource "google_compute_firewall" "allow_restricted_google_apis" {
-  project            = var.project_id
-  name               = "axiom-sandbox-allow-restricted-apis"
-  network            = google_compute_network.vpc.id
-  direction          = "EGRESS"
-  priority           = 1000
-  destination_ranges = ["199.36.153.4/30"]
-  allow {
-    protocol = "tcp"
-    ports    = ["443"]
-  }
-  log_config {
-    metadata = "INCLUDE_ALL_METADATA"
-  }
-}
-
 resource "google_access_context_manager_service_perimeter" "sandbox" {
   count          = var.access_policy_id == null ? 0 : 1
   parent         = "accessPolicies/${var.access_policy_id}"
@@ -459,41 +378,6 @@ resource "google_billing_budget" "sandbox" {
   }
 }
 
-# ---------------------------------------------------------------- tenants (synthetic data only)
-
-resource "google_storage_bucket" "access_logs" {
-  #checkov:skip=CKV_GCP_62:This is the usage-log sink itself.
-  #checkov:skip=CKV_GCP_78:Log sink objects are write-once and expire by lifecycle; versioning adds nothing.
-  project                     = var.project_id
-  name                        = "axiom-sandbox-${substr(md5(var.project_id), 0, 8)}-access-logs"
-  location                    = upper(var.region)
-  uniform_bucket_level_access = true
-  public_access_prevention    = "enforced"
-  force_destroy               = true
-
-  lifecycle_rule {
-    condition {
-      age = 30
-    }
-    action {
-      type = "Delete"
-    }
-  }
-}
-
-module "tenant" {
-  source                  = "../gcp-tenant-data"
-  for_each                = var.sandbox_tenants
-  project_id              = var.project_id
-  tenant_slug             = each.value
-  region                  = var.region
-  runtime_service_account = google_service_account.runtime.email
-  access_log_bucket       = google_storage_bucket.access_logs.name
-  force_destroy           = true
-  labels                  = { "expires-at" = var.expires_at }
-  depends_on              = [google_project_service.apis]
-}
-
 output "workload_identity_provider" {
   description = "Value for google-github-actions/auth `workload_identity_provider`."
   value       = google_iam_workload_identity_pool_provider.github.name
@@ -511,6 +395,3 @@ output "runtime_service_account" {
   value = google_service_account.runtime.email
 }
 
-output "tenants" {
-  value = { for k, m in module.tenant : k => { bucket = m.bucket, kms_key = m.kms_key, topic = m.topic } }
-}

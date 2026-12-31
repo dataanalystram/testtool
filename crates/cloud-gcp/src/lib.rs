@@ -213,6 +213,24 @@ impl GcpEmulator {
         })
     }
 
+    /// Register this emulator's project through the Resource Manager v1 API
+    /// (`POST /v1/projects`). Needed when floci-gcp runs with `FLOCI_GCP_PROJECTS_STRICT=true`,
+    /// where only the default project and projects created this way exist and every other
+    /// project answers 403. 409 (exists) is success. Emulator provisioning only: production
+    /// projects come from the bootstrap OpenTofu stack.
+    pub async fn ensure_project(&self) -> CloudResult<()> {
+        let resp = emulator_http_client()?
+            .post(format!("{}/v1/projects", self.endpoint))
+            .json(&json!({ "projectId": self.project, "name": self.project }))
+            .send()
+            .await
+            .map_err(|e| map_reqwest("resourcemanager.projects.create", e))?;
+        match check("resourcemanager.projects.create", resp).await {
+            Ok(_) | Err(CloudError::AlreadyExists(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Create a bucket through the JSON API (test/dev provisioning only; production buckets come
     /// from OpenTofu). 409 (exists) is success.
     pub async fn create_bucket(&self, bucket: &str) -> CloudResult<()> {
@@ -735,6 +753,17 @@ impl PubSubQueue {
         )
         .await
         .map(|_| ())
+    }
+
+    /// Negative acknowledgement: hand the message back for redelivery now instead of waiting for
+    /// its ack deadline. Implemented as `modifyAckDeadline` with `ackDeadlineSeconds: 0`, the
+    /// documented way to nack over REST
+    /// (https://cloud.google.com/pubsub/docs/reference/rest/v1/projects.subscriptions/modifyAckDeadline:
+    /// "0 ... will make the message immediately available for redelivery"; Google notes delivery
+    /// timing is best-effort). floci-gcp 0.16.0 routes a 0 deadline straight to its nack path.
+    pub async fn nack(&self, queue: &str, receipt: &str) -> CloudResult<()> {
+        validate_pubsub_id(queue)?;
+        self.modify_ack_deadline(queue, &[receipt.to_string()], 0).await
     }
 }
 
