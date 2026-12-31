@@ -53,7 +53,11 @@ jobs:
           helm template axiom "$C" -n axiom -f "$C/ci/test-values.yaml" -f "$C/values-silo.yaml" \
             --set siloTenant=0193f5a0-0000-7000-8000-0000000a11a0 > rendered/silo.yaml
           helm template axiom "$C" -n axiom -f "$C/ci/test-values.yaml" -f "$C/values-byoc.yaml" > rendered/byoc.yaml
-          ! grep -nE '^\s*(stringData|data):' rendered/*.yaml   # the chart never carries secret material
+          # the chart never carries secret material: no Secret objects and no inline stringData;
+          # ExternalSecret spec.data is a list of remote references only (no values)
+          # (`! cmd` is exempt from set -e, so each guard exits explicitly)
+          if grep -nE '^kind:[[:space:]]*Secret[[:space:]]*$' rendered/*.yaml; then echo "::error::chart rendered a Secret object"; exit 1; fi
+          if grep -nE '^[[:space:]]*stringData:' rendered/*.yaml; then echo "::error::chart rendered inline stringData"; exit 1; fi
       - name: Chart refuses unsafe values (each render must fail)
         run: bash deployment/helm/axiom/ci/refusals.sh
       - name: kubeconform (strict, Kubernetes 1.31; ExternalSecret CRD not in the default schemas)
