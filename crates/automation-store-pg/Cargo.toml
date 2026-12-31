@@ -1,0 +1,37 @@
+[package]
+name = "axiom-automation-store-pg"
+description = "PostgreSQL storage and durable runtime for Axiom M7 automation: versioned certified workflow definitions, trigger ingestion with gating, runs on a SKIP LOCKED job queue, approvals, in-app notifications, simulation, compensation chaining through the M5 governed executor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-agents = { workspace = true }
+axiom-agents-store-pg = { workspace = true }
+axiom-audit = { workspace = true }
+axiom-authorization = { workspace = true, features = ["pg"] }
+axiom-automation = { workspace = true }
+axiom-events = { workspace = true }
+axiom-intelligence = { workspace = true }
+axiom-intelligence-store-pg = { workspace = true }
+axiom-ontology = { workspace = true }
+axiom-outcomes = { workspace = true }
+axiom-tenancy = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+axiom-evidence = { workspace = true }
+axiom-ontology-store-pg = { workspace = true }
+axiom-outcomes-store-pg = { workspace = true }
+axiom-testkit = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true
