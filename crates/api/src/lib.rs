@@ -30,6 +30,7 @@
 pub mod revocation;
 pub use revocation::RevocationHub;
 
+mod catalog;
 mod ontology;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -232,6 +233,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
         .merge(ontology::routes(state.demo_routes_enabled()))
+        .merge(catalog::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
     // Merged AFTER the authentication layer was applied, so that layer does not wrap it.
