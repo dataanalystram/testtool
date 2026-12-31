@@ -20,6 +20,22 @@ The previous `web` job was removed from `ci-stage-a`: the web app is owned by wo
 (`.github/workflows/frontend.yml`). An earlier run on 2d2e733 ([52859429293](https://github.com/dataanalystram/testtool/actions/runs/52859429293)) failed because
 the ontology strip left dangling `axiom-ontology` references and the web job; fixed in 03ce311.
 
+## Re-run after merging main e4fe19d (contracts PR #4) + SC-001 / SB-5 changes (commit 702fa91)
+| Workflow / job | Result | Counts |
+|---|---|---|
+| ci-stage-a push [52867889718](https://github.com/dataanalystram/testtool/actions/runs/52867889718), PR [52867894779](https://github.com/dataanalystram/testtool/actions/runs/52867894779) | success (test, lint, supply-chain) | nextest **151 passed / 0 failed / 0 skipped**; evidence **154 pass / 0 fail / 0 local skips**; 20 emulator checks skipped (Stage B scope) |
+| integration-guards PR [52867894693](https://github.com/dataanalystram/testtool/actions/runs/52867894693) | success (migrations, test-impls, contracts) | |
+| ci-stage-b-emulators push [52867889740](https://github.com/dataanalystram/testtool/actions/runs/52867889740), PR [52867894704](https://github.com/dataanalystram/testtool/actions/runs/52867894704) | see PR #3 checks | |
+
+- **SC-001 (changed, request from WS D):** tables are discovered from the catalog with no fixed list or count; every
+  `axiom` table needs RLS enabled + FORCE + a restrictive guard, and every table with a `tenant_id` column needs a
+  policy referencing `tenant_id` unless it is owner-locked (guard admits only `axiom_migrator`). Run 702fa91:
+  `tables=19 tenant_tables=16 unprotected=[]`.
+- **SB-5 (closed by A, request from INT):** `axiom-config` has a `test-impls` feature; every crate's own `test-impls`
+  must forward to `axiom-config/test-impls`. With it compiled in, staging/production/BYOC profiles refuse to start
+  (`test_impls_enabled`); `AXIOM_TEST_*` environment variables are refused outside local profiles
+  (`test_environment`). Tests: `crates/config/tests/test_impls_guard.rs`.
+
 ## Acceptance criteria
 | §9 criterion | Status | Evidence |
 |---|---|---|
