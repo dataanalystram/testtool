@@ -11,6 +11,8 @@
 | Tenant binding token | `v1.` prefix | `crates/tenancy` (`TenantBinder::mint`) | — | main; R1 transaction-bound variant on PR #3 | M0 |
 | Permit binding | M0.1 | `axiom_authorization::PermitBinding` (PR #3) | mirrored by `axiom_contracts::PermitBinding` | open | — |
 | Cloud provider traits | M0/§3 | `crates/cloud` | `axiom_cloud::contract` suite | main | PR #2 |
+| Action-taken event (`outcomes.action_taken`) | `axiom.action_taken/v1` | `crates/outcomes/src/actions.rs` (PR #17, `outcomes/m6`) | JSON payload in `EventEnvelope`; see CONTRACTS.md CB-2 | planned — moves to `axiom-contracts` after #17 merges | — |
+| Decimal `Money` | proposed for contracts 0.3.0 | `crates/outcomes/src/money.rs` (PR #17) today | string wire form, `numeric(38, 6)`; see CONTRACTS.md CB-1 | proposed | — |
 
 ## Change log — `axiom-contracts`
 
