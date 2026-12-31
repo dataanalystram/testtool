@@ -877,7 +877,7 @@ async fn reconcile_api_end_to_end() {
     let finn_sub = finn_own.body["started_by"].as_str().unwrap_or_default().to_string();
     let finn_ver = call(&http, post.clone(), r(&format!("/rules/{rid}/versions")), Some(&finn), &[], Some(rule_body.clone())).await;
     let finn_grant =
-        call(&http, post.clone(), r(&format!("/rules/{rid}/editors")), Some(&finn), &[], Some(json!({"principal": finn_sub}))).await;
+        call(&http, post.clone(), r(&format!("/rules/{rid}/editors")), Some(&finn), &[], Some(json!({"principal": "another-person"}))).await;
     let fern_grant =
         call(&http, post.clone(), r(&format!("/rules/{rid}/editors")), Some(&fern), &[], Some(json!({"principal": finn_sub}))).await;
     let finn_ver2 = call(&http, post.clone(), r(&format!("/rules/{rid}/versions")), Some(&finn), &[], Some(rule_body.clone())).await;
