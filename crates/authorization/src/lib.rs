@@ -14,6 +14,15 @@
 //! * **Field-level** decisions return the visible field set; writes to non-permitted fields deny.
 //! * **No implied access** to connected entities: each resource is evaluated on its own.
 //!
+//! * **Markings**: a resource carrying markings is visible only to a subject holding every one of
+//!   them (attribute [`MARKINGS_ATTR`], set server-side only).
+//! * **Access expansion** ([`Verb::ExpandAccess`]: granting, sharing, approving an access request,
+//!   widening a marking) is a separate verb, never implied by `Approve`/`Administer` grants on
+//!   other types, and is never available to agents, services or workloads (structural rule).
+//! * **Scoped agent sessions** ([`AgentSession`]): an agent acting for a human gets the
+//!   intersection of the human's markings and the session purpose's markings, the lower of the
+//!   two clearances, only the purpose's actions, and the human must also be allowed.
+//!
 //! The language model is never an input to this function (ADR-004).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,14 +67,97 @@ pub enum Verb {
     Execute,
     Approve,
     Administer,
+    /// Widen who can see something: grant or share access, fulfil an access request, add a
+    /// principal to a marking. Humans only (structural rule in [`authorize`]).
+    #[serde(rename = "expand_access")]
+    ExpandAccess,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 9] =
-        [Verb::Read, Verb::List, Verb::Create, Verb::Update, Verb::Delete, Verb::Export, Verb::Execute, Verb::Approve, Verb::Administer];
+    pub const ALL: [Verb; 10] = [
+        Verb::Read,
+        Verb::List,
+        Verb::Create,
+        Verb::Update,
+        Verb::Delete,
+        Verb::Export,
+        Verb::Execute,
+        Verb::Approve,
+        Verb::Administer,
+        Verb::ExpandAccess,
+    ];
     pub fn is_mutating(self) -> bool {
         !matches!(self, Verb::Read | Verb::List)
     }
+    /// Wire name (same as serde).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Verb::Read => "read",
+            Verb::List => "list",
+            Verb::Create => "create",
+            Verb::Update => "update",
+            Verb::Delete => "delete",
+            Verb::Export => "export",
+            Verb::Execute => "execute",
+            Verb::Approve => "approve",
+            Verb::Administer => "administer",
+            Verb::ExpandAccess => "expand_access",
+        }
+    }
+}
+
+/// Resource types known to the central policy. Other workstreams use these names in
+/// `Action::resource_type` / `Resource::resource_type` (no ad-hoc spellings).
+pub mod resource_types {
+    pub const ENTITY: &str = "entity";
+    pub const OBJECT_TYPE: &str = "object_type";
+    pub const RELATIONSHIP: &str = "relationship";
+    pub const BUSINESS_EVENT: &str = "business_event";
+    pub const ONTOLOGY_SCHEMA: &str = "ontology_schema";
+    pub const EVIDENCE: &str = "evidence";
+    pub const CATALOG_ASSET: &str = "catalog_asset";
+    pub const ACCESS_REQUEST: &str = "access_request";
+    pub const MARKING: &str = "marking";
+    pub const DOCUMENT: &str = "document";
+    pub const AUDIT: &str = "audit";
+    pub const POLICY: &str = "policy";
+    pub const ALL: [&str; 12] = [
+        ENTITY,
+        OBJECT_TYPE,
+        RELATIONSHIP,
+        BUSINESS_EVENT,
+        ONTOLOGY_SCHEMA,
+        EVIDENCE,
+        CATALOG_ASSET,
+        ACCESS_REQUEST,
+        MARKING,
+        DOCUMENT,
+        AUDIT,
+        POLICY,
+    ];
+}
+
+/// Reserved attribute (subject and resource): comma-separated marking labels. Set only by
+/// server-side code (identity mapping, the record's stored markings), never from client input.
+pub const MARKINGS_ATTR: &str = "axiom.markings";
+/// Reserved subject attribute: the agent session's purpose name.
+pub const PURPOSE_ATTR: &str = "axiom.purpose";
+/// Reserved subject attribute: `resource_type:verb` pairs the session purpose allows.
+pub const PURPOSE_ACTIONS_ATTR: &str = "axiom.purpose_actions";
+/// Reserved subject attribute: the agent session id.
+pub const SESSION_ATTR: &str = "axiom.agent_session";
+
+/// Valid marking label: lowercase `[a-z0-9_-]`, 1..=64 (commas are the separator).
+pub fn valid_marking(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 64 && m.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+fn parse_set(attrs: &BTreeMap<String, String>, key: &str) -> Option<BTreeSet<String>> {
+    attrs.get(key).map(|v| v.split(',').map(str::trim).filter(|m| !m.is_empty()).map(str::to_string).collect())
+}
+
+fn join_set(set: &BTreeSet<String>) -> String {
+    set.iter().cloned().collect::<Vec<_>>().join(",")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +167,32 @@ pub enum SubjectKind {
     Service,
     Agent,
     Workload,
+}
+
+impl Subject {
+    /// Markings this subject holds.
+    pub fn markings(&self) -> BTreeSet<String> {
+        parse_set(&self.attributes, MARKINGS_ATTR).unwrap_or_default()
+    }
+    /// Set the markings this subject holds (invalid labels are dropped: fail closed).
+    pub fn with_markings<I: IntoIterator<Item = S>, S: Into<String>>(mut self, markings: I) -> Self {
+        let set: BTreeSet<String> = markings.into_iter().map(Into::into).filter(|m| valid_marking(m)).collect();
+        self.attributes.insert(MARKINGS_ATTR.into(), join_set(&set));
+        self
+    }
+}
+
+impl Resource {
+    /// Markings required to see this resource. An unparsable label is kept, so nobody holds it
+    /// (fail closed).
+    pub fn markings(&self) -> BTreeSet<String> {
+        parse_set(&self.attributes, MARKINGS_ATTR).unwrap_or_default()
+    }
+    pub fn with_markings<I: IntoIterator<Item = S>, S: Into<String>>(mut self, markings: I) -> Self {
+        let set: BTreeSet<String> = markings.into_iter().map(Into::into).collect();
+        self.attributes.insert(MARKINGS_ATTR.into(), join_set(&set));
+        self
+    }
 }
 
 /// Entry point the request came through (for audit and channel-specific rules).
@@ -282,6 +400,9 @@ pub enum Reason {
     ApprovalRequired,
     DelegatorDenied,
     DelegationDepthExceeded,
+    MarkingNotHeld,
+    PurposeActionNotAllowed,
+    ExpandAccessRequiresHuman,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -350,6 +471,21 @@ fn authorize_depth(p: &PolicySet, s: &Subject, a: &Action, r: &Resource, ctx: &R
     // Clearance (ABAC) applies to every subject kind.
     if r.classification > s.clearance {
         return Decision::deny(Reason::ClearanceExceeded);
+    }
+    // Markings: every marking on the resource must be held by the subject.
+    let required = r.markings();
+    if !required.is_empty() && !required.is_subset(&s.markings()) {
+        return Decision::deny(Reason::MarkingNotHeld);
+    }
+    // Access expansion is a human decision; no policy can delegate it to a machine principal.
+    if a.verb == Verb::ExpandAccess && (s.kind != SubjectKind::Human || s.on_behalf_of.is_some()) {
+        return Decision::deny(Reason::ExpandAccessRequiresHuman);
+    }
+    // Scoped agent session: only the purpose's actions.
+    if let Some(allowed) = parse_set(&s.attributes, PURPOSE_ACTIONS_ATTR)
+        && !allowed.contains(&format!("{}:{}", a.resource_type, a.verb.as_str()))
+    {
+        return Decision::deny(Reason::PurposeActionNotAllowed);
     }
     // Agent bounds.
     let mut dry_run_only = false;
