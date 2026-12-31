@@ -27,6 +27,8 @@ pub mod validate;
 pub mod values;
 
 #[cfg(test)]
+mod model_rules_tests;
+#[cfg(test)]
 mod traverse_tests;
 
 pub use api::{Caller, EventInput, EventRecord, GraphQuery, OntologyStore, SearchRequest, SearchResult};
