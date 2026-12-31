@@ -978,8 +978,8 @@ pub const FINANCE_APPROVER_ROLE: &str = "finance_approver";
 ///
 /// Ceilings are Confidential: Restricted stays with the MFA admin (`admin-all`).
 pub fn m03_grants() -> Vec<RoleGrant> {
-    use resource_types as rt;
     use Verb::*;
+    use resource_types as rt;
     let c = Classification::Confidential;
     let g = |id: &str, role: &str, t: &str, v: &[Verb], conds: Vec<Condition>| RoleGrant {
         id: id.into(),

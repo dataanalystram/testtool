@@ -164,7 +164,10 @@ pub async fn load_agent_profile(tx: &mut TenantTx, agent_id: &str) -> Result<Opt
         "SELECT agent_id, version, allowed_tools, allowed_actions, max_classification, mode, suspended, updated_by, updated_at
          FROM axiom.agent_policy_profiles WHERE agent_id = $1",
     )
-    .bind(agent_id).fetch_optional(tx.conn()).await.map_err(store_err)?;
+    .bind(agent_id)
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(store_err)?;
     row.as_ref().map(from_row).transpose()
 }
 
@@ -174,7 +177,9 @@ pub async fn load_agent_profiles(tx: &mut TenantTx) -> Result<Vec<StoredAgentPro
         "SELECT agent_id, version, allowed_tools, allowed_actions, max_classification, mode, suspended, updated_by, updated_at
          FROM axiom.agent_policy_profiles ORDER BY agent_id",
     )
-    .fetch_all(tx.conn()).await.map_err(store_err)?;
+    .fetch_all(tx.conn())
+    .await
+    .map_err(store_err)?;
     rows.iter().map(from_row).collect()
 }
 

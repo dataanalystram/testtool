@@ -17,7 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axiom_api::{AppState, RateLimits, markings_from_principal, serve, subject_for};
-use axiom_authorization::{Action, Channel, Classification, Enforcer, RequestContext, Resource, Verb, authorize, default_policy, resource_types as rt};
+use axiom_authorization::{
+    Action, Channel, Classification, Enforcer, RequestContext, Resource, Verb, authorize, default_policy, resource_types as rt,
+};
 use axiom_evidence::Evidence;
 use axiom_identity::{InMemoryRevocations, Principal, RemoteJwks, TokenValidator, ValidatorConfig};
 use axiom_testkit::TestDb;
@@ -37,7 +39,11 @@ fn record(id: &str, expected: &str, ok: bool, actual: String) {
 
 fn validator(kc: &str) -> TokenValidator {
     let jwks = RemoteJwks::new(&format!("{kc}/realms/{REALM}/protocol/openid-connect/certs")).unwrap();
-    TokenValidator::new(ValidatorConfig::new(&format!("{kc}/realms/{REALM}"), "axiom-api"), Arc::new(jwks), Arc::new(InMemoryRevocations::default()))
+    TokenValidator::new(
+        ValidatorConfig::new(&format!("{kc}/realms/{REALM}"), "axiom-api"),
+        Arc::new(jwks),
+        Arc::new(InMemoryRevocations::default()),
+    )
 }
 
 fn approve(p: &Principal, t: &str) -> bool {
@@ -128,6 +134,12 @@ async fn mfa_login_and_group_markings_reach_the_policy() {
         "M03K-003-od10-group-markings",
         "fiona's token carries /axiom-markings/finance (group mapper, full path) -> markings {finance} on every surface; no role-form marking; alice none",
         ok,
-        format!("fiona groups={:?} roles={:?} markings={:?}; alice markings={:?}", fiona.groups, fiona.roles, markings_from_principal(&fiona), markings_from_principal(&alice)),
+        format!(
+            "fiona groups={:?} roles={:?} markings={:?}; alice markings={:?}",
+            fiona.groups,
+            fiona.roles,
+            markings_from_principal(&fiona),
+            markings_from_principal(&alice)
+        ),
     );
 }

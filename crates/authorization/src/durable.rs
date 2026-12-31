@@ -190,7 +190,8 @@ pub const PERMIT_PURGE_SCHEDULE: &str = "15 3 * * *";
 /// Returns the number of rows deleted.
 pub async fn purge_permit_redemptions(tx: &mut TenantTx, retain: chrono::Duration) -> Result<u64, PermitError> {
     let secs = i32::try_from(retain.num_seconds()).map_err(|_| PermitError::OperationMismatch("retention"))?;
-    let n: i64 = sqlx::query_scalar("SELECT axiom.purge_permit_redemptions($1)").bind(secs).fetch_one(tx.conn()).await.map_err(store_err)?;
+    let n: i64 =
+        sqlx::query_scalar("SELECT axiom.purge_permit_redemptions($1)").bind(secs).fetch_one(tx.conn()).await.map_err(store_err)?;
     Ok(u64::try_from(n).unwrap_or(0))
 }
 

@@ -20,7 +20,8 @@ use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 const SUITE: &str = "authz-m03-durable";
-const CONTROLS: &[&str] = &["DIRECTIVE-M0.3-AUTHZ", "SOC2-CC6.1", "SOC2-CC6.2", "SOC2-CC7.2", "ISO27001-A.5.15", "ISO27001-A.8.10", "OWASP-A01"];
+const CONTROLS: &[&str] =
+    &["DIRECTIVE-M0.3-AUTHZ", "SOC2-CC6.1", "SOC2-CC6.2", "SOC2-CC7.2", "ISO27001-A.5.15", "ISO27001-A.8.10", "OWASP-A01"];
 
 fn record(id: &str, expected: &str, ok: bool, actual: String) {
     Evidence::new(SUITE, id).controls(CONTROLS).expected(expected).outcome(ok, actual.clone());
@@ -94,7 +95,8 @@ async fn agent_profiles_are_durable_and_written_only_by_authorised_principals() 
     let v1 = put_agent_profile(&mut tx, &profile(AG, ExecutionMode::ReadOnly), None).await;
     tx.commit().await.unwrap();
     let restarted = Enforcer::new();
-    let before = authorize(&restarted.policy_for(alpha), &agent_subject(alpha, AG), &Action::new(Verb::Read, "entity"), &entity(alpha), &ctx());
+    let before =
+        authorize(&restarted.policy_for(alpha), &agent_subject(alpha, AG), &Action::new(Verb::Read, "entity"), &entity(alpha), &ctx());
     let mut tx = begin(&db, alpha, "api", ActorType::Service, false, &[]).await;
     let hv = restarted.hydrate_agent_profiles(&mut tx).await;
     tx.rollback().await.unwrap();
@@ -126,7 +128,8 @@ async fn agent_profiles_are_durable_and_written_only_by_authorised_principals() 
     restarted2.hydrate_agent_profiles(&mut tx).await.unwrap();
     let stored = load_agent_profile(&mut tx, AG).await.unwrap().unwrap();
     tx.rollback().await.unwrap();
-    let killed = authorize(&restarted2.policy_for(alpha), &agent_subject(alpha, AG), &Action::new(Verb::Read, "entity"), &entity(alpha), &ctx());
+    let killed =
+        authorize(&restarted2.policy_for(alpha), &agent_subject(alpha, AG), &Action::new(Verb::Read, "entity"), &entity(alpha), &ctx());
     let ok = sv == Ok(2)
         && resume_by_job == Err(ProfileStoreError::Forbidden)
         && resume_no_mfa == Err(ProfileStoreError::Forbidden)

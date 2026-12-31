@@ -56,9 +56,13 @@ pub async fn token_request(http: &Client, base: &str, realm: &str, pairs: &[(&st
 pub async fn admin_token(http: &Client, base: &str) -> String {
     let user = std::env::var("AXIOM_TEST_KEYCLOAK_ADMIN_USER").unwrap();
     let pw = std::env::var("AXIOM_TEST_KEYCLOAK_ADMIN_PASSWORD").unwrap();
-    let (s, v) =
-        token_request(http, base, "master", &[("grant_type", "password"), ("client_id", "admin-cli"), ("username", &user), ("password", &pw)])
-            .await;
+    let (s, v) = token_request(
+        http,
+        base,
+        "master",
+        &[("grant_type", "password"), ("client_id", "admin-cli"), ("username", &user), ("password", &pw)],
+    )
+    .await;
     assert!(s.is_success(), "admin token: {s} {v}");
     v["access_token"].as_str().unwrap().to_string()
 }
@@ -78,7 +82,15 @@ pub async fn user_token_mfa(http: &Client, base: &str, realm: &str, user: &str, 
     v["access_token"].as_str().unwrap().to_string()
 }
 
-async fn kc_admin(http: &Client, base: &str, admin: &str, realm: &str, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+async fn kc_admin(
+    http: &Client,
+    base: &str,
+    admin: &str,
+    realm: &str,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let mut req = http.request(method, format!("{base}/admin/realms/{realm}{path}")).bearer_auth(admin);
     if let Some(b) = body {
         req = req.header("content-type", "application/json").body(b.to_string());
@@ -93,7 +105,9 @@ async fn kc_admin(http: &Client, base: &str, admin: &str, realm: &str, method: M
 pub async fn bind_mfa_direct_grant(http: &Client, base: &str, admin: &str, realm: &str, client_id: &str) {
     let (_, v) = kc_admin(http, base, admin, realm, Method::GET, &format!("/clients?clientId={client_id}"), None).await;
     let cid = v[0]["id"].as_str().unwrap_or_default().to_string();
-    let (s, _) = kc_admin(http, base, admin, realm, Method::POST, "/authentication/flows/direct%20grant/copy", Some(json!({"newName": MFA_FLOW}))).await;
+    let (s, _) =
+        kc_admin(http, base, admin, realm, Method::POST, "/authentication/flows/direct%20grant/copy", Some(json!({"newName": MFA_FLOW})))
+            .await;
     assert!(s.is_success(), "copy direct grant flow: {s}");
     let (_, execs) = kc_admin(http, base, admin, realm, Method::GET, &format!("/authentication/flows/{MFA_FLOW}/executions"), None).await;
     for e in execs.as_array().cloned().unwrap_or_default() {
