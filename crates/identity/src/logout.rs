@@ -4,7 +4,10 @@
 //!   Keycloak POSTs a signed `logout_token` to the client's back-channel logout URL when a session
 //!   ends (user logout, admin "sign out", session expiry, user disabled). [`TokenValidator::validate_logout_token`]
 //!   checks it exactly as §2.6 requires (signature with the realm keys, `iss`, `aud`, `iat`, `exp`,
-//!   `jti`, the `events` member, `sid` and/or `sub`, no `nonce`) and rejects replays by `jti`.
+//!   `jti`, the `events` member, `sid` and/or `sub`, no `nonce`). Applying a logout is idempotent,
+//!   so the optional `jti` replay check (§2.6 step 7) is not needed for safety: a replayed token can
+//!   only revoke again what is already revoked. Cluster-wide de-duplication is by (iss, jti) in
+//!   the API's PostgreSQL store.
 //! * [`RevocationSet`] is the in-process deny list the validator consults on every request:
 //!   revoked session ids (`sid`) and subject-wide revocations (`sub` + time: tokens issued at or
 //!   before the logout are refused). Entries expire after the longest access-token lifetime.
@@ -54,8 +57,6 @@ pub struct RevocationSet {
     ids: RwLock<HashMap<String, i64>>,
     // sub -> (revoked at, expiry)
     subjects: RwLock<HashMap<String, (i64, i64)>>,
-    // logout-token jti -> expiry (replay protection)
-    seen_logout_tokens: RwLock<HashMap<String, i64>>,
 }
 
 impl RevocationSet {
@@ -97,14 +98,6 @@ impl RevocationSet {
             }
         }
     }
-
-    /// Record a logout token id; false when it was seen before (replay).
-    fn first_use(&self, jti: &str, until: i64) -> bool {
-        let Ok(mut g) = self.seen_logout_tokens.write() else { return false };
-        let n = now();
-        g.retain(|_, exp| *exp > n);
-        g.insert(jti.to_string(), until).is_none()
-    }
 }
 
 impl RevocationList for RevocationSet {
@@ -126,9 +119,8 @@ impl RevocationList for RevocationSet {
 
 impl TokenValidator {
     /// Validate a back-channel logout token (OIDC Back-Channel Logout 1.0 §2.6) addressed to one
-    /// of `audiences` (the client ids whose sessions this API honours). Replays are refused using
-    /// `seen` (the same [`RevocationSet`] the validator consults is the natural choice).
-    pub async fn validate_logout_token(&self, token: &str, audiences: &[String], seen: &RevocationSet) -> Result<LogoutEvent, AuthError> {
+    /// of `audiences` (the client ids whose sessions this API honours).
+    pub async fn validate_logout_token(&self, token: &str, audiences: &[String]) -> Result<LogoutEvent, AuthError> {
         if token.len() > 16 * 1024 || audiences.is_empty() {
             return Err(AuthError::Malformed);
         }
@@ -181,9 +173,6 @@ impl TokenValidator {
         }
         if iat > now() + self.cfg.leeway_secs as i64 {
             return Err(AuthError::NotYetValid);
-        }
-        if !seen.first_use(&jti, now() + 3600) {
-            return Err(AuthError::Revoked);
         }
         Ok(LogoutEvent { issuer: c.iss.unwrap_or_default(), session_id: sid, subject: sub, token_id: jti, issued_at: iat })
     }
