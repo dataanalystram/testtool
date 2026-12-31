@@ -151,6 +151,10 @@ emulators); 10/10 control checks passed. Control status at that commit (before t
 tightened in the next commit): 39 implemented_tested, 3 implemented_untested, 143 planned, 16
 counsel_decision, 0 test_failing. Ledger unsigned (no ledger key secret yet).
 
+Second run (head b733129, ci-stage-a run 53026007813, tightened map): nextest 468/0/0, evidence
+local 337/0/0, 27 emulator skips; control checks 10/10; ledger 374 entries, verified (unsigned);
+38 implemented_tested, 3 implemented_untested, 144 planned, 16 counsel_decision, 0 test_failing.
+
 ## 8. Security notes
 
 * The CI workflow reads PR code in the PR's own run (no `workflow_run` / `pull_request_target`);
