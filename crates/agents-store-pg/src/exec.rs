@@ -56,16 +56,11 @@ pub async fn published(tx: &mut TenantTx) -> Result<(i32, OntologyDefinition), S
     ostore::published(tx.conn()).await?.ok_or_else(|| StoreError::Invalid("no published ontology".into()))
 }
 
-/// Load the objects an action's object parameters reference, visible to `sec`, current at `now`
-/// (`lock`: `FOR UPDATE`). Hidden and missing objects are simply absent.
-pub async fn load_objects(
-    tx: &mut TenantTx,
-    sec: &SecurityContext,
-    ids: &[Uuid],
-    lock: bool,
-) -> Result<(BTreeMap<Uuid, ObjectState>, BTreeMap<Uuid, ObjectRecord>), StoreError> {
+/// Read entity records by id (`lock`: `FOR UPDATE`), WITHOUT any visibility filter: callers
+/// must pass every row through [`SecurityContext::can_see`] before using it.
+async fn fetch_records(tx: &mut TenantTx, ids: &[Uuid], lock: bool) -> Result<Vec<ObjectRecord>, StoreError> {
     if ids.is_empty() {
-        return Ok((BTreeMap::new(), BTreeMap::new()));
+        return Ok(vec![]);
     }
     let sql = format!(
         "SELECT e.id, t.api_name, e.classification, e.markings, e.owner_id, e.properties, e.provenance, e.valid_from, e.valid_to,
@@ -75,11 +70,10 @@ pub async fn load_objects(
         if lock { " FOR UPDATE OF e" } else { "" }
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(ids.to_vec()).fetch_all(tx.conn()).await?;
-    let mut states = BTreeMap::new();
-    let mut records = BTreeMap::new();
+    let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let props: Value = r.try_get("properties")?;
-        let o = ObjectRecord {
+        out.push(ObjectRecord {
             id: r.try_get("id")?,
             object_type: r.try_get("api_name")?,
             classification: r.try_get("classification")?,
@@ -91,7 +85,23 @@ pub async fn load_objects(
             valid_to: r.try_get("valid_to")?,
             synthetic: r.try_get("synthetic")?,
             version: r.try_get("version")?,
-        };
+        });
+    }
+    Ok(out)
+}
+
+/// Load the objects an action's object parameters reference (link endpoints included), visible
+/// to `sec`, current at `now` (`lock`: `FOR UPDATE`). Hidden and missing objects are simply
+/// absent, so the planner answers both with the same `NotFound`.
+pub async fn load_objects(
+    tx: &mut TenantTx,
+    sec: &SecurityContext,
+    ids: &[Uuid],
+    lock: bool,
+) -> Result<(BTreeMap<Uuid, ObjectState>, BTreeMap<Uuid, ObjectRecord>), StoreError> {
+    let mut states = BTreeMap::new();
+    let mut records = BTreeMap::new();
+    for o in fetch_records(tx, ids, lock).await? {
         if !sec.is_current(o.valid_from, o.valid_to, sec.now) || !sec.can_see(&o) {
             continue;
         }
@@ -168,6 +178,33 @@ fn risk(plan: &ActionPlan, class: Classification) -> &'static str {
     }
 }
 
+/// The `relationship` resource of a link write, labelled with its endpoints' labels.
+fn link_resource(tenant: Uuid, class: Classification, markings: impl Iterator<Item = String>) -> Resource {
+    Resource {
+        tenant_id: tenant,
+        resource_type: "relationship".into(),
+        id: None,
+        owner: None,
+        classification: class,
+        attributes: BTreeMap::new(),
+        fields: BTreeSet::new(),
+    }
+    .with_markings(markings)
+}
+
+fn entity_resource(tenant: Uuid, o: &ObjectRecord, fields: BTreeSet<String>) -> Resource {
+    Resource {
+        tenant_id: tenant,
+        resource_type: "entity".into(),
+        id: Some(o.id.to_string()),
+        owner: o.owner.clone(),
+        classification: Classification::parse(&o.classification).unwrap_or(Classification::Restricted),
+        attributes: BTreeMap::new(),
+        fields,
+    }
+    .with_markings(o.markings.iter().cloned())
+}
+
 /// Authorise every object write of `plan` for `subject` (pure; same function as everything else).
 pub fn authorize_edits(
     policy: &PolicySet,
@@ -190,31 +227,51 @@ pub fn authorize_edits(
         }
         .with_markings(marks.iter().cloned())
     };
-    let link = || Resource {
-        tenant_id: tenant,
-        resource_type: "relationship".into(),
-        id: None,
-        owner: None,
-        classification: Classification::Internal,
-        attributes: BTreeMap::new(),
-        fields: BTreeSet::new(),
+    // A link carries the labels of both endpoints (highest classification, union of markings):
+    // writing it needs the same clearance and markings as reading either object.
+    let endpoint = |r: &ObjRef| -> Result<(Classification, Vec<String>), String> {
+        match r {
+            ObjRef::Existing(id) => {
+                let o = records.get(id).ok_or("not_found")?;
+                Ok((Classification::parse(&o.classification).unwrap_or(Classification::Restricted), o.markings.clone()))
+            }
+            ObjRef::Created(alias) => {
+                let ty = plan
+                    .edits
+                    .iter()
+                    .find_map(|e| match e {
+                        Edit::Create { alias: a, object_type, .. } if a == alias => Some(object_type),
+                        _ => None,
+                    })
+                    .ok_or("unknown_alias")?;
+                let t = def.object_type(ty).ok_or("unknown_object_type")?;
+                Ok((Classification::parse(&t.classification).unwrap_or(Classification::Restricted), t.markings.clone()))
+            }
+        }
+    };
+    let link = |s: &ObjRef, t: &ObjRef| -> Result<Resource, String> {
+        let (sc, sm) = endpoint(s)?;
+        let (tc, tm) = endpoint(t)?;
+        Ok(link_resource(tenant, sc.max(tc), sm.into_iter().chain(tm)))
     };
     for e in &plan.edits {
         let (verb, res) = match e {
             Edit::Modify { object, after, .. } => {
-                let o = records.get(object).ok_or("not_found")?;
+                let o = records.get(object).ok_or_else(|| "not_found".to_string())?;
                 (Verb::Update, entity(Some(*object), o.owner.clone(), &o.classification, &o.markings, after.keys().cloned().collect()))
             }
             Edit::Delete { object, .. } => {
-                let o = records.get(object).ok_or("not_found")?;
+                let o = records.get(object).ok_or_else(|| "not_found".to_string())?;
                 (Verb::Delete, entity(Some(*object), o.owner.clone(), &o.classification, &o.markings, BTreeSet::new()))
             }
             Edit::Create { object_type, properties, .. } => {
-                let t = def.object_type(object_type).ok_or("unknown_object_type")?;
+                let t = def.object_type(object_type).ok_or_else(|| "unknown_object_type".to_string())?;
                 (Verb::Create, entity(None, None, &t.classification, &t.markings, properties.keys().cloned().collect()))
             }
-            Edit::CreateLink { .. } => (Verb::Create, link()),
-            Edit::DeleteLink { .. } => (Verb::Delete, link()),
+            Edit::CreateLink { source, target, .. } => (Verb::Create, link(source, target)?),
+            Edit::DeleteLink { source, target, .. } => {
+                (Verb::Delete, link(&ObjRef::Existing(*source), &ObjRef::Existing(*target))?)
+            }
             Edit::Notify { .. } => continue,
         };
         let d = authorize(policy, subject, &Action::new(verb, &res.resource_type), &res, ctx);
