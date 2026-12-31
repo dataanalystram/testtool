@@ -242,7 +242,7 @@ async fn outcomes_end_to_end_on_postgres() {
     let fake_rec = recommendations::create(tx.conn(), &olga, "reduce_overdue_eur", &fake, today()).await;
     tx.commit().await.unwrap();
     let mut tx = tx_as(&db, t, "alice", false).await;
-    let alice_rec = recommendations::create(tx.conn(), &alice, "late_outcome", &req, today()).await;
+    let alice_rec = recommendations::create(tx.conn(), &alice, "reduce_overdue_eur", &req, today()).await;
     tx.rollback().await.unwrap();
     tokio::time::sleep(StdDuration::from_millis(1100)).await;
     let ev = event("collections-run-1", "reduce_overdue_eur", Some(rec.id), Some(insight.id.clone()));
@@ -302,7 +302,7 @@ async fn outcomes_end_to_end_on_postgres() {
         && alice_rep.is_none();
     record(
         "OP-002-measure-recommend-act-attribute",
-        "KPI 4,800,000 then 0 (finance-marked); alice: measure / recommend 404; unknown insight 404; action created then replayed (same id), key reuse 409; before/after: change -4,800,000, improvement 4,800,000 DERIVED, attributed INFERRED, medium confidence, chain action -> recommendation -> insight; status verified; alice report missing",
+        "KPI 4,800,000 then 0 (finance-marked); alice: measure / recommend on the hidden outcome 404; unknown insight 404; action created then replayed (same id), key reuse 409; before/after: change -4,800,000, improvement 4,800,000 DERIVED, attributed INFERRED, medium confidence, chain action -> recommendation -> insight; status verified; alice report missing",
         ok,
         format!(
             "m1={:?} m2={:?} alice_measure={alice_measure:?} fake={fake_rec:?} alice_rec={alice_rec:?} replay={} reuse={reuse:?} paid={paid} attribution={} status={:?} reasons={:?}",
@@ -495,7 +495,8 @@ async fn outcomes_end_to_end_on_postgres() {
     tx.commit().await.unwrap();
     let mut tx = tx_as(&db, t, "fiona", false).await;
     let fiona_items = feed::items(tx.conn(), &fiona, today(), Utc::now()).await.unwrap();
-    let finance_only = fiona_items.iter().find(|i| i.markings.contains("finance")).cloned().unwrap();
+    // An item only fiona can see (insight ids are stable per subject, so pick one absent from alice's feed).
+    let finance_only = fiona_items.iter().find(|i| i.markings.contains("finance") && !items.iter().any(|a| a.id == i.id)).cloned().unwrap();
     let fiona_state = fiona_items.iter().find(|i| i.id == first_insight.id).map(|i| i.status);
     let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.feed_item_states").fetch_one(tx.conn()).await.unwrap();
     tx.rollback().await.unwrap();
