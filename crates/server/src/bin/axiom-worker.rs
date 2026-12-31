@@ -62,7 +62,14 @@ fn next_purge_at(now: DateTime<Utc>) -> DateTime<Utc> {
 #[tokio::main]
 async fn main() -> ExitCode {
     init_tracing();
-    let env = EnvSnapshot::from_process_env();
+    // `*_FILE` secret variants (database URLs) are resolved once; every later read sees the value.
+    let env = match axiom_config::resolve_secret_files(&EnvSnapshot::from_process_env()) {
+        Ok(e) => e,
+        Err(e) => {
+            report_config_error(&e);
+            return ExitCode::from(EXIT_CONFIG);
+        }
+    };
     let cfg = match AppConfig::from_env(&env) {
         Ok(c) => c,
         Err(e) => {

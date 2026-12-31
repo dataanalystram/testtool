@@ -196,6 +196,9 @@ pub struct AppState {
     profile: Option<axiom_config::Profile>,
     /// Verified readiness report served read-only by `/api/v1/assurance/...` (absent: 503).
     assurance: Option<Arc<axiom_assurance::Report>>,
+    /// Reverse proxies whose forwarding header names the client for the pre-authentication rate
+    /// limit (default: none, the TCP peer is the client).
+    proxies: Arc<axiom_config::TrustedProxies>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -211,7 +214,15 @@ impl AppState {
             revocation: None,
             profile: None,
             assurance: None,
+            proxies: Arc::new(axiom_config::TrustedProxies::default()),
         }
+    }
+    /// Believe the configured forwarding header from these trusted proxies when keying the
+    /// pre-authentication rate limit (`axiom_config::AppConfig::trusted_proxies`). The right-most
+    /// untrusted hop is the client; a header from any other peer is ignored.
+    pub fn with_trusted_proxies(mut self, proxies: axiom_config::TrustedProxies) -> Self {
+        self.proxies = Arc::new(proxies);
+        self
     }
     /// Serve a readiness report on `/api/v1/assurance/...`. Load it with
     /// `axiom_assurance::Report::load_verified` (ledger hash chain, MAC when keyed, report-ledger
@@ -423,11 +434,27 @@ fn rid_of(req: &Request) -> RequestId {
 }
 
 async fn rate_limit_by_address(State(st): State<AppState>, req: Request, next: Next) -> Response {
-    let addr = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_string()).unwrap_or_else(|| "unknown".into());
-    if !st.inner.limiter.allow(&format!("addr:{addr}")) {
+    let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    let key = client_rate_key(&st.proxies, peer, req.headers());
+    if !st.inner.limiter.allow(&key) {
         return ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "too many requests", &rid_of(&req)).into_response();
     }
     next.run(req).await
+}
+
+/// Pre-authentication rate-limit key: the client address (through trusted proxies only, see
+/// `axiom_config::proxy`). IPv6 clients are bucketed by /64, the smallest prefix a site is
+/// normally assigned, so rotating addresses inside one allocation does not mint fresh buckets.
+pub(crate) fn client_rate_key(proxies: &axiom_config::TrustedProxies, peer: Option<std::net::IpAddr>, headers: &HeaderMap) -> String {
+    let Some(peer) = peer else { return "addr:unknown".to_string() };
+    let values: Vec<&str> = headers.get_all(proxies.header().name()).iter().filter_map(|v| v.to_str().ok()).collect();
+    match proxies.client_ip(peer, values) {
+        std::net::IpAddr::V4(a) => format!("addr:{a}"),
+        std::net::IpAddr::V6(a) => {
+            let s = a.segments();
+            format!("addr6:{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+    }
 }
 
 async fn authenticate(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
@@ -800,6 +827,35 @@ mod tests {
         assert!(!valid_request_id("has space in it"));
         assert!(!valid_request_id(&"x".repeat(65)));
         assert!(!valid_request_id("inject\r\nheader"));
+    }
+
+    #[test]
+    fn rate_key_uses_trusted_proxy_header_only() {
+        use axiom_config::{ForwardedHeader, TrustedProxies};
+        let ip = |s: &str| Some(s.parse::<std::net::IpAddr>().unwrap());
+        let mut h = HeaderMap::new();
+        h.append("x-forwarded-for", HeaderValue::from_static("1.1.1.1, 198.51.100.7"));
+        h.append("forwarded", HeaderValue::from_static("for=203.0.113.5"));
+        let none = TrustedProxies::default();
+        let web = TrustedProxies::parse("10.231.0.10/32", ForwardedHeader::XForwardedFor).unwrap();
+        // Default: the peer (e.g. the web proxy) is the key; headers are ignored.
+        assert_eq!(client_rate_key(&none, ip("10.231.0.10"), &h), "addr:10.231.0.10");
+        // Trusted proxy: the right-most untrusted X-Forwarded-For hop; Forwarded is not read.
+        assert_eq!(client_rate_key(&web, ip("10.231.0.10"), &h), "addr:198.51.100.7");
+        // Spoofed header straight from an untrusted client: ignored, the peer is the key.
+        assert_eq!(client_rate_key(&web, ip("198.51.100.66"), &h), "addr:198.51.100.66");
+        // Two clients behind the same proxy get separate buckets.
+        let mut h2 = HeaderMap::new();
+        h2.insert("x-forwarded-for", HeaderValue::from_static("198.51.100.8"));
+        assert_ne!(client_rate_key(&web, ip("10.231.0.10"), &h), client_rate_key(&web, ip("10.231.0.10"), &h2));
+        // IPv6 clients share a bucket per /64.
+        assert_eq!(client_rate_key(&none, ip("2001:db8:1:2:aaaa::1"), &h), client_rate_key(&none, ip("2001:db8:1:2:bbbb::9"), &h));
+        assert_eq!(client_rate_key(&none, None, &h), "addr:unknown");
+        let l = RateLimiter { limits: RateLimits { capacity: 2.0, refill_per_sec: 0.0 }, buckets: Mutex::new(HashMap::new()) };
+        let a = client_rate_key(&web, ip("10.231.0.10"), &h);
+        let b = client_rate_key(&web, ip("10.231.0.10"), &h2);
+        assert!(l.allow(&a) && l.allow(&a) && !l.allow(&a), "client a exhausted");
+        assert!(l.allow(&b), "client b behind the same proxy is unaffected");
     }
 
     #[test]
