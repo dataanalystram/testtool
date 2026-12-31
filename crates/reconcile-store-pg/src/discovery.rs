@@ -364,7 +364,9 @@ pub async fn record(
     .await
     .map_err(|e| StoreError::Database(e.to_string()))?;
     let catalog = match ingest_with {
-        Some(payload) => Some(ingest(tx.conn(), event_id, &payload, actor).await.map_err(|e| StoreError::Conflict(format!("catalog: {e}")))?),
+        Some(payload) => {
+            Some(ingest(tx.conn(), event_id, &payload, actor).await.map_err(|e| StoreError::Conflict(format!("catalog: {e}")))?)
+        }
         None => None,
     };
     let status = if prev.is_none() { "baseline" } else { "drift" };
@@ -419,11 +421,8 @@ impl DiscoveryRunner {
         let Some(cid) = src.catalog_source_id else { return Ok(None) };
         let cat = catalog_source(tx, cid).await.map_err(|e| e.to_string())?.ok_or("the catalog source no longer exists")?;
         link_sound(src, &cat)?;
-        let who: HumanSnapshot = src
-            .catalog_authority
-            .clone()
-            .and_then(|v| serde_json::from_value(v).ok())
-            .ok_or("the link's authority is unreadable")?;
+        let who: HumanSnapshot =
+            src.catalog_authority.clone().and_then(|v| serde_json::from_value(v).ok()).ok_or("the link's authority is unreadable")?;
         let e = self.enforcer.as_ref().ok_or("catalog authority cannot be checked on this runner")?;
         if !may_update_catalog(e, tenant, &who, &cat) {
             return Err("the person who linked the source may no longer update the catalog source".into());

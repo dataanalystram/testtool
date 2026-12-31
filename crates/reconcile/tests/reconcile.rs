@@ -142,7 +142,11 @@ fn arb_records(base: u128, side_marks: &'static [&'static str]) -> impl Strategy
     })
 }
 
-fn arb_side(base: u128, side_marks: &'static [&'static str], hidden_mark: Option<&'static str>) -> impl Strategy<Value = Vec<SourceRecord>> {
+fn arb_side(
+    base: u128,
+    side_marks: &'static [&'static str],
+    hidden_mark: Option<&'static str>,
+) -> impl Strategy<Value = Vec<SourceRecord>> {
     // Keys K-0..K-5 with free duplicates (and padded / lower-case spellings), so hidden records
     // collide with visible keys.
     prop::collection::vec((0u8..6, 0i64..4, 0usize..3, any::<bool>()), 0..12).prop_map(move |v| {

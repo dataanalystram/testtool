@@ -288,10 +288,10 @@ impl Provider {
         Self { syn, floors: Mutex::new(BTreeMap::new()) }
     }
     fn floor(&self, source: &str, class: Classification, markings: &[&str]) {
-        self.floors.lock().unwrap().insert(
-            source.into(),
-            ConnectionLabels { classification: class, markings: markings.iter().map(|m| m.to_string()).collect() },
-        );
+        self.floors
+            .lock()
+            .unwrap()
+            .insert(source.into(), ConnectionLabels { classification: class, markings: markings.iter().map(|m| m.to_string()).collect() });
     }
 }
 
@@ -385,11 +385,12 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
     let third = runner.tick(env.t, 10).await.unwrap();
     let mut tx = as_service(&env.db, env.t).await;
     let drift = discovery::drift_rows(&mut tx, "crm", 10).await.unwrap();
-    let events: Vec<(String,)> =
-        sqlx::query_as("SELECT event_type FROM axiom.outbox_events WHERE aggregate_type IN ('discovery_snapshot', 'discovery_drift') ORDER BY created_at")
-            .fetch_all(tx.conn())
-            .await
-            .unwrap();
+    let events: Vec<(String,)> = sqlx::query_as(
+        "SELECT event_type FROM axiom.outbox_events WHERE aggregate_type IN ('discovery_snapshot', 'discovery_drift') ORDER BY created_at",
+    )
+    .fetch_all(tx.conn())
+    .await
+    .unwrap();
     let snaps: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.discovery_snapshots").fetch_one(tx.conn()).await.unwrap();
     let _ = tx.rollback().await;
     let calls = syn.calls.lock().unwrap().clone();
@@ -512,7 +513,12 @@ async fn rp_008_rule_versions_only_from_the_latest_author_or_a_granted_editor() 
             && code(&gap) == "42501"
             && self_grant.is_err()
             && v1.version == 1,
-        format!("store_v2={store_v2:?} raw_v2={} raw_v1={} store_v1={store_v1:?} gap={} grant={self_grant:?}", code(&raw_v2), code(&raw_v1), code(&gap)),
+        format!(
+            "store_v2={store_v2:?} raw_v2={} raw_v1={} store_v1={store_v1:?} gap={} grant={self_grant:?}",
+            code(&raw_v2),
+            code(&raw_v1),
+            code(&gap)
+        ),
     );
 
     // The author adds v2 and grants finn edits on v2; finn adds v3; the grant on v2 has lapsed for
@@ -582,7 +588,14 @@ fn enforcer(t: Uuid, with_steward: bool) -> Enforcer {
 }
 
 fn new_source(name: &str, connector: &str, class: Classification, catalog: Option<(Uuid, HumanSnapshot)>) -> NewSource {
-    NewSource { name: name.into(), connector_id: connector.into(), interval_seconds: 300, classification: class, markings: BTreeSet::new(), catalog }
+    NewSource {
+        name: name.into(),
+        connector_id: connector.into(),
+        interval_seconds: 300,
+        classification: class,
+        markings: BTreeSet::new(),
+        catalog,
+    }
 }
 
 async fn assets_of(env: &Env, source: Uuid) -> i64 {
@@ -627,13 +640,17 @@ async fn rp_009_catalog_link_is_explicit_and_labels_have_a_floor() {
     // Linking to the foreign connector's catalog source, or below its labels, is refused by the DB.
     let mut tx = as_human(&env.db, env.t, "olga").await;
     let foreign_link =
-        discovery::create_source(&mut tx, &new_source("steal", &pg, Classification::Confidential, Some((foreign, steward()))), "olga").await;
+        discovery::create_source(&mut tx, &new_source("steal", &pg, Classification::Confidential, Some((foreign, steward()))), "olga")
+            .await;
     let _ = tx.rollback().await;
     let mut tx = as_human(&env.db, env.t, "olga").await;
     let restricted_cat = catalog_source(&env, "pg_secret", &pg, Classification::Confidential).await;
-    let low_link =
-        discovery::create_source(&mut tx, &new_source("downgrade", &pg, Classification::Internal, Some((restricted_cat, steward()))), "olga")
-            .await;
+    let low_link = discovery::create_source(
+        &mut tx,
+        &new_source("downgrade", &pg, Classification::Internal, Some((restricted_cat, steward()))),
+        "olga",
+    )
+    .await;
     let _ = tx.rollback().await;
     // A proper link, and a source labelled below its connection.
     let mut tx = as_human(&env.db, env.t, "olga").await;
@@ -697,15 +714,18 @@ async fn rp_009_catalog_link_is_explicit_and_labels_have_a_floor() {
     // source, the next change is snapshotted but never ingested.
     *syn.objects.lock().unwrap() = vec![obj("Contract", &[("Id", "id"), ("Number", "string")]), obj("Invoice", &[("Id", "id")])];
     due_now(&env).await;
-    let no_rights =
-        DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider::new(syn.clone())), "discovery-runner").with_enforcer(enforcer(env.t, false));
+    let no_rights = DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider::new(syn.clone())), "discovery-runner")
+        .with_enforcer(enforcer(env.t, false));
     let second = no_rights.tick(env.t, 10).await.unwrap();
     let pg2 = second.iter().find(|r| r.source == "pg_disc").cloned().unwrap();
     let after = assets_of(&env, own).await;
     record(
         "RP-009b-link-rechecked-each-run",
         "without catalog update rights for the linker: drift recorded, catalog untouched, refusal reported",
-        pg2.status == "drift" && pg2.catalog.is_none() && pg2.catalog_refused.as_deref().is_some_and(|w| w.contains("no longer update")) && after == own_assets,
+        pg2.status == "drift"
+            && pg2.catalog.is_none()
+            && pg2.catalog_refused.as_deref().is_some_and(|w| w.contains("no longer update"))
+            && after == own_assets,
         format!("{pg2:?} assets {own_assets}->{after}"),
     );
 }
