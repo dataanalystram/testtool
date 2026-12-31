@@ -349,7 +349,7 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
         }
     };
     let seeded: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM axiom.entity_sources WHERE source_system = 'gainsight' AND source_object = 'Company'")
+        sqlx::query_scalar("SELECT count(*) FROM axiom.entity_sources WHERE source_system = 'cs_platform_b' AND source_object = 'Company'")
             .fetch_one(&mut *conn)
             .await?;
     if seeded > 0 {

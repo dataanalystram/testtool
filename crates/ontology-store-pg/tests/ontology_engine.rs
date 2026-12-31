@@ -372,7 +372,7 @@ async fn ontology_store_security_and_use_case() {
         && expired.is_none();
     record(
         "ON-016-provenance-sources-temporal",
-        "organisation has salesforce + hubspot ids under one stable id, hashed synthetic evidence, provenance; an expired object is not returned",
+        "organisation has crm_a + marketing_c ids under one stable id, hashed synthetic evidence, provenance; an expired object is not returned",
         ok,
         format!("systems={systems:?} provenance={} expired={}", got.object.provenance, expired.is_some()),
     );

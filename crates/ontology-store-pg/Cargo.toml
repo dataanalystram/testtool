@@ -28,7 +28,7 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 
 [dev-dependencies]
-axiom-ontology = { workspace = true, features = ["sqlx", "test-impls"] }
+axiom-ontology = { workspace = true, features = ["sqlx"] }
 axiom-testkit = { workspace = true }
 axiom-tenancy = { workspace = true }
 axiom-evidence = { workspace = true }
