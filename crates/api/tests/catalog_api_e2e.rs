@@ -143,8 +143,9 @@ async fn call(http: &Client, method: Method, url: String, bearer: &str, headers:
     Resp { status, body }
 }
 
+/// Error code in either error shape (RFC 9457 problem `code`, or legacy `error.code`).
 fn code(r: &Resp) -> &str {
-    r.body["error"]["code"].as_str().unwrap_or("")
+    r.body["code"].as_str().or_else(|| r.body["error"]["code"].as_str()).unwrap_or("")
 }
 
 /// Error body without the per-request correlation id (for byte-identical 404 comparison).
@@ -152,6 +153,10 @@ fn shape(r: &Resp) -> (StatusCode, Value) {
     let mut b = r.body.clone();
     if let Some(e) = b.get_mut("error").and_then(Value::as_object_mut) {
         e.remove("correlation_id");
+    }
+    if let Some(o) = b.as_object_mut() {
+        o.remove("correlation_id");
+        o.remove("instance");
     }
     (r.status, b)
 }
