@@ -27,6 +27,8 @@ axiom-agents-store-pg = { workspace = true }
 axiom-assurance = { workspace = true }
 axiom-automation = { workspace = true }
 axiom-automation-store-pg = { workspace = true }
+axiom-reconcile = { workspace = true }
+axiom-reconcile-store-pg = { workspace = true }
 axiom-events = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
@@ -47,8 +49,8 @@ legacy-role-markings = []
 [dev-dependencies]
 axiom-api = { path = ".", features = ["legacy-role-markings"] }
 axiom-model-gateway = { workspace = true }
-# Section 18 demonstration (tests/demo_e2e_18.rs): read-only connectors feed catalog discovery.
-axiom-connector-sdk = { path = "../connector-sdk" }
+# Section 18 demonstration (tests/demo_e2e_18.rs): read-only connectors feed catalog discovery
+# (axiom-connector-sdk is a dev-dependency below already).
 axiom-connectors-builtin = { path = "../connectors-builtin" }
 async-trait = { workspace = true }
 axiom-testkit = { workspace = true }
@@ -58,6 +60,7 @@ axiom-identity = { workspace = true, features = ["test-support"] }
 tower = { workspace = true }
 hmac = "0.12"
 sha2 = { workspace = true }
+axiom-connector-sdk = { workspace = true }
 
 [lints]
 workspace = true

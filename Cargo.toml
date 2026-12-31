@@ -32,6 +32,8 @@ members = [
     "crates/assurance",
     "crates/automation",
     "crates/automation-store-pg",
+    "crates/reconcile",
+    "crates/reconcile-store-pg",
     "crates/server",
     "tests/recovery",
     "tests/cloud-e2e",
@@ -76,6 +78,9 @@ axiom-agents-store-pg = { path = "crates/agents-store-pg" }
 axiom-assurance = { path = "crates/assurance" }
 axiom-automation = { path = "crates/automation" }
 axiom-automation-store-pg = { path = "crates/automation-store-pg" }
+axiom-reconcile = { path = "crates/reconcile" }
+axiom-reconcile-store-pg = { path = "crates/reconcile-store-pg" }
+axiom-connector-sdk = { path = "crates/connector-sdk" }
 
 # external (versions resolved and locked in Cargo.lock; see docs/TECH_STACK.md)
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "net", "signal"] }
