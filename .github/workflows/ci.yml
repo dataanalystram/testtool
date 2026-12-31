@@ -5,7 +5,7 @@ name: ci-stage-a
 
 on:
   push:
-    branches: ["main", "wip/**", "build/**"]
+    branches: ["main", "wip/**", "build/**", "hardening/**", "m1/**"]
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +16,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+  PGBOUNCER_IMAGE: docker.io/edoburu/pgbouncer:v1.26.2-p0@sha256:001ba8507c02529935f25116d7ca678b95a1112c7b1d8b682f6d986b8c76f28c
 
 jobs:
   lint:
@@ -47,17 +48,41 @@ jobs:
       AXIOM_TEST_ADMIN_URL: postgres://postgres:ci-local-admin@127.0.0.1:5432/postgres
       AXIOM_TEST_KEYCLOAK_URL: http://127.0.0.1:8080
       AXIOM_EVIDENCE_DIR: ${{ github.workspace }}/evidence-out
+      AXIOM_TEST_PGBOUNCER_PORT: "6432"
+      # Required integration tests FAIL (never skip) when PostgreSQL, Keycloak or PgBouncer is absent.
+      AXIOM_REQUIRE_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Start Keycloak 26.8.4 with the Axiom realm export (loopback only)
+      - name: Start Keycloak 26.8.4 with the Axiom DEV realm exports (loopback only, hardened)
         # Service containers cannot take a command, so Keycloak runs via docker run.
+        # Hardening: no new privileges, all capabilities dropped, memory/pid limits, loopback port.
+        # (--read-only is not used: start-dev keeps its dev H2 store under /opt/keycloak/data.)
+        # The throwaway bootstrap admin is exported (masked) so identity tests can create their own
+        # synthetic test realms through the admin API (crates/identity/tests/keycloak_m01.rs).
         run: |
+          kc_pw="$(openssl rand -hex 16)"
+          echo "::add-mask::${kc_pw}"
+          echo "AXIOM_TEST_KEYCLOAK_ADMIN_USER=ci-admin" >> "$GITHUB_ENV"
+          echo "AXIOM_TEST_KEYCLOAK_ADMIN_PASSWORD=${kc_pw}" >> "$GITHUB_ENV"
           docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
-            -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 16)" \
+            --security-opt no-new-privileges:true --cap-drop ALL --memory 2g --pids-limit 1024 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="${kc_pw}" \
             -v "$PWD/deployment/keycloak:/opt/keycloak/data/import:ro" \
             "$KEYCLOAK_IMAGE" start-dev --import-realm
+      - name: Start PgBouncer 1.26.2 in transaction mode (loopback, read-only, no capabilities)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pgb"
+          cp deployment/pgbouncer/pgbouncer.ini "$RUNNER_TEMP/pgb/"
+          # Same derivation as axiom-testkit: sha256("axiom-test-roles:" + admin URL).
+          pw="$(printf '%s' "axiom-test-roles:${AXIOM_TEST_ADMIN_URL}" | sha256sum | cut -d' ' -f1)"
+          printf '"axiom_app" "%s"\n' "$pw" > "$RUNNER_TEMP/pgb/userlist.txt"
+          chmod 0644 "$RUNNER_TEMP/pgb/"*
+          docker run -d --name pgbouncer --network host --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true --memory 256m --pids-limit 64 \
+            -v "$RUNNER_TEMP/pgb:/cfg:ro" --entrypoint /usr/bin/pgbouncer \
+            "$PGBOUNCER_IMAGE" /cfg/pgbouncer.ini
       - name: Toolchain
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -76,11 +101,16 @@ jobs:
           done
           docker logs keycloak | tail -100
           exit 1
-      - name: Tests (real PostgreSQL 18 + real Keycloak)
+      - name: Tests (real PostgreSQL 18 + real Keycloak + PgBouncer transaction mode)
         run: cargo nextest run --workspace --locked --profile ci
-      - name: Keycloak logs on failure
+      - name: Result summary (skips reported separately; required skips fail)
+        if: always()
+        run: python3 tools/ci/evidence_summary.py target/nextest/ci/junit.xml
+      - name: Keycloak / PgBouncer logs on failure
         if: failure()
-        run: docker logs keycloak | tail -200
+        run: |
+          docker logs keycloak | tail -200
+          docker logs pgbouncer | tail -100
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -101,6 +131,10 @@ jobs:
       - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-audit,cargo-deny
+      - name: Keycloak realm configuration policy (dev vs prod separation)
+        run: python3 tools/ci/check_realms.py
+      - name: Time-boxed security exceptions (fails after their review date, e.g. chrono 2027-02-28)
+        run: bash tools/ci/check_exceptions.sh
       - name: cargo audit (RustSec)
         run: cargo audit
       - name: cargo deny (licences, bans, sources, advisories)

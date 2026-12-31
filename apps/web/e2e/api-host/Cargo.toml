@@ -1,0 +1,21 @@
+# CI-ONLY e2e host for the frontend job: runs the REAL axiom-api router (crates/api, unmodified) on
+# loopback against a fresh PostgreSQL 18 database provisioned by axiom-testkit and the real Keycloak
+# realm. Not a product binary, never deployed. Deliberately outside the root workspace (own
+# [workspace] table) so Stage A, clippy, deny and the shared Cargo.lock are untouched; CI seeds its
+# lockfile from the root Cargo.lock so dependency versions match.
+[package]
+name = "axiom-web-e2e-api-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "UNLICENSED"
+
+[workspace]
+
+[dependencies]
+axiom-api = { path = "../../../../crates/api" }
+axiom-authorization = { path = "../../../../crates/authorization" }
+axiom-identity = { path = "../../../../crates/identity" }
+axiom-testkit = { path = "../../../../crates/testkit" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }

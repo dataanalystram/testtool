@@ -1,0 +1,33 @@
+[package]
+name = "axiom-api"
+description = "Minimal Axum API: authentication, tenant context, central authorization, tenant-bound transactions, audit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-identity = { workspace = true }
+axiom-authorization = { workspace = true }
+axiom-tenancy = { workspace = true }
+axiom-audit = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+axiom-testkit = { workspace = true }
+axiom-evidence = { workspace = true }
+reqwest = { workspace = true }
+hmac = "0.12"
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

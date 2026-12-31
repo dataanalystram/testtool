@@ -12,3 +12,10 @@ condition = "AND"
 regexTarget = "secret"
 regexes = ['''^S3-compatible$''']
 paths = ['''^docs/research/LANDSCAPE_SOURCES\.md$''']
+
+[[allowlists]]
+description = "False positive: test-expectation prose 'token amr includes otp => principal.mfa=true' (no credential), commits 536b103..50693c5"
+condition = "AND"
+regexTarget = "line"
+regexes = ['''token amr includes otp => principal\.mfa=true''']
+paths = ['''^crates/identity/tests/keycloak_m01\.rs$''']

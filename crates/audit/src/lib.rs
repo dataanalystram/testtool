@@ -5,9 +5,17 @@
 //! * Records hold references and SHA-256 state hashes, not payloads.
 //! * [`verify_chain`] recomputes the per-tenant hash chain **in Rust**, independently of the
 //!   SQL implementation, so a compromised database function cannot vouch for itself.
+//! * The chain is **tamper-evident, not tamper-proof**: anyone who can rewrite the table AND the
+//!   chain head (a database superuser) can produce a self-consistent chain. [`Checkpoint`]s close
+//!   that gap: a signer that the database cannot reach signs the chain head (Ed25519), the
+//!   signed checkpoint is exported to an append-only sink outside the database
+//!   (docs/AUDIT_EVIDENCE_SINK.md), and [`verify_against_checkpoints`] proves the current chain
+//!   still contains every checkpointed head - detecting truncation and wholesale rewrites.
 
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;
@@ -113,6 +121,10 @@ pub enum AuditError {
     Tenancy(#[from] TenancyError),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
+    #[error("checkpoint key error")]
+    Key,
+    #[error("audit chain is not intact (first bad seq {0:?}); refusing to checkpoint")]
+    ChainBroken(Option<i64>),
 }
 
 /// Append inside an existing tenant transaction (commits or rolls back with the business change).
@@ -217,10 +229,16 @@ pub fn genesis(tenant_id: Uuid) -> Vec<u8> {
 
 /// Independent verification of the bound tenant's chain, computed in Rust.
 pub async fn verify_chain(tx: &mut TenantTx) -> Result<ChainStatus, AuditError> {
+    Ok(walk_chain(tx).await?.0)
+}
+
+/// Walk the chain, returning its status and the (seq, hash) of every verified row.
+async fn walk_chain(tx: &mut TenantTx) -> Result<(ChainStatus, Vec<(i64, Vec<u8>)>), AuditError> {
     let tenant = tx.context().tenant_id().as_uuid();
     let rows = sqlx::query("SELECT * FROM axiom.audit_events WHERE tenant_id = $1 ORDER BY seq").bind(tenant).fetch_all(tx.conn()).await?;
     let mut prev = genesis(tenant);
     let mut expected_seq = 1i64;
+    let mut verified = Vec::with_capacity(rows.len());
     for r in &rows {
         let seq: i64 = r.try_get("seq")?;
         let stored_prev: Vec<u8> = r.try_get("prev_hash")?;
@@ -249,12 +267,149 @@ pub async fn verify_chain(tx: &mut TenantTx) -> Result<ChainStatus, AuditError> 
         h.update(canon.as_bytes());
         let computed = h.finalize().to_vec();
         if seq != expected_seq || stored_prev != prev || stored_hash != computed {
-            return Ok(ChainStatus { ok: false, checked: expected_seq - 1, first_bad_seq: Some(seq) });
+            return Ok((ChainStatus { ok: false, checked: expected_seq - 1, first_bad_seq: Some(seq) }, verified));
         }
+        verified.push((seq, computed.clone()));
         prev = computed;
         expected_seq += 1;
     }
-    Ok(ChainStatus { ok: true, checked: expected_seq - 1, first_bad_seq: None })
+    Ok((ChainStatus { ok: true, checked: expected_seq - 1, first_bad_seq: None }, verified))
+}
+
+/// A signed statement "tenant T's audit chain had head `head_hash` at `seq`".
+/// Exported to an append-only sink outside the database; verified with the public key only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checkpoint {
+    pub tenant_id: Uuid,
+    pub seq: i64,
+    pub head_hash: String,
+    pub created_at: DateTime<Utc>,
+    pub key_id: String,
+    pub signature: String,
+}
+
+impl Checkpoint {
+    fn message(tenant_id: Uuid, seq: i64, head_hash: &str, created_at: DateTime<Utc>, key_id: &str) -> String {
+        format!("axiom-audit-checkpoint-v1|{tenant_id}|{seq}|{head_hash}|{}|{key_id}", created_at.timestamp_micros())
+    }
+}
+
+/// Holds the Ed25519 checkpoint key. Lives in a process/KMS the database cannot reach.
+pub struct CheckpointSigner {
+    key_id: String,
+    pair: Ed25519KeyPair,
+}
+
+impl std::fmt::Debug for CheckpointSigner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CheckpointSigner").field("key_id", &self.key_id).field("key", &"<redacted>").finish()
+    }
+}
+
+/// Public half: anyone (auditor, CI, customer) can verify checkpoints without the secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointVerifier {
+    pub key_id: String,
+    pub public_key: Vec<u8>,
+}
+
+impl CheckpointSigner {
+    /// Generate a fresh key (tests / bootstrap). Returns the signer and its PKCS#8 document.
+    pub fn generate(key_id: &str) -> Result<(Self, Vec<u8>), AuditError> {
+        let doc = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| AuditError::Key)?;
+        let bytes = doc.as_ref().to_vec();
+        Ok((Self::from_pkcs8(key_id, &bytes)?, bytes))
+    }
+
+    pub fn from_pkcs8(key_id: &str, pkcs8: &[u8]) -> Result<Self, AuditError> {
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| AuditError::Key)?;
+        Ok(Self { key_id: key_id.to_string(), pair })
+    }
+
+    pub fn verifier(&self) -> CheckpointVerifier {
+        CheckpointVerifier { key_id: self.key_id.clone(), public_key: self.pair.public_key().as_ref().to_vec() }
+    }
+
+    fn sign(&self, tenant_id: Uuid, seq: i64, head_hash: &str, created_at: DateTime<Utc>) -> Checkpoint {
+        let msg = Checkpoint::message(tenant_id, seq, head_hash, created_at, &self.key_id);
+        let sig = self.pair.sign(msg.as_bytes());
+        Checkpoint {
+            tenant_id,
+            seq,
+            head_hash: head_hash.to_string(),
+            created_at,
+            key_id: self.key_id.clone(),
+            signature: hex::encode(sig.as_ref()),
+        }
+    }
+}
+
+impl CheckpointVerifier {
+    pub fn verify(&self, cp: &Checkpoint) -> bool {
+        if cp.key_id != self.key_id {
+            return false;
+        }
+        let Ok(sig) = hex::decode(&cp.signature) else { return false };
+        let msg = Checkpoint::message(cp.tenant_id, cp.seq, &cp.head_hash, cp.created_at, &cp.key_id);
+        UnparsedPublicKey::new(&ED25519, &self.public_key).verify(msg.as_bytes(), &sig).is_ok()
+    }
+}
+
+/// Verify the chain in Rust, then sign its current head. Refuses to checkpoint a broken chain.
+pub async fn checkpoint(tx: &mut TenantTx, signer: &CheckpointSigner) -> Result<Checkpoint, AuditError> {
+    let tenant = tx.context().tenant_id().as_uuid();
+    let (status, verified) = walk_chain(tx).await?;
+    if !status.ok {
+        return Err(AuditError::ChainBroken(status.first_bad_seq));
+    }
+    let (seq, head) = verified.last().map(|(s, h)| (*s, hex::encode(h))).unwrap_or((0, hex::encode(genesis(tenant))));
+    let now = DateTime::<Utc>::from_timestamp_micros(Utc::now().timestamp_micros()).unwrap_or_else(Utc::now);
+    Ok(signer.sign(tenant, seq, &head, now))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointStatus {
+    pub ok: bool,
+    pub chain: ChainStatus,
+    pub problems: Vec<String>,
+}
+
+/// Verify the current chain against trusted checkpoints (from the external sink):
+/// every signature must verify, every checkpoint must name this tenant, and the chain must
+/// still contain each checkpointed (seq, head hash). Detects tail truncation (seq missing) and
+/// consistent rewrites (hash differs) that self-verification alone cannot.
+pub async fn verify_against_checkpoints(
+    tx: &mut TenantTx,
+    verifier: &CheckpointVerifier,
+    checkpoints: &[Checkpoint],
+) -> Result<CheckpointStatus, AuditError> {
+    let tenant = tx.context().tenant_id().as_uuid();
+    let (chain, verified) = walk_chain(tx).await?;
+    let mut problems = Vec::new();
+    if !chain.ok {
+        problems.push(format!("chain broken at seq {:?}", chain.first_bad_seq));
+    }
+    for cp in checkpoints {
+        if !verifier.verify(cp) {
+            problems.push(format!("checkpoint seq {} has an invalid signature", cp.seq));
+            continue;
+        }
+        if cp.tenant_id != tenant {
+            problems.push(format!("checkpoint seq {} is for another tenant", cp.seq));
+            continue;
+        }
+        if cp.seq == 0 {
+            continue;
+        }
+        match verified.iter().find(|(s, _)| *s == cp.seq) {
+            None => problems.push(format!("checkpointed seq {} missing (chain truncated to {})", cp.seq, chain.checked)),
+            Some((_, h)) if hex::encode(h) != cp.head_hash => {
+                problems.push(format!("checkpointed seq {} rewritten (head hash differs)", cp.seq))
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(CheckpointStatus { ok: problems.is_empty(), chain, problems })
 }
 
 #[cfg(test)]

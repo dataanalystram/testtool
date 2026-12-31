@@ -39,6 +39,6 @@ test; a migration never edits another block's objects without a recorded decisio
 
 | Version | File | Branch / PR | Block | Status |
 |---|---|---|---|---|
-| 20261231000005 | 20261231000005_r1_transaction_bound_binding.sql | hardening/m0.1 / PR #3 (draft) | A | open |
-| 20261231000006 | 20261231000006_principal_binding_and_policy_approvals.sql | hardening/m0.1 / PR #3 (draft) | A | open |
-| 20261231000007 | 20261231000007_ontology_engine.sql | hardening/m0.1 / PR #3 (draft) | A number, **ontology content** | open; ownership decision OD-1 (ontology tables belong to C) |
+| 20261231000005 | 20261231000005_r1_transaction_bound_binding.sql | hardening/m0.1 / PR #3 | A | open (in PR #3, merges with M0.1) |
+| 20261231000006 | 20261231000006_principal_binding_and_policy_approvals.sql | hardening/m0.1 / PR #3 | A | open (in PR #3, merges with M0.1) |
+| 20261231000007 | 20261231000007_ontology_engine.sql | ~~hardening/m0.1~~ removed from PR #3 (2d2e733); kept only on `ontology/king-handoff` | A number, ontology content | withdrawn by A; ontology tables are C's (OD-1) and use C's block |

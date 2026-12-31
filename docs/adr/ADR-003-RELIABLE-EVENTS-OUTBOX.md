@@ -1,6 +1,6 @@
 # ADR-003: Reliable events — transactional outbox, idempotency keys, consumer de-duplication
 
-- Status: Accepted (M0) · Date: 2026-12-30
+- Status: Accepted — confirmed by owner 2026-12-30 · Date: 2026-12-30
 
 ## Context
 Directive §22 requires reliable events and workflows that survive crashes, broker outages and
@@ -24,3 +24,8 @@ together), RC-002 crash after publish before ack (re-published after lease, cons
 RC-003 transient broker outage retried, RC-004 permanent failure dead-lettered, RC-005 producer-side
 idempotency key keeps one event, RC-006 two concurrent relays never double-publish within a lease,
 RC-007 end-to-end through the queue trait.
+
+## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+Confirmed: **PostgreSQL queue + transactional outbox** initially. **Temporal is evaluated at M5**
+(durable agent workflows), against the PostgreSQL implementation, with an explicit exit criterion
+(workflow durability, operability, licence and BYOC footprint). No Temporal dependency before then.

@@ -38,7 +38,7 @@ fn validator(base: &str, iss: &str, aud: &str) -> TokenValidator {
 #[tokio::test]
 async fn keycloak_issued_tokens_validate_and_attacks_fail() {
     let Ok(base) = std::env::var("AXIOM_TEST_KEYCLOAK_URL") else {
-        Evidence::new(SUITE, "KC-000-live-keycloak").controls(CONTROLS).skipped("AXIOM_TEST_KEYCLOAK_URL not set");
+        Evidence::new(SUITE, "KC-000-live-keycloak").controls(CONTROLS).dependency_missing("AXIOM_TEST_KEYCLOAK_URL not set");
         eprintln!("SKIP: AXIOM_TEST_KEYCLOAK_URL not set");
         return;
     };

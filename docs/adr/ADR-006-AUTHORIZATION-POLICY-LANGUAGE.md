@@ -1,6 +1,6 @@
 # ADR-006: Authorization — in-house default-deny engine now, Cedar as the candidate policy language
 
-- Status: Proposed (decision on the policy language due before M5 agentic work) · Date: 2026-12-30
+- Status: Accepted (owner 2026-12-30): Cedar is the preferred policy-engine candidate, adoption subject to equivalence and performance tests · Date: 2026-12-30
 
 ## Context
 Directive §6.3 asks for RBAC + ABAC + agent permissions with default deny, and §5 allows OpenFGA
@@ -26,3 +26,16 @@ Landscape research (branch `research/landscape` 6f782a2) notes that AWS Bedrock 
 ## To decide
 A spike (M1) that re-expresses the current rule set in Cedar, runs the same proptest properties
 against both, and measures decision latency. Adopt Cedar only if it passes the same tests.
+
+## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+**Cedar is the preferred policy engine candidate**, subject to successful equivalence tests
+(Cedar decisions == in-house engine decisions on the property-test corpus) and performance tests
+(p99 decision latency budget) before adoption. Until then the in-house default-deny engine stays.
+
+### M0.1 amendment: bound permits
+`Permit` is now bound to principal, tenant, resource, action, policy version, constraint digest
+and approval reference, carries an HMAC so it cannot be forged or re-targeted, is redeemed once
+(`PermitLedger`), and must be revalidated against the current policy version before sensitive or
+delayed execution. Field-level restrictions and dry-run obligations are enforced by the enforcer,
+not left to callers. Policy installation/modification is restricted to the policy-admin principal
+kind and is itself authorised and audited. See `crates/authorization` and its property tests.
