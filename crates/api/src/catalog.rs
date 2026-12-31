@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axiom_audit::{AuditEvent, Decision as AuditDecision, Outcome, append};
 use axiom_authorization::{Action, Classification, Denied, Resource, Verb};
 use axiom_catalog::CatalogError;
-use axiom_catalog::access::{Decision, RequestStatus};
+use axiom_catalog::access::{Decision, DecisionKind, RequestStatus};
 use axiom_catalog::classification::LabelSource;
 use axiom_catalog::discovery;
 use axiom_catalog::glossary::TermRelation;
@@ -1097,7 +1097,13 @@ async fn decide_request(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<J
         attributes: BTreeMap::new(),
         fields: BTreeSet::new(),
     };
-    let policy = tri!(tx, cx.permit(Verb::Approve, resource, "decide").await);
+    // Approving grants the requester access, so it also needs ExpandAccess (human-only in the
+    // central policy; agents and delegated principals are refused there).
+    let policy = tri!(tx, cx.permit(Verb::Approve, resource.clone(), "decide").await);
+    let policy = match d.decision {
+        DecisionKind::Approve => tri!(tx, cx.permit(Verb::ExpandAccess, resource, "decide").await),
+        DecisionKind::Deny => policy,
+    };
     let out = match requests::decide_request(tx.conn(), rid, cx.actor(), &d).await {
         Ok(Some(o)) => o,
         Ok(None) => return abort(tx, cx.not_found()).await,

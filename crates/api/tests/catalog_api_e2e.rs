@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use axiom_api::{AppState, RateLimits, serve};
 use axiom_authorization::{Enforcer, default_policy};
-use axiom_catalog::policy::catalog_grants;
+use axiom_catalog::policy::{catalog_grants, reader_grants};
 use axiom_evidence::Evidence;
 use axiom_identity::{InMemoryRevocations, RemoteJwks, TokenValidator, ValidatorConfig};
 use axiom_tenancy::{ActorType, TenantContext, TenantId};
@@ -84,6 +84,17 @@ async fn setup_realm(http: &Client, base: &str) {
         o.remove("identityProviders");
         o.remove("identityProviderMappers");
     }
+    // A metadata reader with the redacted catalog grant only (CA-005): the central default
+    // policy lets analysts see every catalog field, so redaction needs a role without it.
+    let roles = realm["roles"]["realm"].as_array_mut().expect("fixture realm roles");
+    if !roles.iter().any(|r| r["name"] == "axiom-viewer") {
+        roles.push(json!({"name": "axiom-viewer"}));
+    }
+    realm["users"].as_array_mut().expect("fixture users").push(json!({
+        "username": "vera", "enabled": true, "email": "vera@axiom.test", "emailVerified": true,
+        "firstName": "Vera", "lastName": "Synthetic", "groups": ["/tenant-alpha"], "realmRoles": ["axiom-viewer"],
+        "credentials": [{"type": "password", "value": "Vera-local-only-pass-1", "temporary": false}]
+    }));
     let r = http
         .post(format!("{base}/admin/realms"))
         .bearer_auth(&admin)
@@ -96,12 +107,13 @@ async fn setup_realm(http: &Client, base: &str) {
 }
 
 /// The tenant policies: the default roles plus the catalog grants (reader = analyst, steward =
-/// ontology_admin in this synthetic realm).
+/// ontology_admin in this synthetic realm) and the redacted reader grant for viewers.
 fn enforcer() -> Enforcer {
     let e = Enforcer::new();
     for t in [T_ALPHA, T_BETA] {
         let mut p = default_policy(Uuid::parse_str(t).unwrap());
         p.roles.extend(catalog_grants("analyst", "ontology_admin"));
+        p.roles.extend(reader_grants("viewer"));
         e.bootstrap_policy(p).unwrap();
     }
     e
@@ -196,8 +208,9 @@ async fn catalog_api_security_end_to_end() {
     let alice = user_token(&http, &kc, "alice", "Alice-local-only-pass-1").await; // analyst, alpha
     let olga = user_token(&http, &kc, "olga", "Olga-local-only-pass-1").await; // steward, alpha
     let beth = user_token(&http, &kc, "beth", "Beth-local-only-pass-1").await; // analyst, beta
+    let vera = user_token(&http, &kc, "vera", "Vera-local-only-pass-1").await; // redacted reader, alpha
     let (get, post, put) = (Method::GET, Method::POST, Method::PUT);
-    let c = |p: &str| format!("{api}/v1/catalog{p}");
+    let c = |p: &str| format!("{api}/api/v1/catalog{p}");
 
     // CA-001 authorisation: the reader cannot curate; the steward can.
     let denied = call(&http, post.clone(), c("/assets"), &alice, &[], Some(asset("table", "wh.orders", None))).await;
@@ -324,14 +337,14 @@ async fn catalog_api_security_end_to_end() {
     );
 
     // CA-005 field redaction and visible-only search.
-    let a_view = call(&http, get.clone(), c(&format!("/assets/{v1}")), &alice, &[], None).await;
+    let a_view = call(&http, get.clone(), c(&format!("/assets/{v1}")), &vera, &[], None).await;
     let o_view = call(&http, get.clone(), c(&format!("/assets/{v1}")), &olga, &[], None).await;
     let search = call(&http, get.clone(), c("/assets?q=orders&limit=50"), &alice, &[], None).await;
     let names: Vec<&str> =
         search.body["items"].as_array().map(|a| a.iter().filter_map(|i| i["qualified_name"].as_str()).collect()).unwrap_or_default();
     record(
         "CA-005-redaction-and-search",
-        "analyst sees no owners (listed as redacted), steward does; children listed; search returns visible assets only (no restricted intermediate)",
+        "redacted reader sees no owners (listed as redacted), steward does; children listed; search returns visible assets only (no restricted intermediate)",
         a_view.status == StatusCode::OK
             && a_view.body.get("owners").is_none()
             && a_view.body["redacted_fields"].as_array().is_some_and(|r| r.iter().any(|f| f == "owners"))
@@ -339,7 +352,7 @@ async fn catalog_api_security_end_to_end() {
             && a_view.body["children"].as_array().is_some_and(|k| k.len() == 1)
             && names.contains(&"wh.orders")
             && !names.contains(&"wh.orders_enriched"),
-        format!("alice_owners={:?} olga_owners={} search={names:?}", a_view.body.get("owners"), o_view.body["owners"]),
+        format!("vera_owners={:?} olga_owners={} search={names:?}", a_view.body.get("owners"), o_view.body["owners"]),
     );
 
     // CA-006 access requests: request -> approver -> grant; never self-approved.

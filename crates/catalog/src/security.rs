@@ -19,11 +19,11 @@ use crate::model::{AssetStatus, AssetType};
 /// name of the central policy (`axiom_authorization::resource_types::CATALOG_ASSET`); every
 /// catalog curation operation (glossary, tag policies, lineage, quality, sources, discovery)
 /// is authorised as an operation on catalog assets.
-pub const ASSET_RESOURCE: &str = "catalog_asset";
+pub const ASSET_RESOURCE: &str = axiom_authorization::resource_types::CATALOG_ASSET;
 /// Shared name of access requests (`axiom_authorization::resource_types::ACCESS_REQUEST`).
-pub const ACCESS_REQUEST_RESOURCE: &str = "access_request";
-/// Resource attribute carrying the record's markings (`axiom_authorization::MARKINGS_ATTR`).
-pub const MARKINGS_ATTR: &str = "axiom.markings";
+pub const ACCESS_REQUEST_RESOURCE: &str = axiom_authorization::resource_types::ACCESS_REQUEST;
+/// Resource attribute carrying the record's markings (the central reserved attribute).
+pub const MARKINGS_ATTR: &str = axiom_authorization::MARKINGS_ATTR;
 
 /// Audit subjects (resource_type of audit events) for catalog areas. These label audit
 /// records only; authorisation always uses [`ASSET_RESOURCE`] / [`ACCESS_REQUEST_RESOURCE`].
@@ -161,13 +161,14 @@ impl Visibility for AllowList {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::policy::catalog_grants;
+    use crate::policy::{catalog_grants, reader_grants};
     use axiom_authorization::{SubjectKind, default_policy};
 
     fn viewer(roles: &[&str], clearance: Classification) -> Viewer {
         let t = Uuid::from_u128(7);
         let mut p = default_policy(t);
         p.roles.extend(catalog_grants("analyst", "data_steward"));
+        p.roles.extend(reader_grants("catalog_reader"));
         Viewer::new(
             Subject {
                 tenant_id: t,
@@ -224,6 +225,8 @@ mod tests {
         assert!(!a.may(Verb::Create, ASSET_RESOURCE));
         assert!(s.may(Verb::Approve, ACCESS_REQUEST_RESOURCE));
         assert!(!a.may(Verb::Approve, ACCESS_REQUEST_RESOURCE));
+        assert!(s.may(Verb::ExpandAccess, ACCESS_REQUEST_RESOURCE), "approving a request expands access");
+        assert!(!a.may(Verb::ExpandAccess, ACCESS_REQUEST_RESOURCE));
     }
 
     #[test]
@@ -236,10 +239,18 @@ mod tests {
     }
 
     #[test]
-    fn analyst_field_rule_redacts_owners() {
-        let a = viewer(&["analyst"], Classification::Confidential);
-        let f = a.visible_fields(&asset(Classification::Internal)).unwrap();
+    fn reader_field_rule_redacts_owners() {
+        // A dedicated metadata-reader role (the central default lets analysts see every field).
+        let r = viewer(&["catalog_reader"], Classification::Confidential);
+        let f = r.visible_fields(&asset(Classification::Internal)).unwrap();
         assert!(f.contains("description"));
-        assert!(!f.contains("owners"), "analyst grant hides owner principals");
+        assert!(!f.contains("owners"), "reader grant hides owner principals");
+    }
+
+    #[test]
+    fn shared_names_come_from_the_central_policy() {
+        assert_eq!(ASSET_RESOURCE, "catalog_asset");
+        assert_eq!(ACCESS_REQUEST_RESOURCE, "access_request");
+        assert_eq!(MARKINGS_ATTR, "axiom.markings");
     }
 }
