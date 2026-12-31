@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createBrowserRouter, RouterProvider, type RouteObject } from "react-router";
 import { ApiProvider } from "@/api/ApiContext";
 import type { AxiomApi } from "@/api/endpoints";
+import type { LiveApi } from "@/api/live";
 import { useAuth } from "@/auth/AuthContext";
 import { MODULES } from "@/modules/registry";
 import { LoginPage } from "@/pages/LoginPage";
@@ -30,12 +31,12 @@ export const routes: RouteObject[] = [
   },
 ];
 
-function SignedInApp({ api }: { api?: AxiomApi }) {
+function SignedInApp({ api, live }: { api?: AxiomApi; live?: LiveApi }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } }));
   const [router] = useState(() => createBrowserRouter(routes));
   return (
     <QueryClientProvider client={qc}>
-      <ApiProvider api={api}>
+      <ApiProvider api={api} live={live}>
         <RouterProvider router={router} />
       </ApiProvider>
     </QueryClientProvider>
@@ -43,7 +44,7 @@ function SignedInApp({ api }: { api?: AxiomApi }) {
 }
 
 /** Must be rendered inside ThemeProvider and an auth provider (OIDC or dev-only mock). */
-export function App({ api }: { api?: AxiomApi }) {
+export function App({ api, live }: { api?: AxiomApi; live?: LiveApi }) {
   const { status } = useAuth();
   if (status === "loading") {
     return (
@@ -53,5 +54,5 @@ export function App({ api }: { api?: AxiomApi }) {
     );
   }
   if (status !== "signed-in") return <LoginPage />;
-  return <SignedInApp api={api} />;
+  return <SignedInApp api={api} live={live} />;
 }
