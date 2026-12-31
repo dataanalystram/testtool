@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::model::{DataType, OntologyDefinition};
+use crate::model::{ActionRule, DataType, LinkBacking, OntologyDefinition};
 
 /// Every addressable element with its JSON form: `object_type:customer`, `property:customer.arr`, ...
 pub fn elements(d: &OntologyDefinition) -> BTreeMap<String, Value> {
@@ -66,13 +66,37 @@ pub fn dependencies(d: &OntologyDefinition) -> Vec<(String, String)> {
     for l in &d.link_types {
         e.push((format!("link_type:{}", l.api_name), format!("object_type:{}", l.source)));
         e.push((format!("link_type:{}", l.api_name), format!("object_type:{}", l.target)));
+        match &l.backing {
+            Some(LinkBacking::ForeignKey { property }) => {
+                let owner = if l.cardinality == crate::model::Cardinality::OneToMany { &l.target } else { &l.source };
+                e.push((format!("link_type:{}", l.api_name), format!("property:{owner}.{property}")));
+            }
+            Some(LinkBacking::Object { object_type, source_link, target_link }) => {
+                e.push((format!("link_type:{}", l.api_name), format!("object_type:{object_type}")));
+                e.push((format!("link_type:{}", l.api_name), format!("link_type:{source_link}")));
+                e.push((format!("link_type:{}", l.api_name), format!("link_type:{target_link}")));
+            }
+            Some(LinkBacking::Relationships) | None => {}
+        }
     }
     for a in &d.action_types {
         let me = format!("action_type:{}", a.api_name);
         e.push((me.clone(), format!("object_type:{}", a.target)));
-        for m in &a.modifies {
+        for m in &a.effective_modifies() {
             let local = d.object_type(&a.target).is_some_and(|t| t.properties.iter().any(|p| &p.api_name == m));
             e.push((me.clone(), if local { format!("property:{}.{m}", a.target) } else { format!("shared_property:{m}") }));
+        }
+        for r in &a.rules {
+            match r {
+                ActionRule::CreateObject { object_type, .. } | ActionRule::CreateOrModifyObject { object_type, .. } => {
+                    e.push((me.clone(), format!("object_type:{object_type}")));
+                }
+                ActionRule::CreateLink { link_type, .. } | ActionRule::DeleteLink { link_type, .. } => {
+                    e.push((me.clone(), format!("link_type:{link_type}")));
+                }
+                ActionRule::Function { function } => e.push((me.clone(), format!("function:{function}"))),
+                _ => {}
+            }
         }
     }
     for f in &d.functions {
