@@ -1,13 +1,41 @@
 # Cloud evidence (Stage A + Stage B)
 
-Status: 30 Dec 2026. Counts below are copied from CI evidence artifacts (JSONL evidence records +
+Status: updated 31 Dec 2026 (PR #8); earlier sections from 30 Dec 2026. Counts below are copied from CI evidence artifacts (JSONL evidence records +
 nextest JUnit) of the runs named, summarised with `.github/scripts/contract_summary.py`. Nothing
 here is from a real cloud: every record is `target = emulator` (or `local`), which is **functional
 evidence only — not proof of IAM, network isolation, key custody or residency**
 ([EMULATOR_LIMITATIONS.md](EMULATOR_LIMITATIONS.md)). Real-cloud (Stage C) evidence: **none**;
 pending owner authorisation ([GCP_SANDBOX_PLAN.md](GCP_SANDBOX_PLAN.md)).
 
-## Runs
+## Latest: PR #8 (`cloud/byoc-v2`) head `726d6ca`, 31 Dec 2026
+
+| Workflow | Run | Result |
+|---|---|---|
+| ci-stage-a | [52879662366](https://github.com/dataanalystram/testtool/actions/runs/52879662366) | lint ✅, supply-chain ✅, test ✅ — nextest **168 run: 168 passed, 0 skipped** (emulator-gated tests record SKIPPED evidence in Stage A and run for real in Stage B) |
+| ci-stage-b-emulators | [52879662340](https://github.com/dataanalystram/testtool/actions/runs/52879662340) | aws ✅, gcp ✅, azure ✅, cloud-e2e-all-providers ✅, compose-make-smoke ✅, tofu-apply-emulators ✅ — **all 6 jobs green** |
+| integration-guards | [52879662391](https://github.com/dataanalystram/testtool/actions/runs/52879662391) | ✅ |
+
+Per-cloud totals from the Stage B evidence artifacts (`evidence-stage-b-*`, JSONL records
+summarised with `.github/scripts/contract_summary.py`; JUnit failures = 0 in every job). Skipped
+is counted separately and is **0 everywhere**: the former Pub/Sub timing gaps and the Azurite
+blob-versioning gap are gone.
+
+| Cloud / job | Emulator | Passed | Failed | Skipped | JUnit tests | New required checks in this PR |
+|---|---|---:|---:|---:|---:|---|
+| AWS | Floci 2.7.0 | 19 | 0 | 0 | 7 | shared MQ-02 now polls (timing-independent) |
+| GCP | floci-gcp 0.16.0 (strict projects, access log) | 27 | 0 | 0 | 13 | MQ-02b nack, MQ-03b nack-after-ack, MQ-02c real deadline, GCP-STRICT-01, GCP-META-01 (117 API requests, 0 metadata requests; positive control logged, answered 404) |
+| Azure | floci-az 0.20.0 + Azurite 3.38.0 | 34 | 0 | 0 | 13 | AZ-VER-01 version ids, AZ-VER-02 previous version readable, AZ-VER-03 negative control |
+| Cross-cloud e2e, run 1 | all three + PG18 + Keycloak | 49 | 0 | 0 | 7 | BYOC portability PORT-01..03 + BYOC-CP-01/02 per cloud (5 × 3), PORT-PARITY, endpoint-spoofing parity SPOOF-01..19 + LOOP-01..04 (23) |
+| Cross-cloud e2e, after emulator restart | same | 49 | 0 | 0 | 7 | same |
+| OpenTofu upgrade (Floci AWS) | Floci 2.7.0 | 14 | 0 | 0 | — | UPG-01..14: apply v1, data, migrate, v2 plan deletes nothing, apply v2, data intact, same key/bucket, destroy |
+
+GCP breakdown: object storage 7, secrets 5, encryption 4, queue 3, Pub/Sub nack 2, real deadline
+1, strict projects 1, metadata negative 1, BYOC project separation 3. Azure breakdown: Azurite
+blob 7 + versioning 3 + BYOC 2 + queue 3; floci-az blob 7, Key Vault secrets 5, keys 4, queue 3.
+
+## Earlier runs
+
+### Runs (PR #2)
 
 PR #2 head `7be046f` (pull-request merge ref `277dbb9` onto `main` `806e8c5`):
 

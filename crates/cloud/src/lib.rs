@@ -13,6 +13,7 @@ use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+pub mod byoc;
 pub mod contract;
 
 #[derive(Debug, thiserror::Error)]
