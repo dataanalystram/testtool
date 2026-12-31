@@ -74,6 +74,7 @@ code { font-family: var(--ax-mono); font-size: 0.9em; background: var(--ax-surfa
 .ax-btn--primary { background: var(--ax-accent); color: var(--ax-accent-text); border-color: var(--ax-accent); }
 .ax-btn--ghost { background: transparent; border-color: transparent; }
 .ax-btn--danger { background: var(--ax-danger-bg); color: var(--ax-danger-fg); border-color: var(--ax-danger-fg); }
+.ax-btn--primary .ax-kbd { color: inherit; border-color: currentcolor; }
 .ax-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .ax-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--ax-surface-2); color: var(--ax-text); }
@@ -91,7 +92,7 @@ code { font-family: var(--ax-mono); font-size: 0.9em; background: var(--ax-surfa
 .ax-page-header__title { margin: 0; font-size: 24px; line-height: 1.25; }
 .ax-page-header__desc { margin: 4px 0 0; color: var(--ax-text-muted); max-width: 72ch; }
 
-.ax-mock-banner { background: var(--ax-mock-bg); color: var(--ax-mock-fg); padding: 8px 16px; border-bottom: 2px solid #000; font-size: 14px; position: sticky; top: 0; z-index: 50; }
+.ax-mock-banner { background: var(--ax-mock-bg); color: var(--ax-mock-fg); padding: 8px 16px; border-bottom: 2px solid #000; font-size: 14px; position: relative; z-index: 50; }
 
 .ax-pending { background: var(--ax-surface); border: 1px dashed var(--ax-border); border-radius: var(--ax-radius); padding: 20px; max-width: 80ch; }
 .ax-pending__title { margin-top: 0; font-size: 18px; }
