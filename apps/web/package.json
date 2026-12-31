@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Axiom enterprise web console (workstream J). Synthetic data only.",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3000 --strictPort",
