@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axiom_authorization::Classification;
 use axiom_ontology::model::OntologyDefinition;
 use axiom_ontology::security::SecurityContext;
-use axiom_reconcile::migration::{DryRunReport, Existing, MigrationSpec};
+use axiom_reconcile::migration::{DryRunReport, Existing, MigrationSpec, normalize_key};
 use axiom_tenancy::TenantTx;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -17,9 +17,11 @@ use uuid::Uuid;
 
 use crate::{StoreError, class_of, class_str, json_err};
 
-/// The existing records of `object_type` whose `key_prop` is one of `keys`, as `sec` sees them
-/// (hidden records are absent: hidden == missing; a hidden record with the same key shows as
-/// `create`, which a real execution would have to resolve - execution does not exist).
+/// The existing records of `object_type` whose `key_prop` is one of `keys` (normalised with
+/// [`normalize_key`]), as `sec` sees them (hidden records are absent: hidden == missing; a hidden
+/// record with the same key shows as `create`, which a real execution would have to resolve -
+/// execution does not exist). Each carries its labels (the plan takes their union) and how many
+/// further visible records share its key.
 pub async fn existing(
     tx: &mut TenantTx,
     sec: &SecurityContext,
@@ -36,7 +38,7 @@ pub async fn existing(
         "SELECT e.id, t.api_name, e.classification, e.markings, e.owner_id, e.properties, e.provenance, e.valid_from, e.valid_to,
                 e.synthetic, e.version
          FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
-         WHERE t.api_name = $1 AND e.properties ->> $2 = ANY($3) ORDER BY e.id",
+         WHERE t.api_name = $1 AND btrim(e.properties ->> $2) = ANY($3) ORDER BY e.id",
     )
     .bind(object_type)
     .bind(key_prop)
@@ -62,9 +64,24 @@ pub async fn existing(
             continue;
         }
         let Some(v) = sec.present(&o, Some(def)) else { continue };
-        // The key itself must be visible to match on it.
-        let Some(k) = v.object.properties.get(key_prop).and_then(Value::as_str).map(str::to_string) else { continue };
-        out.entry(k).or_insert(Existing { entity_id: o.id.to_string(), properties: v.object.properties });
+        // The key itself must be visible to match on it, normalised exactly like source keys.
+        let Some(k) = v.object.properties.get(key_prop).and_then(normalize_key) else { continue };
+        match out.get_mut(&k) {
+            // Two visible targets share the key: an explicit conflict in the plan (m6).
+            Some(e) => e.also_matching = e.also_matching.saturating_add(1),
+            None => {
+                out.insert(
+                    k,
+                    Existing {
+                        entity_id: o.id.to_string(),
+                        properties: v.object.properties,
+                        classification: class_of(&o.classification),
+                        markings: o.markings.iter().cloned().collect(),
+                        also_matching: 0,
+                    },
+                );
+            }
+        }
     }
     Ok(out)
 }
