@@ -145,8 +145,8 @@ pub mod resource_types {
     pub const OUTCOME_CONTRACT: &str = "outcome_contract";
     /// The value ledger (Approve = certify an entry).
     pub const VALUE_LEDGER: &str = "value_ledger";
-    /// A feed item (next-best-action / reminder) shown to users.
-    pub const FEED_ITEM: &str = "feed_item";
+    /// The outcomes feed (next-best-action items / reminders shown to users).
+    pub const FEED: &str = "feed";
     // M0.3: agents (G).
     /// An agent definition (Administer = kill switch / profile change).
     pub const AGENT: &str = "agent";
@@ -174,7 +174,7 @@ pub mod resource_types {
         OUTCOME,
         OUTCOME_CONTRACT,
         VALUE_LEDGER,
-        FEED_ITEM,
+        FEED,
         AGENT,
         AGENT_RUN,
         AGENT_DRAFT,
@@ -968,7 +968,7 @@ pub const FINANCE_APPROVER_ROLE: &str = "finance_approver";
 /// M0.3 default grants for the intelligence (F), outcomes (H) and agent (G) resource types and the
 /// `data_steward` / `finance_approver` roles. Least privilege:
 ///
-/// * readers (`analyst`) read/list metrics, insights, outcomes, ledger and feed items, use agents
+/// * readers (`analyst`) read/list metrics, insights, outcomes, ledger and feed, use agents
 ///   (read agents, start runs, read/edit drafts) but approve, certify or execute nothing;
 /// * `ontology_admin` authors metrics, outcomes and contracts and may execute ontology actions;
 /// * `data_steward` curates catalog assets (CRUD, never `ExpandAccess`) and certifies metrics;
@@ -1001,11 +1001,11 @@ pub fn m03_grants() -> Vec<RoleGrant> {
         g("analyst-read-outcomes", "analyst", rt::OUTCOME, &[Read, List], vec![]),
         g("analyst-read-contracts", "analyst", rt::OUTCOME_CONTRACT, &[Read, List], vec![]),
         g("analyst-read-ledger", "analyst", rt::VALUE_LEDGER, &[Read, List], vec![]),
-        g("analyst-feed", "analyst", rt::FEED_ITEM, &[Read, List, Update], vec![]),
+        g("analyst-feed", "analyst", rt::FEED, &[Read, List, Update], vec![]),
         g("ontology-admin-outcomes", "ontology_admin", rt::OUTCOME, &[Read, List, Create, Update], vec![]),
         g("ontology-admin-contracts", "ontology_admin", rt::OUTCOME_CONTRACT, &[Read, List, Create, Update], vec![]),
         g("ontology-admin-ledger", "ontology_admin", rt::VALUE_LEDGER, &[Read, List, Create], vec![]),
-        g("ontology-admin-feed", "ontology_admin", rt::FEED_ITEM, &[Read, List, Create, Update], vec![]),
+        g("ontology-admin-feed", "ontology_admin", rt::FEED, &[Read, List, Create, Update], vec![]),
         g("finance-approver-contracts", FINANCE_APPROVER_ROLE, rt::OUTCOME_CONTRACT, &[Read, List, Approve], mfa()),
         g("finance-approver-ledger", FINANCE_APPROVER_ROLE, rt::VALUE_LEDGER, &[Read, List, Approve], mfa()),
         g("finance-approver-outcomes", FINANCE_APPROVER_ROLE, rt::OUTCOME, &[Read, List], mfa()),

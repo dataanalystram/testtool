@@ -420,6 +420,56 @@
       "realmRoles": [
         "axiom-service"
       ]
+    },
+    {
+      "username": "fran",
+      "enabled": true,
+      "email": "fran@axiom.test",
+      "emailVerified": true,
+      "firstName": "Fran",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-finance-approver",
+        "axiom-analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Fran-local-only-pass-1",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "ci-totp",
+          "secretData": "{\"value\": \"axiomcitotpsecret0123456789abcdef\"}",
+          "credentialData": "{\"subType\": \"totp\", \"digits\": 6, \"counter\": 0, \"period\": 30, \"algorithm\": \"HmacSHA256\"}"
+        }
+      ]
+    },
+    {
+      "username": "sid",
+      "enabled": true,
+      "email": "sid@axiom.test",
+      "emailVerified": true,
+      "firstName": "Sid",
+      "lastName": "Synthetic",
+      "groups": [
+        "/tenant-alpha"
+      ],
+      "realmRoles": [
+        "axiom-data-steward",
+        "axiom-analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Sid-local-only-pass-1",
+          "temporary": false
+        }
+      ]
     }
   ],
   "identityProviders": [

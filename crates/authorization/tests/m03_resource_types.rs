@@ -1,5 +1,5 @@
 //! M0.3 resource types and default grants (requested by workstreams F, G and H): metric
-//! definitions, insights, outcomes, outcome contracts, the value ledger, feed items, agents,
+//! definitions, insights, outcomes, outcome contracts, the value ledger, the feed, agents,
 //! agent runs, agent drafts and ontology actions; the `data_steward` and `finance_approver`
 //! roles. Property tests plus named cases; synthetic principals only.
 
@@ -24,7 +24,7 @@ const M03_TYPES: [&str; 10] = [
     rt::OUTCOME,
     rt::OUTCOME_CONTRACT,
     rt::VALUE_LEDGER,
-    rt::FEED_ITEM,
+    rt::FEED,
     rt::AGENT,
     rt::AGENT_RUN,
     rt::AGENT_DRAFT,
@@ -268,7 +268,7 @@ fn analysts_use_agents_but_never_execute() {
     let admin_agents = allowed(&p, &a, Verb::Administer, &res(rt::AGENT, c));
     let oa = subj(SubjectKind::Human, &["ontology_admin"], c, false);
     let oa_exec = allowed(&p, &oa, Verb::Execute, &res(rt::ONTOLOGY_ACTION, c));
-    let reads = [rt::METRIC_DEFINITION, rt::INSIGHT, rt::OUTCOME, rt::VALUE_LEDGER, rt::FEED_ITEM]
+    let reads = [rt::METRIC_DEFINITION, rt::INSIGHT, rt::OUTCOME, rt::VALUE_LEDGER, rt::FEED]
         .iter()
         .all(|t| allowed(&p, &a, Verb::Read, &res(t, c)) && !allowed(&p, &a, Verb::Read, &res(t, Classification::Restricted)));
     let ok = runs && !exec && !admin_agents && oa_exec && reads;
