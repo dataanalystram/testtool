@@ -195,9 +195,16 @@ fn expand_access_is_a_separate_verb_with_its_own_grant() {
     let no_mfa = authorize(&p, &approver, &Action::new(Verb::ExpandAccess, resource_types::ACCESS_REQUEST), &req, &c);
     // Approve on another type, or Administer elsewhere, does not imply ExpandAccess.
     let ontology_admin = human("olga", &["ontology_admin"], Classification::Confidential, true);
-    let implied = authorize(&p, &ontology_admin, &Action::new(Verb::ExpandAccess, resource_types::MARKING), &res(resource_types::MARKING, Classification::Internal), &c);
+    let implied = authorize(
+        &p,
+        &ontology_admin,
+        &Action::new(Verb::ExpandAccess, resource_types::MARKING),
+        &res(resource_types::MARKING, Classification::Internal),
+        &c,
+    );
     let wire = serde_json::to_string(&Verb::ExpandAccess).unwrap();
-    let ok = expand.allowed && !no_mfa.allowed && !implied.allowed && wire == "\"expand_access\"" && Verb::ALL.contains(&Verb::ExpandAccess);
+    let ok =
+        expand.allowed && !no_mfa.allowed && !implied.allowed && wire == "\"expand_access\"" && Verb::ALL.contains(&Verb::ExpandAccess);
     record(
         "M02-001-expand-access-verb",
         "access_admin+MFA may expand access on access_request; without MFA denied; other admins not implied; wire name expand_access",
@@ -216,10 +223,16 @@ fn evidence_and_graph_types_have_entity_like_ceilings() {
     let entity_like = [resource_types::EVIDENCE, resource_types::RELATIONSHIP, resource_types::BUSINESS_EVENT]
         .iter()
         .all(|rt| read(&analyst, *rt, Classification::Confidential) && !read(&analyst, *rt, Classification::Restricted));
-    let viewer_ok = read(&viewer, resource_types::EVIDENCE, Classification::Public) && !read(&viewer, resource_types::EVIDENCE, Classification::Internal);
-    let analyst_cannot_write_evidence =
-        !authorize(&p, &analyst, &Action::new(Verb::Create, resource_types::EVIDENCE), &res(resource_types::EVIDENCE, Classification::Internal), &c)
-            .allowed;
+    let viewer_ok = read(&viewer, resource_types::EVIDENCE, Classification::Public)
+        && !read(&viewer, resource_types::EVIDENCE, Classification::Internal);
+    let analyst_cannot_write_evidence = !authorize(
+        &p,
+        &analyst,
+        &Action::new(Verb::Create, resource_types::EVIDENCE),
+        &res(resource_types::EVIDENCE, Classification::Internal),
+        &c,
+    )
+    .allowed;
     let schema = read(&analyst, resource_types::ONTOLOGY_SCHEMA, Classification::Internal)
         && !read(&analyst, resource_types::ONTOLOGY_SCHEMA, Classification::Confidential);
     let ok = entity_like && viewer_ok && analyst_cannot_write_evidence && schema;
@@ -314,7 +327,10 @@ fn recorded_m02_properties() {
     for (id, what) in [
         ("M02-P1-expand-access-human-only", "expand_access never allowed for service/agent/workload principals"),
         ("M02-P2-missing-marking-denies", "resource markings not held by the subject always deny (reason marking_not_held)"),
-        ("M02-P3-agent-session-intersection", "agent session allow implies human allow, purpose action, purpose ceiling and purpose markings"),
+        (
+            "M02-P3-agent-session-intersection",
+            "agent session allow implies human allow, purpose action, purpose ceiling and purpose markings",
+        ),
         ("M02-P4-expired-session", "expired agent sessions yield no principal"),
     ] {
         // The proptest functions above assert these; this records them as evidence when the

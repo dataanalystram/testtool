@@ -224,7 +224,10 @@ fn azure_client_certificate_path_is_a_static_credential() {
 #[test]
 fn azure_connection_string_with_account_key_is_refused() {
     // Synthetic values only; assembled so no real-looking key literal sits in source.
-    let cs = format!("DefaultEndpointsProtocol=https;AccountName=synthacct01;{}={};EndpointSuffix=core.windows.net", "AccountKey", "c3ludGhldGlj");
+    let cs = format!(
+        "DefaultEndpointsProtocol=https;AccountName=synthacct01;{}={};EndpointSuffix=core.windows.net",
+        "AccountKey", "c3ludGhldGlj"
+    );
     for profile in ["staging-azure", "byoc-azure"] {
         assert!(load(with(base(profile), "AZURE_STORAGE_CONNECTION_STRING", &cs)).unwrap_err().has("static_credential"), "{profile}");
     }
@@ -249,7 +252,11 @@ fn azure_connection_string_pointing_at_emulator_is_refused() {
 #[test]
 fn local_profiles_still_accept_emulator_connection_strings() {
     let v = with(
-        with(with(local("local-azure"), "AXIOM_CLOUD_ENDPOINT", "http://127.0.0.1:10000"), "AZURE_STORAGE_CONNECTION_STRING", "UseDevelopmentStorage=true"),
+        with(
+            with(local("local-azure"), "AXIOM_CLOUD_ENDPOINT", "http://127.0.0.1:10000"),
+            "AZURE_STORAGE_CONNECTION_STRING",
+            "UseDevelopmentStorage=true",
+        ),
         "AZURE_CLIENT_CERTIFICATE_PATH",
         "/tmp/synthetic.pem",
     );

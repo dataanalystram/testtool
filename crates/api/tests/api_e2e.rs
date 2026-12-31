@@ -237,9 +237,10 @@ async fn api_security_path_end_to_end() {
     .await;
     let foreign = call(&http, get.clone(), format!("{api}/v1/entities/{a1}"), Some(&other_iss), &[], None).await;
     let health = call(&http, get.clone(), format!("{api}/healthz"), None, &[], None).await;
-    let ok = [&missing, &garbage, &foreign].iter().all(|r| {
-        r.status == StatusCode::UNAUTHORIZED && code(r) == "unauthenticated" && r.body["correlation_id"] == r.rid.as_str()
-    }) && health.status == StatusCode::OK;
+    let ok = [&missing, &garbage, &foreign]
+        .iter()
+        .all(|r| r.status == StatusCode::UNAUTHORIZED && code(r) == "unauthenticated" && r.body["correlation_id"] == r.rid.as_str())
+        && health.status == StatusCode::OK;
     record(
         "E2E-001-unauthenticated",
         "401 + structured error (code unauthenticated, correlation id = x-request-id) for missing, garbage and foreign-issuer tokens; /healthz open",

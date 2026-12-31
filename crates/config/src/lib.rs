@@ -423,8 +423,7 @@ pub fn azure_connection_string_is_emulator(v: &str) -> bool {
         let val = val.trim();
         (k.eq_ignore_ascii_case("UseDevelopmentStorage") && val.eq_ignore_ascii_case("true"))
             || (k.eq_ignore_ascii_case("AccountName") && is_dummy_credential(val))
-            || (k.to_ascii_lowercase().ends_with("endpoint")
-                && Url::parse(val).is_ok_and(|u| u.host_str().is_some_and(is_emulator_host)))
+            || (k.to_ascii_lowercase().ends_with("endpoint") && Url::parse(val).is_ok_and(|u| u.host_str().is_some_and(is_emulator_host)))
     })
 }
 

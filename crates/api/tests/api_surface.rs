@@ -37,7 +37,10 @@ fn app() -> (TestIssuer, Router) {
         TokenValidator::new(ValidatorConfig::new(ISS, AUD), Arc::new(StaticJwks(issuer.jwks())), Arc::new(InMemoryRevocations::default()));
     let scope = BindingScope::new("surface-test", Isolation::Pooled, "axiom_surface", "axiom_app").unwrap();
     let binder = TenantBinder::new("surface-key", vec![7u8; 32], scope).unwrap();
-    let pool = sqlx::postgres::PgPoolOptions::new().acquire_timeout(std::time::Duration::from_secs(1)).connect_lazy("postgres://axiom_app@127.0.0.1:1/axiom_surface").unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_secs(1))
+        .connect_lazy("postgres://axiom_app@127.0.0.1:1/axiom_surface")
+        .unwrap();
     let st = AppState::new(validator, Enforcer::new(), TenantDb::pooled(pool, binder), RateLimits::default());
     (issuer, router(st))
 }
@@ -89,7 +92,8 @@ async fn every_error_is_problem_json() {
     let unknown_root = call(&app, Method::GET, "/nothing-here", None, &[]).await;
     let wrong_method = call(&app, Method::DELETE, "/api/v1/me", Some(&tok), &[]).await;
     let bad_version = call(&app, Method::GET, "/api/v1/me", Some(&tok), &[("x-axiom-api-version", "2")]).await;
-    let mismatch = call(&app, Method::PUT, "/api/v1/policy", Some(&tok), &[("x-axiom-tenant", "0193f5a2-0000-7000-8000-00000000000b")]).await;
+    let mismatch =
+        call(&app, Method::PUT, "/api/v1/policy", Some(&tok), &[("x-axiom-tenant", "0193f5a2-0000-7000-8000-00000000000b")]).await;
     let ok = is_problem(&unauth, 401, "unauthenticated")
         && unauth.headers.get("www-authenticate").is_some()
         && is_problem(&bad_tok, 401, "unauthenticated")
@@ -134,7 +138,11 @@ async fn me_is_served_on_the_stable_prefix_and_the_alias() {
         && stable.body["roles"].as_array().is_some_and(|r| r.iter().any(|x| x == "axiom-analyst"))
         && stable.headers.get("x-axiom-api-version").is_some_and(|v| v == "1")
         && stable.headers.get("link").is_none()
-        && alias.headers.get("link").and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("</api/v1/me>") && v.contains("successor-version"));
+        && alias
+            .headers
+            .get("link")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("</api/v1/me>") && v.contains("successor-version"));
     record(
         "SURF-002-me-stable-and-alias",
         "GET /api/v1/me == GET /v1/me (200); version echoed; alias carries Link rel=successor-version",
@@ -158,11 +166,17 @@ async fn no_cors_headers_by_default() {
     )
     .await;
     let no_acao = |r: &Resp| r.headers.keys().all(|k| !k.as_str().starts_with("access-control-"));
-    let ok = no_acao(&get) && no_acao(&preflight) && preflight.status != StatusCode::OK && preflight.content_type == "application/problem+json";
+    let ok =
+        no_acao(&get) && no_acao(&preflight) && preflight.status != StatusCode::OK && preflight.content_type == "application/problem+json";
     record(
         "SURF-003-no-cors",
         "no Access-Control-* headers on simple or preflight requests (same-origin deployment); preflight is a problem+json error",
         ok,
-        format!("get_headers={:?} preflight={} {:?}", get.headers.keys().collect::<Vec<_>>(), preflight.status, preflight.headers.keys().collect::<Vec<_>>()),
+        format!(
+            "get_headers={:?} preflight={} {:?}",
+            get.headers.keys().collect::<Vec<_>>(),
+            preflight.status,
+            preflight.headers.keys().collect::<Vec<_>>()
+        ),
     );
 }
