@@ -771,3 +771,394 @@ fn benchmark_full_analysis_14k_objects() {
     assert_eq!(s.link_count(), 12_000);
     assert!(elapsed.as_secs() < 60, "analysis took {elapsed:?}");
 }
+
+// -------------------------------------------------------------------------------------------
+// Link assertion levels (review MAJOR-1, MINOR-2) and markings over everything read (MAJOR-2,
+// MINOR-1).
+// -------------------------------------------------------------------------------------------
+
+/// Every amount, score, band, feature and label of an analysis (not markings, explanations or
+/// annotations). Exposure entries that only carry non-fact annotations are left out.
+fn numbers(a: &calc::Analysis) -> Value {
+    json!({
+        "exposure": a.exposure.iter().filter(|e| !e.affected_contracts.is_empty()).map(|e| json!({
+            "customer": e.customer_id,
+            "overdue": e.overdue.value, "overdue_label": e.overdue.label,
+            "cvar": e.contract_value_at_risk.value, "cvar_label": e.contract_value_at_risk.label,
+            "invoices": e.overdue_invoices.iter().map(|i| (i.invoice_id, i.amount_minor, i.label)).collect::<Vec<_>>(),
+            "contracts": e.affected_contracts.iter().map(|k| (k.contract_id, k.label, k.reasons.iter().map(|r| (r.rule.clone(), r.label)).collect::<Vec<_>>())).collect::<Vec<_>>(),
+            "projects": e.contributing_projects.iter().map(|p| (p.contract_id, p.project_id, p.label)).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "renewal": a.renewal.iter().map(|r| json!({"customer": r.customer_id, "score": r.score, "band": r.band, "label": r.label, "signals": r.signals, "features": r.features})).collect::<Vec<_>>(),
+        "margin": a.margin.iter().map(|m| (m.contract_id, m.overrun_pct, m.margin_at_risk_minor, m.label)).collect::<Vec<_>>(),
+        "expansion": a.expansion.iter().map(|x| (x.customer_id, x.utilisation_bp, x.health_score, x.label)).collect::<Vec<_>>(),
+        "concentration": a.concentration.by_currency.iter().map(|c| (c.currency.clone(), c.total_arr_minor, c.top_share_bp, c.hhi_bp)).collect::<Vec<_>>(),
+    })
+}
+
+fn feed_numbers(a: &calc::Analysis) -> Vec<(String, BTreeMap<String, i64>, Option<u32>, Label)> {
+    insights(a, None).into_iter().map(|i| (i.id, i.amounts, i.score, i.label)).collect()
+}
+
+fn overdue_invoice(w: &mut World, key: &str, amount: i64, cur: &str) -> Uuid {
+    w.obj(
+        key,
+        "invoice",
+        "confidential",
+        &["finance"],
+        json!({"name": format!("{key} (synthetic)"), "amount": amount, "currency": cur, "due_date": day(-40), "paid": false, "days_overdue": 40}),
+    )
+}
+
+#[test]
+fn inferred_and_predicted_structural_links_never_change_fact_totals_or_scores() {
+    let def = definition();
+    let fiona = sec(Classification::Confidential, &["finance"]);
+    let base_w = dataset();
+    let s = snap(&base_w, &fiona, &def);
+    let base = calc::analyse(&Ctx { snap: &s, sec: &fiona, def: Some(&def), as_of: as_of() }, &NoModel).unwrap();
+
+    let mut w = dataset();
+    let (cn, cc, prjc) = (w.k("contract-n"), w.k("contract-c"), w.k("prj-c"));
+    let (custn, custt, custc, custa) = (w.k("cust-n"), w.k("cust-t"), w.k("cust-c"), w.k("cust-a"));
+    let mut extra: BTreeMap<&str, Uuid> = BTreeMap::new();
+    // contract_with: large in-window contracts with FACT overdue invoices, joined to their
+    // customer only by a PREDICTED / INFERRED link.
+    for (key, cust, level, tag) in [("x", custn, "predicted", "contract_with-predicted"), ("y", custt, "inferred", "contract_with-inferred")] {
+        let k = w.obj(
+            &format!("contract-{key}"),
+            "contract",
+            "internal",
+            &[],
+            json!({"name": format!("C-{key} (synthetic)"), "contract_value": 99_000_000, "currency": "EUR", "start_date": day(-100), "end_date": day(20), "status": "active"}),
+        );
+        extra.insert(tag, w.link("contract_with", k, cust, level, Some(0.6)));
+        let inv = overdue_invoice(&mut w, &format!("inv-{key}"), 3_000_000, "EUR");
+        w.link("invoice_for", inv, k, "fact", None);
+    }
+    // invoice_for: overdue invoices joined to FACT contracts by INFERRED / PREDICTED links.
+    let inv_i = overdue_invoice(&mut w, "inv-n-inferred", 7_000_000, "EUR");
+    extra.insert("invoice_for-inferred", w.link("invoice_for", inv_i, cn, "inferred", Some(0.5)));
+    let inv_p = overdue_invoice(&mut w, "inv-c-predicted", 7_000_000, "USD");
+    extra.insert("invoice_for-predicted", w.link("invoice_for", inv_p, cc, "predicted", Some(0.5)));
+    // delivers / depends_on: delayed projects reachable from Charlie's contract only through
+    // non-fact links (directly, and through the on-track project that does deliver it).
+    let d1 = w.obj("prj-d1", "project", "internal", &[], json!({"name": "Delayed one (synthetic)", "status": "delayed", "contractual_milestone": true}));
+    let d2 = w.obj("prj-d2", "project", "internal", &[], json!({"name": "Delayed two (synthetic)", "status": "at_risk", "contractual_milestone": true}));
+    extra.insert("delivers-predicted", w.link("delivers", d1, cc, "predicted", Some(0.4)));
+    extra.insert("delivers-inferred", w.link("delivers", d2, cc, "inferred", Some(0.7)));
+    extra.insert("depends_on-inferred", w.link("depends_on", prjc, d1, "inferred", Some(0.7)));
+    extra.insert("depends_on-predicted", w.link("depends_on", prjc, d2, "predicted", Some(0.3)));
+    // usage_of / ticket_for: a newer, very low usage record on Charlie and an open sev1 on Alfa
+    // (which would add renewal points and veto Alfa's expansion if they were followed).
+    let u = w.obj(
+        "usage-c-new",
+        "product_usage",
+        "internal",
+        &[],
+        json!({"name": "Usage c new (synthetic)", "period": day(-1), "active_users": 1, "licensed_users": 100}),
+    );
+    extra.insert("usage_of-predicted", w.link("usage_of", u, custc, "predicted", Some(0.5)));
+    let t = w.obj(
+        "tck-a",
+        "support_ticket",
+        "internal",
+        &[],
+        json!({"name": "Outage (synthetic)", "severity": "sev1", "status": "open", "opened_at": day(-2)}),
+    );
+    extra.insert("ticket_for-inferred", w.link("ticket_for", t, custa, "inferred", Some(0.5)));
+
+    let s2 = snap(&w, &fiona, &def);
+    let a = calc::analyse(&Ctx { snap: &s2, sec: &fiona, def: Some(&def), as_of: as_of() }, &NoModel).unwrap();
+    assert_eq!(numbers(&a), numbers(&base), "a non-fact link changed an amount, score, feature or label");
+    assert_eq!(feed_numbers(&a), feed_numbers(&base), "a non-fact link changed the insight feed");
+
+    let n = a.exposure.iter().find(|e| e.customer_id == custn).unwrap();
+    assert_eq!(n.overdue.value, money(&[("EUR", 4_800_000)]));
+    assert_eq!(n.overdue.label, Label::Derived);
+    assert_eq!(n.contract_value_at_risk.value, money(&[("EUR", 48_000_000)]));
+    let lbl = |links: &[calc::LinkAnnotation], key: &str| links.iter().find(|x| x.link_id == extra[key]).map(|x| x.label);
+    assert_eq!(lbl(&n.non_fact_links, "contract_with-predicted"), Some(Label::Predicted));
+    assert_eq!(lbl(&n.non_fact_links, "invoice_for-inferred"), Some(Label::Inferred));
+    let tg = a.exposure.iter().find(|e| e.customer_id == custt).unwrap();
+    assert_eq!(tg.overdue.value, money(&[("GBP", 1_250_000)]));
+    assert_eq!(lbl(&tg.non_fact_links, "contract_with-inferred"), Some(Label::Inferred));
+    // Charlie: annotations only, zero totals, no affected contract, no feed item.
+    let c = a.exposure.iter().find(|e| e.customer_id == custc).expect("charlie carries annotations");
+    assert!(c.affected_contracts.is_empty() && c.overdue.value.is_empty() && c.contract_value_at_risk.value.is_empty());
+    for key in ["invoice_for-predicted", "delivers-predicted", "delivers-inferred", "depends_on-inferred", "depends_on-predicted"] {
+        assert!(lbl(&c.non_fact_links, key).is_some(), "{key} not reported");
+    }
+    assert!(c.markings.contains("finance"), "the predicted invoice was read, so its marking is carried");
+    let rc = a.renewal.iter().find(|r| r.customer_id == custc).unwrap();
+    assert_eq!(rc.score, 0);
+    assert_eq!(lbl(&rc.non_fact_links, "usage_of-predicted"), Some(Label::Predicted));
+    let ra = a.renewal.iter().find(|r| r.customer_id == custa).unwrap();
+    assert_eq!(ra.score, 0);
+    assert_eq!(lbl(&ra.non_fact_links, "ticket_for-inferred"), Some(Label::Inferred));
+    assert!(a.expansion.iter().any(|x| x.customer_id == custa), "a non-fact ticket does not veto expansion");
+    // The base dataset has no non-fact structural links, so nothing is annotated there.
+    assert!(base.exposure.iter().all(|e| e.non_fact_links.is_empty()));
+    assert!(base.renewal.iter().all(|r| r.non_fact_links.is_empty()));
+}
+
+#[test]
+fn markings_cover_every_object_read_not_only_fired_signals() {
+    let def = definition();
+    let mut w = dataset();
+    let custt = w.k("cust-t");
+    // Tango: an active contract far outside the renewal window, and a newer healthy usage record;
+    // neither fires a signal, both feed features or decide which contracts are active.
+    let k = w.obj(
+        "contract-t-late",
+        "contract",
+        "internal",
+        &["legal"],
+        json!({"name": "C-t-late (synthetic)", "contract_value": 1_000, "currency": "GBP", "start_date": day(-10), "end_date": day(400), "status": "active"}),
+    );
+    w.link("contract_with", k, custt, "fact", None);
+    let u = w.obj(
+        "usage-t-new",
+        "product_usage",
+        "internal",
+        &["ops"],
+        json!({"name": "Usage t new (synthetic)", "period": day(-1), "active_users": 90, "licensed_users": 100}),
+    );
+    w.link("usage_of", u, custt, "fact", None);
+    let reader = sec(Classification::Confidential, &["finance", "legal", "ops"]);
+    let s = snap(&w, &reader, &def);
+    let ctx = Ctx { snap: &s, sec: &reader, def: Some(&def), as_of: as_of() };
+    let rr = calc::renewal_risk(&ctx, &NoModel);
+    let t = rr.iter().find(|r| r.customer_id == custt).unwrap();
+    assert_eq!(t.score, 0);
+    assert!(t.signals.is_empty());
+    assert_eq!(t.features.utilisation_bp, Some(9_000));
+    assert_eq!(t.features.days_to_renewal, Some(300));
+    assert!(t.markings.contains("legal"), "out-of-window contract was read: {:?}", t.markings);
+    assert!(t.markings.contains("ops"), "latest usage record was read: {:?}", t.markings);
+    let ex = calc::financial_exposure(&ctx).unwrap();
+    let te = ex.iter().find(|e| e.customer_id == custt).unwrap();
+    assert!(te.overdue.markings.contains("legal"), "the active-contract scan read the marked contract");
+    assert!(te.markings.contains("legal"));
+    let xs = calc::expansion_signals(&ctx);
+    let tx = xs.iter().find(|x| x.customer_id == custt).unwrap();
+    assert_eq!(tx.utilisation_bp, 9_000);
+    assert!(tx.markings.contains("ops"));
+    let feed = insights(&calc::analyse(&ctx, &NoModel).unwrap(), None);
+    let fx = feed.iter().find(|i| i.category == "expansion" && i.subject.object_id == custt).unwrap();
+    assert!(fx.markings.contains("ops"));
+    let fe = feed.iter().find(|i| i.category == "financial_exposure" && i.subject.object_id == custt).unwrap();
+    assert!(fe.markings.contains("legal"));
+}
+
+#[test]
+fn metric_follows_fact_links_by_default_and_marks_filter_examined_rows() {
+    let def = definition();
+    let mut w = dataset();
+    let (cn, cc) = (w.k("contract-n"), w.k("contract-c"));
+    // MINOR-1: a paid invoice the filter excludes carries an extra marking.
+    let paid = w.obj(
+        "inv-c-audit",
+        "invoice",
+        "confidential",
+        &["finance", "audit"],
+        json!({"name": "INV-c-audit (synthetic)", "amount": 10, "currency": "USD", "due_date": day(-5), "paid": true, "days_overdue": 0}),
+    );
+    w.link("invoice_for", paid, cc, "fact", None);
+    // MINOR-2: overdue invoices joined to an enterprise contract by inferred / predicted links.
+    let inf = overdue_invoice(&mut w, "inv-n-inf", 700, "EUR");
+    w.link("invoice_for", inf, cn, "inferred", Some(0.6));
+    let pre = overdue_invoice(&mut w, "inv-n-pre", 900, "EUR");
+    w.link("invoice_for", pre, cn, "predicted", Some(0.4));
+    let reader = sec(Classification::Confidential, &["finance", "audit"]);
+    let s = snap(&w, &reader, &def);
+    let ctx = Ctx { snap: &s, sec: &reader, def: Some(&def), as_of: as_of() };
+    let amount = |r: &eval::MetricResult, cur: &str, seg: Value| {
+        r.rows
+            .iter()
+            .find(|x| x.dimensions["currency"] == json!(cur) && x.dimensions["segment"] == seg)
+            .map(|x| x.measures["overdue_amount"].clone())
+    };
+
+    let spec = metric::parse_yaml(&metric_yaml("paid = false AND days_overdue > 0")).unwrap();
+    assert!(!spec.include_inferred);
+    assert!(!spec.canonical_sha256().0.contains("include_inferred"), "default keeps existing hashes");
+    let m = metric::compile(&spec, &def).unwrap();
+    let r = eval::evaluate(&m, &ctx, 1, false).unwrap();
+    assert!(r.markings.contains("audit"), "filter-excluded row was read: {:?}", r.markings);
+    assert_eq!(amount(&r, "EUR", json!("enterprise")), Some(json!(4_800_000)), "non-fact links are not followed by default");
+    assert_eq!(amount(&r, "EUR", Value::Null), Some(json!(1_600)));
+    assert_eq!(amount(&r, "GBP", json!("mid_market")), Some(json!(1_250_000)));
+    assert_eq!(r.non_fact_links_skipped, 2);
+    assert_eq!(r.label, Label::Derived);
+    assert!(!r.include_inferred);
+
+    let spec = metric::parse_yaml(&format!("{}include_inferred: true\n", metric_yaml("paid = false AND days_overdue > 0"))).unwrap();
+    assert!(spec.include_inferred);
+    let m = metric::compile(&spec, &def).unwrap();
+    let r = eval::evaluate(&m, &ctx, 1, false).unwrap();
+    assert_eq!(amount(&r, "EUR", json!("enterprise")), Some(json!(4_800_700)), "opt-in follows inferred links");
+    assert_eq!(amount(&r, "EUR", Value::Null), Some(json!(900)), "predicted links are never followed");
+    assert_eq!(r.non_fact_links_skipped, 1);
+    assert_eq!(r.label, Label::Inferred);
+    assert!(r.include_inferred);
+}
+
+mod assertion_levels {
+    //! Property test: for random assertion levels on every structural link, the analysis equals
+    //! the analysis of the same world with every non-fact link removed (amounts, scores, bands,
+    //! features, labels, feed amounts); every annotation is INFERRED or PREDICTED and names a
+    //! non-fact link.
+    use super::*;
+    use proptest::prelude::*;
+
+    const LEVELS: [&str; 3] = ["fact", "inferred", "predicted"];
+
+    #[derive(Debug, Clone)]
+    struct G {
+        customers: Vec<(i64, i64)>,                    // (arr, health)
+        contracts: Vec<(usize, i64, i64, usize)>,      // (customer, value, end offset, level)
+        invoices: Vec<(usize, i64, i64, bool, usize)>, // (contract, amount, days overdue, paid, level)
+        projects: Vec<(usize, u8, usize)>,             // (contract, status, delivers level)
+        deps: Vec<(usize, usize, usize)>,              // (project, project, level)
+        usages: Vec<(usize, i64, i64, usize)>,         // (customer, active users, period offset, level)
+        tickets: Vec<(usize, bool, usize)>,            // (customer, sev1?, level)
+    }
+
+    fn arb() -> impl Strategy<Value = G> {
+        use prop::collection::vec;
+        (
+            vec((0i64..50_000_000, 0i64..100), 1..5),
+            vec((0usize..5, 0i64..50_000_000, -30i64..300, 0usize..3), 0..8),
+            vec((0usize..8, 1i64..5_000_000, 0i64..90, any::<bool>(), 0usize..3), 0..12),
+            vec((0usize..8, 0u8..3, 0usize..3), 0..6),
+            vec((0usize..6, 0usize..6, 0usize..3), 0..6),
+            vec((0usize..5, 0i64..=100, -60i64..0, 0usize..3), 0..6),
+            vec((0usize..5, any::<bool>(), 0usize..3), 0..6),
+        )
+            .prop_map(|(customers, contracts, invoices, projects, deps, usages, tickets)| G {
+                customers,
+                contracts,
+                invoices,
+                projects,
+                deps,
+                usages,
+                tickets,
+            })
+    }
+
+    fn build(g: &G) -> World {
+        let mut w = World::default();
+        let cust: Vec<Uuid> = g
+            .customers
+            .iter()
+            .enumerate()
+            .map(|(i, (arr, health))| {
+                w.obj(
+                    &format!("c{i}"),
+                    "customer",
+                    "internal",
+                    &[],
+                    json!({"name": format!("Customer {i} (synthetic)"), "segment": "smb", "arr": arr, "currency": "EUR", "health_score": health}),
+                )
+            })
+            .collect();
+        let mut contracts = Vec::new();
+        for (j, (ci, value, end, lv)) in g.contracts.iter().enumerate() {
+            let k = w.obj(
+                &format!("k{j}"),
+                "contract",
+                "internal",
+                &[],
+                json!({"name": format!("K{j}"), "contract_value": value, "currency": "EUR", "end_date": day(*end), "status": "active"}),
+            );
+            w.link("contract_with", k, cust[ci % cust.len()], LEVELS[*lv], Some(0.5));
+            contracts.push(k);
+        }
+        if !contracts.is_empty() {
+            for (v, (ki, amount, overdue, paid, lv)) in g.invoices.iter().enumerate() {
+                let inv = w.obj(
+                    &format!("i{v}"),
+                    "invoice",
+                    "confidential",
+                    &["finance"],
+                    json!({"name": format!("I{v}"), "amount": amount, "currency": "EUR", "due_date": day(-overdue), "paid": paid, "days_overdue": if *paid { 0 } else { *overdue }}),
+                );
+                w.link("invoice_for", inv, contracts[ki % contracts.len()], LEVELS[*lv], Some(0.5));
+            }
+            let mut projects = Vec::new();
+            for (p, (ki, st, lv)) in g.projects.iter().enumerate() {
+                let status = ["on_track", "at_risk", "delayed"][usize::from(*st)];
+                let id = w.obj(&format!("p{p}"), "project", "internal", &[], json!({"name": format!("P{p}"), "status": status}));
+                w.link("delivers", id, contracts[ki % contracts.len()], LEVELS[*lv], Some(0.5));
+                projects.push(id);
+            }
+            if !projects.is_empty() {
+                for (a, b, lv) in &g.deps {
+                    let (a, b) = (projects[a % projects.len()], projects[b % projects.len()]);
+                    if a != b {
+                        w.link("depends_on", a, b, LEVELS[*lv], Some(0.5));
+                    }
+                }
+            }
+        }
+        for (x, (ci, active, period, lv)) in g.usages.iter().enumerate() {
+            let u = w.obj(
+                &format!("u{x}"),
+                "product_usage",
+                "internal",
+                &[],
+                json!({"name": format!("U{x}"), "period": day(*period), "active_users": active, "licensed_users": 100}),
+            );
+            w.link("usage_of", u, cust[ci % cust.len()], LEVELS[*lv], Some(0.5));
+        }
+        for (x, (ci, sev1, lv)) in g.tickets.iter().enumerate() {
+            let t = w.obj(
+                &format!("t{x}"),
+                "support_ticket",
+                "internal",
+                &[],
+                json!({"name": format!("T{x}"), "severity": if *sev1 { "sev1" } else { "sev3" }, "status": "open"}),
+            );
+            w.link("ticket_for", t, cust[ci % cust.len()], LEVELS[*lv], Some(0.5));
+        }
+        w
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(96))]
+        #[test]
+        fn non_fact_links_never_change_fact_or_derived_results(g in arb()) {
+            let def = definition();
+            let reader = sec(Classification::Confidential, &["finance"]);
+            let w = build(&g);
+            let full = Snapshot::secure(w.objects.clone(), w.links.clone(), &reader, Some(&def));
+            let facts_only = Snapshot::secure(
+                w.objects.clone(),
+                w.links.iter().filter(|l| l.assertion == "fact").cloned().collect::<Vec<_>>(),
+                &reader,
+                Some(&def),
+            );
+            let a = calc::analyse(&Ctx { snap: &full, sec: &reader, def: Some(&def), as_of: as_of() }, &NoModel).unwrap();
+            let b = calc::analyse(&Ctx { snap: &facts_only, sec: &reader, def: Some(&def), as_of: as_of() }, &NoModel).unwrap();
+            prop_assert_eq!(numbers(&a), numbers(&b));
+            prop_assert_eq!(feed_numbers(&a), feed_numbers(&b));
+            let non_fact: BTreeSet<Uuid> = w.links.iter().filter(|l| l.assertion != "fact").map(|l| l.id).collect();
+            let annotations = a
+                .exposure
+                .iter()
+                .flat_map(|e| e.non_fact_links.iter())
+                .chain(a.renewal.iter().flat_map(|r| r.non_fact_links.iter()))
+                .chain(a.margin.iter().flat_map(|m| m.non_fact_links.iter()))
+                .chain(a.expansion.iter().flat_map(|x| x.non_fact_links.iter()));
+            for n in annotations {
+                prop_assert!(matches!(n.label, Label::Inferred | Label::Predicted));
+                prop_assert!(non_fact.contains(&n.link_id));
+            }
+            for e in &a.exposure {
+                prop_assert_eq!(e.overdue.label, Label::Derived);
+                prop_assert!(e.overdue_invoices.iter().all(|i| i.label == Label::Fact));
+            }
+        }
+    }
+}
