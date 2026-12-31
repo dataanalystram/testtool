@@ -35,16 +35,8 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 const SUITE: &str = "automation-api-e2e";
-const CONTROLS: &[&str] = &[
-    "DIRECTIVE-M7-AUTOMATION",
-    "SOC2-CC6.1",
-    "SOC2-CC6.3",
-    "SOC2-CC7.2",
-    "SOC2-CC8.1",
-    "ISO27001-A.5.15",
-    "ISO27001-A.8.2",
-    "OWASP-A01",
-];
+const CONTROLS: &[&str] =
+    &["DIRECTIVE-M7-AUTOMATION", "SOC2-CC6.1", "SOC2-CC6.3", "SOC2-CC7.2", "SOC2-CC8.1", "ISO27001-A.5.15", "ISO27001-A.8.2", "OWASP-A01"];
 const REALM: &str = "axiom-automationapitest";
 const T_ALPHA: &str = "0193f5a0-0000-7000-8000-0000000a77a0";
 const T_BETA: &str = "0193f5a0-0000-7000-8000-0000000b77a0";
@@ -437,7 +429,10 @@ async fn automation_api_end_to_end() {
             && by_alice.status == StatusCode::FORBIDDEN
             && invalid.status == StatusCode::UNPROCESSABLE_ENTITY
             && invalid.problem,
-        format!("created={} {} yaml={ys} alice={} invalid={} {}", created.status, created.body, by_alice.status, invalid.status, invalid.body),
+        format!(
+            "created={} {} yaml={ys} alice={} invalid={} {}",
+            created.status, created.body, by_alice.status, invalid.status, invalid.body
+        ),
     );
 
     // AE-003 certification with separation of duties.
@@ -446,7 +441,9 @@ async fn automation_api_end_to_end() {
     let pubd = call(&http, post.clone(), a("/workflows/health_flow/versions/1/publish"), Some(&bob), &[], None).await;
     call(&http, post.clone(), a("/workflows/gate_flow/versions/1/submit"), Some(&olga), &[], None).await;
     let pub2 = call(&http, post.clone(), a("/workflows/gate_flow/versions/1/publish"), Some(&bob), &[], None).await;
-    let edit_after = call(&http, put.clone(), a("/workflows/health_flow/versions/1"), Some(&olga), &[], Some(wf("health_flow", json!([lower(30)])))).await;
+    let edit_after =
+        call(&http, put.clone(), a("/workflows/health_flow/versions/1"), Some(&olga), &[], Some(wf("health_flow", json!([lower(30)]))))
+            .await;
     record(
         "AE-003-certification-sod",
         "the author submits; the author cannot publish (403); a different MFA reviewer publishes (agent version pinned); a published version cannot be edited",
@@ -457,7 +454,10 @@ async fn automation_api_end_to_end() {
             && pubd.body["agent_version"] == 1
             && pub2.status == StatusCode::OK
             && edit_after.status.is_client_error(),
-        format!("sub={} self={} pub={} {} pub2={} edit={}", sub.status, self_pub.status, pubd.status, pubd.body, pub2.status, edit_after.status),
+        format!(
+            "sub={} self={} pub={} {} pub2={} edit={}",
+            sub.status, self_pub.status, pubd.status, pubd.body, pub2.status, edit_after.status
+        ),
     );
 
     // AE-004 hidden == missing.
@@ -478,9 +478,12 @@ async fn automation_api_end_to_end() {
 
     // AE-005 simulation writes nothing; a hidden input is 404.
     let before = health(&db, &customer).await;
-    let sim = call(&http, post.clone(), a("/workflows/health_flow/simulate"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
+    let sim =
+        call(&http, post.clone(), a("/workflows/health_flow/simulate"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}})))
+            .await;
     let sim_hidden =
-        call(&http, post.clone(), a("/workflows/health_flow/simulate"), Some(&olga), &[], Some(json!({"inputs": {"customer": invoice}}))).await;
+        call(&http, post.clone(), a("/workflows/health_flow/simulate"), Some(&olga), &[], Some(json!({"inputs": {"customer": invoice}})))
+            .await;
     let runs_after_sim: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.automation_runs").fetch_one(&db.admin).await.unwrap();
     record(
         "AE-005-simulate",
@@ -497,8 +500,12 @@ async fn automation_api_end_to_end() {
     // AE-006 a manual run: idempotent start, the step is an M5 draft, owner cannot approve,
     // a second MFA human approves, the M5 worker executes, the run succeeds.
     let key = [("idempotency-key", "run-key-000001")];
-    let r1 = call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &key, Some(json!({"inputs": {"customer": customer}}))).await;
-    let r1b = call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &key, Some(json!({"inputs": {"customer": customer}}))).await;
+    let r1 =
+        call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &key, Some(json!({"inputs": {"customer": customer}})))
+            .await;
+    let r1b =
+        call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &key, Some(json!({"inputs": {"customer": customer}})))
+            .await;
     let hidden_run =
         call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": invoice}}))).await;
     let run_id = r1.body["run_id"].as_str().unwrap_or_default().to_string();
@@ -552,15 +559,25 @@ async fn automation_api_end_to_end() {
     );
 
     // AE-007 approval step: never by the owner/initiator; a different MFA human decides.
-    let g = call(&http, post.clone(), a("/workflows/gate_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
+    let g =
+        call(&http, post.clone(), a("/workflows/gate_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
     let gid = g.body["run_id"].as_str().unwrap_or_default().to_string();
     auto.run_until_idle(alpha, 5).await.unwrap();
     let gv = call(&http, get.clone(), a(&format!("/runs/{gid}")), Some(&olga), &[], None).await;
     let aid = gv.body["steps"][0]["approval_id"].as_str().unwrap_or_default().to_string();
     let olga_list = call(&http, get.clone(), a("/approvals"), Some(&olga), &[], None).await;
     let bob_list = call(&http, get.clone(), a("/approvals"), Some(&bob), &[], None).await;
-    let olga_dec = call(&http, post.clone(), a(&format!("/approvals/{aid}/decision")), Some(&olga), &[], Some(json!({"decision": "approve"}))).await;
-    let bob_dec = call(&http, post.clone(), a(&format!("/approvals/{aid}/decision")), Some(&bob), &[], Some(json!({"decision": "approve", "comment": "ok"}))).await;
+    let olga_dec =
+        call(&http, post.clone(), a(&format!("/approvals/{aid}/decision")), Some(&olga), &[], Some(json!({"decision": "approve"}))).await;
+    let bob_dec = call(
+        &http,
+        post.clone(),
+        a(&format!("/approvals/{aid}/decision")),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "approve", "comment": "ok"})),
+    )
+    .await;
     auto.run_until_idle(alpha, 5).await.unwrap();
     let gdone = call(&http, get.clone(), a(&format!("/runs/{gid}")), Some(&olga), &[], None).await;
     let notes = call(&http, get.clone(), a("/notifications"), Some(&olga), &[], None).await;
@@ -572,17 +589,50 @@ async fn automation_api_end_to_end() {
             && olga_dec.status == StatusCode::FORBIDDEN
             && bob_dec.status == StatusCode::OK
             && gdone.body["status"] == "succeeded"
-            && notes.body["items"].as_array().is_some_and(|n| n.iter().any(|x| x["message"] == "Gate passed (synthetic)." && x["channel"] == "in_app")),
-        format!("olga_list={} bob_list={} olga={} bob={} done={} notes={}", olga_list.body, bob_list.body, olga_dec.status, bob_dec.status, gdone.body["status"], notes.body),
+            && notes.body["items"]
+                .as_array()
+                .is_some_and(|n| n.iter().any(|x| x["message"] == "Gate passed (synthetic)." && x["channel"] == "in_app")),
+        format!(
+            "olga_list={} bob_list={} olga={} bob={} done={} notes={}",
+            olga_list.body, bob_list.body, olga_dec.status, bob_dec.status, gdone.body["status"], notes.body
+        ),
     );
 
     // AE-008 kill switch: MFA admin only; while engaged no run starts.
-    let ks_olga = call(&http, put.clone(), a("/workflows/gate_flow/kill-switch"), Some(&olga), &[], Some(json!({"engaged": true, "reason": "drill"}))).await;
-    let ks = call(&http, put.clone(), a("/workflows/gate_flow/kill-switch"), Some(&bob), &[], Some(json!({"engaged": true, "reason": "synthetic drill"}))).await;
-    let blocked = call(&http, post.clone(), a("/workflows/gate_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
-    let rel = call(&http, put.clone(), a("/workflows/gate_flow/kill-switch"), Some(&bob), &[], Some(json!({"engaged": false, "reason": "drill over"}))).await;
-    let tenant_ks = call(&http, put.clone(), a("/kill-switch"), Some(&bob), &[], Some(json!({"engaged": true, "reason": "tenant drill"}))).await;
-    let blocked2 = call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
+    let ks_olga = call(
+        &http,
+        put.clone(),
+        a("/workflows/gate_flow/kill-switch"),
+        Some(&olga),
+        &[],
+        Some(json!({"engaged": true, "reason": "drill"})),
+    )
+    .await;
+    let ks = call(
+        &http,
+        put.clone(),
+        a("/workflows/gate_flow/kill-switch"),
+        Some(&bob),
+        &[],
+        Some(json!({"engaged": true, "reason": "synthetic drill"})),
+    )
+    .await;
+    let blocked =
+        call(&http, post.clone(), a("/workflows/gate_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
+    let rel = call(
+        &http,
+        put.clone(),
+        a("/workflows/gate_flow/kill-switch"),
+        Some(&bob),
+        &[],
+        Some(json!({"engaged": false, "reason": "drill over"})),
+    )
+    .await;
+    let tenant_ks =
+        call(&http, put.clone(), a("/kill-switch"), Some(&bob), &[], Some(json!({"engaged": true, "reason": "tenant drill"}))).await;
+    let blocked2 =
+        call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}})))
+            .await;
     let tenant_rel = call(&http, put.clone(), a("/kill-switch"), Some(&bob), &[], Some(json!({"engaged": false, "reason": "over"}))).await;
     record(
         "AE-008-kill-switch",
@@ -595,7 +645,10 @@ async fn automation_api_end_to_end() {
             && tenant_ks.status == StatusCode::OK
             && blocked2.status == StatusCode::CONFLICT
             && tenant_rel.status == StatusCode::OK,
-        format!("olga={} ks={} blocked={} rel={} tenant={} blocked2={}", ks_olga.status, ks.status, blocked.status, rel.status, tenant_ks.status, blocked2.status),
+        format!(
+            "olga={} ks={} blocked={} rel={} tenant={} blocked2={}",
+            ks_olga.status, ks.status, blocked.status, rel.status, tenant_ks.status, blocked2.status
+        ),
     );
 
     // AE-009 compensation chaining: an executed step, then a rejected gate -> compensating; the
@@ -604,25 +657,46 @@ async fn automation_api_end_to_end() {
     call(&http, post.clone(), a("/workflows"), Some(&olga), &[], Some(comp_def)).await;
     call(&http, post.clone(), a("/workflows/comp_flow/versions/1/submit"), Some(&olga), &[], None).await;
     call(&http, post.clone(), a("/workflows/comp_flow/versions/1/publish"), Some(&bob), &[], None).await;
-    let c = call(&http, post.clone(), a("/workflows/comp_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
+    let c =
+        call(&http, post.clone(), a("/workflows/comp_flow/runs"), Some(&olga), &[], Some(json!({"inputs": {"customer": customer}}))).await;
     let cid = c.body["run_id"].as_str().unwrap_or_default().to_string();
     auto.run_until_idle(alpha, 5).await.unwrap();
     let cv = call(&http, get.clone(), a(&format!("/runs/{cid}")), Some(&olga), &[], None).await;
     let cdid = cv.body["steps"][0]["draft_id"].as_str().unwrap_or_default().to_string();
-    call(&http, post.clone(), format!("{api}/api/v1/agents/drafts/{cdid}/decision"), Some(&bob), &[], Some(json!({"decision": "approve", "version": 1}))).await;
+    call(
+        &http,
+        post.clone(),
+        format!("{api}/api/v1/agents/drafts/{cdid}/decision"),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "approve", "version": 1})),
+    )
+    .await;
     m5.run_until_idle(alpha, 5).await.unwrap();
     auto.wake_waiting(alpha).await.unwrap();
     auto.run_until_idle(alpha, 5).await.unwrap();
     let at20 = health(&db, &customer).await;
     let cv2 = call(&http, get.clone(), a(&format!("/runs/{cid}")), Some(&olga), &[], None).await;
     let caid = cv2.body["steps"][1]["approval_id"].as_str().unwrap_or_default().to_string();
-    call(&http, post.clone(), a(&format!("/approvals/{caid}/decision")), Some(&bob), &[], Some(json!({"decision": "reject", "comment": "roll back"}))).await;
+    call(
+        &http,
+        post.clone(),
+        a(&format!("/approvals/{caid}/decision")),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "reject", "comment": "roll back"})),
+    )
+    .await;
     auto.run_until_idle(alpha, 5).await.unwrap();
     let compensating = call(&http, get.clone(), a(&format!("/runs/{cid}")), Some(&olga), &[], None).await;
-    let comp_olga = call(&http, post.clone(), a(&format!("/runs/{cid}/compensate")), Some(&olga), &[], Some(json!({"reason": "undo"}))).await;
-    let comp_bob = call(&http, post.clone(), a(&format!("/runs/{cid}/compensate")), Some(&bob), &[], Some(json!({"reason": "synthetic rollback"}))).await;
+    let comp_olga =
+        call(&http, post.clone(), a(&format!("/runs/{cid}/compensate")), Some(&olga), &[], Some(json!({"reason": "undo"}))).await;
+    let comp_bob =
+        call(&http, post.clone(), a(&format!("/runs/{cid}/compensate")), Some(&bob), &[], Some(json!({"reason": "synthetic rollback"})))
+            .await;
     let restored = health(&db, &customer).await;
-    let succeeded_comp = call(&http, post.clone(), a(&format!("/runs/{run_id}/compensate")), Some(&bob), &[], Some(json!({"reason": "x"}))).await;
+    let succeeded_comp =
+        call(&http, post.clone(), a(&format!("/runs/{run_id}/compensate")), Some(&bob), &[], Some(json!({"reason": "x"}))).await;
     record(
         "AE-009-compensation",
         "after the gate is rejected the run is compensating; the owner's compensation is refused; the MFA reviewer compensates and the previous value returns; a succeeded run cannot be compensated (409)",
@@ -632,7 +706,10 @@ async fn automation_api_end_to_end() {
             && comp_bob.status == StatusCode::OK
             && restored == 35
             && succeeded_comp.status == StatusCode::CONFLICT,
-        format!("at20={at20} status={} olga={} bob={} {} restored={restored} succ={}", compensating.body["status"], comp_olga.status, comp_bob.status, comp_bob.body, succeeded_comp.status),
+        format!(
+            "at20={at20} status={} olga={} bob={} {} restored={restored} succ={}",
+            compensating.body["status"], comp_olga.status, comp_bob.status, comp_bob.body, succeeded_comp.status
+        ),
     );
 
     // AE-010 denials and lifecycle are audited.

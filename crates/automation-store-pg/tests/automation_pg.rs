@@ -248,12 +248,8 @@ async fn publish(env: &Env, def: &Value, owner: &HumanSnapshot) -> RunContext {
 
 async fn start_manual(env: &Env, ctx: &RunContext, key: &str, inputs: Value, by: &str) -> StartOutcome {
     let mut tx = as_human(&env.db, env.t, by, false, &[]).await;
-    let occ = Occurrence {
-        kind: "manual".into(),
-        key: format!("manual:{key}"),
-        trigger_ref: json!({"inputs": inputs}),
-        started_by: by.into(),
-    };
+    let occ =
+        Occurrence { kind: "manual".into(), key: format!("manual:{key}"), trigger_ref: json!({"inputs": inputs}), started_by: by.into() };
     let o = triggers::start(&mut tx, env.enforcer.policy_for(env.t), ctx, &occ, Utc::now()).await.unwrap();
     tx.commit().await.unwrap();
     o
@@ -448,7 +444,9 @@ async fn ap_002_governed_path_end_to_end() {
     let olga_s = subject(env.t, "olga", "ontology_admin", Classification::Confidential, false);
     let sec = SecurityContext::new(olga_s, env.enforcer.policy_for(env.t), BTreeSet::new());
     let ingested = match &ev {
-        Ok(e) => axiom_outcomes_store_pg::actions::ingest(tx.conn(), &sec, e, Utc::now()).await.map(|i| i.created).map_err(|e| e.to_string()),
+        Ok(e) => {
+            axiom_outcomes_store_pg::actions::ingest(tx.conn(), &sec, e, Utc::now()).await.map(|i| i.created).map_err(|e| e.to_string())
+        }
         Err(e) => Err(format!("{e:?}")),
     };
     tx.commit().await.unwrap();
@@ -526,7 +524,13 @@ async fn ap_003_hidden_objects_never_trigger_and_redelivery_is_idempotent() {
     // must not be visible to a confidential principal).
     publish(
         &env,
-        &event_wf("ticket_watch", AGENT, "ticket_escalated", &[], Some("trigger.payload.severity == 'sev1' && trigger.object.object_type == 'support_ticket'")),
+        &event_wf(
+            "ticket_watch",
+            AGENT,
+            "ticket_escalated",
+            &[],
+            Some("trigger.payload.severity == 'sev1' && trigger.object.object_type == 'support_ticket'"),
+        ),
         &olga(&[]),
     )
     .await;
@@ -569,7 +573,8 @@ async fn ap_003_hidden_objects_never_trigger_and_redelivery_is_idempotent() {
     let mut tx = as_service(&env.db, env.t).await;
     let v = definitions::published(&mut tx, "ticket_watch").await.unwrap().unwrap();
     let ctx = RunContext::load(&mut tx, v).await.unwrap();
-    let eid: Uuid = sqlx::query_scalar("SELECT id FROM axiom.business_events WHERE source_id = 'tkt-esc-1'").fetch_one(tx.conn()).await.unwrap();
+    let eid: Uuid =
+        sqlx::query_scalar("SELECT id FROM axiom.business_events WHERE source_id = 'tkt-esc-1'").fetch_one(tx.conn()).await.unwrap();
     let occ = Occurrence {
         kind: "business_event".into(),
         key: format!("be:{eid}"),
@@ -632,7 +637,12 @@ async fn ap_004_approval_step_no_self_approval() {
 async fn ap_005_kill_switch() {
     let env = setup().await;
     let customer = id_of(&env, "customer", "Customer November").await;
-    let ctx = publish(&env, &manual_wf("kill_check", json!([{"name": "tell", "kind": "notify", "recipients": ["owner"], "message": "x"}])), &olga(&[])).await;
+    let ctx = publish(
+        &env,
+        &manual_wf("kill_check", json!([{"name": "tell", "kind": "notify", "recipients": ["owner"], "message": "x"}])),
+        &olga(&[]),
+    )
+    .await;
     let pending = created(&start_manual(&env, &ctx, "k-005a", json!({"customer": customer}), "olga").await);
     let mut tx = as_human(&env.db, env.t, "olga", false, &[]).await;
     let by_non_mfa = kill::set(&mut tx, "kill_check", true, "drill", "olga").await;
@@ -687,7 +697,8 @@ async fn ap_006_crash_recovery_and_dead_letter() {
     );
     // Dead letter: a job whose last attempt's lease expires fails the run.
     let mut wf = manual_wf("dead_check", json!([{"name": "tell", "kind": "notify", "recipients": ["owner"], "message": "x"}]));
-    wf["limits"] = json!({"max_concurrent_runs": 5, "max_runs_per_hour": 60, "max_attempts": 1, "retry_base_ms": 10, "run_timeout_seconds": 3600});
+    wf["limits"] =
+        json!({"max_concurrent_runs": 5, "max_runs_per_hour": 60, "max_attempts": 1, "retry_base_ms": 10, "run_timeout_seconds": 3600});
     let ctx = publish(&env, &wf, &olga(&[])).await;
     let r2 = created(&start_manual(&env, &ctx, "k-006b", json!({"customer": customer}), "olga").await);
     let mut tx = as_service(&env.db, env.t).await;
@@ -734,10 +745,27 @@ async fn ap_007_simulation_writes_nothing() {
         BTreeSet::new(),
     );
     let mut tx = as_human(&env.db, env.t, "olga", false, &[]).await;
-    let sim = simulate::simulate(&mut tx, env.enforcer.policy_for(env.t), &ctx, &caller, "manual", &json!({"inputs": {"customer": customer}}), Utc::now())
-        .await
-        .unwrap();
-    let hidden = simulate::simulate(&mut tx, env.enforcer.policy_for(env.t), &ctx, &caller, "manual", &json!({"inputs": {"customer": invoice}}), Utc::now()).await;
+    let sim = simulate::simulate(
+        &mut tx,
+        env.enforcer.policy_for(env.t),
+        &ctx,
+        &caller,
+        "manual",
+        &json!({"inputs": {"customer": customer}}),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let hidden = simulate::simulate(
+        &mut tx,
+        env.enforcer.policy_for(env.t),
+        &ctx,
+        &caller,
+        "manual",
+        &json!({"inputs": {"customer": invoice}}),
+        Utc::now(),
+    )
+    .await;
     tx.rollback().await.unwrap();
     let rows_after = count(&env, "SELECT (SELECT count(*) FROM axiom.agent_drafts WHERE tenant_id = $1) + (SELECT count(*) FROM axiom.automation_runs WHERE tenant_id = $1) + (SELECT count(*) FROM axiom.outbox_events WHERE tenant_id = $1)").await;
     let (p1, v1) = props(&env, customer).await;
@@ -748,7 +776,9 @@ async fn ap_007_simulation_writes_nothing() {
         sim.result == "would_succeed"
             && sim.proposed_drafts == 1
             && sim.writes_performed == 0
-            && lower.as_ref().is_some_and(|s| s.outcome == "would_propose" && s.detail.as_ref().is_some_and(|d| d["diff"]["edits"].to_string().contains("35")))
+            && lower.as_ref().is_some_and(|s| {
+                s.outcome == "would_propose" && s.detail.as_ref().is_some_and(|d| d["diff"]["edits"].to_string().contains("35"))
+            })
             && rows_before == rows_after
             && p0 == p1
             && v0 == v1
@@ -797,9 +827,14 @@ async fn ap_008_compensation_chain() {
     let (t_mid, _) = props(&env, ticket).await;
     // The owner cannot compensate (MFA human who is not the requester only).
     let mut tx = as_human(&env.db, env.t, "olga", true, &[]).await;
-    let by_owner =
-        compensate::compensate_run(&mut tx, &env.enforcer.policy_for(env.t), &subject(env.t, "olga", "ontology_admin", Classification::Confidential, true), r, Utc::now())
-            .await;
+    let by_owner = compensate::compensate_run(
+        &mut tx,
+        &env.enforcer.policy_for(env.t),
+        &subject(env.t, "olga", "ontology_admin", Classification::Confidential, true),
+        r,
+        Utc::now(),
+    )
+    .await;
     let _ = tx.rollback().await;
     let mut tx = as_human(&env.db, env.t, "bob", true, &[]).await;
     let ok = compensate::compensate_run(&mut tx, &env.enforcer.policy_for(env.t), &bob, r, Utc::now()).await;
@@ -817,7 +852,10 @@ async fn ap_008_compensation_chain() {
             && p1["health_score"] == p0["health_score"]
             && t1["status"] == t0["status"]
             && run(&env, r).await.status == RunStatus::Compensated,
-        format!("st={st:?} mid={}/{} owner={by_owner:?} ok={ok:?} after={}/{}", p_mid["health_score"], t_mid["status"], p1["health_score"], t1["status"]),
+        format!(
+            "st={st:?} mid={}/{} owner={by_owner:?} ok={ok:?} after={}/{}",
+            p_mid["health_score"], t_mid["status"], p1["health_score"], t1["status"]
+        ),
     );
 }
 
@@ -826,7 +864,8 @@ async fn ap_009_limits_schedule_and_outcome_breach() {
     let env = setup().await;
     let customer = id_of(&env, "customer", "Customer November").await;
     let mut wf = manual_wf("limit_check", json!([{"name": "gate", "kind": "approval", "summary": "hold (synthetic)"}]));
-    wf["limits"] = json!({"max_concurrent_runs": 1, "max_runs_per_hour": 2, "max_attempts": 3, "retry_base_ms": 10, "run_timeout_seconds": 3600});
+    wf["limits"] =
+        json!({"max_concurrent_runs": 1, "max_runs_per_hour": 2, "max_attempts": 3, "retry_base_ms": 10, "run_timeout_seconds": 3600});
     let ctx = publish(&env, &wf, &olga(&[])).await;
     let a = created(&start_manual(&env, &ctx, "k-009a", json!({"customer": customer}), "olga").await);
     let b = created(&start_manual(&env, &ctx, "k-009b", json!({"customer": customer}), "olga").await);
@@ -903,11 +942,12 @@ async fn ap_010_rejected_draft_fails_run_and_reports() {
     env.worker.wake_waiting(env.t).await.unwrap();
     env.worker.run_until_idle(env.t, 3).await.unwrap();
     let rr = run(&env, r).await;
-    let ev: Value = sqlx::query_scalar("SELECT payload FROM axiom.outbox_events WHERE tenant_id = $1 AND event_type = 'outcomes.action_taken'")
-        .bind(env.t)
-        .fetch_one(&env.db.admin)
-        .await
-        .unwrap();
+    let ev: Value =
+        sqlx::query_scalar("SELECT payload FROM axiom.outbox_events WHERE tenant_id = $1 AND event_type = 'outcomes.action_taken'")
+            .bind(env.t)
+            .fetch_one(&env.db.admin)
+            .await
+            .unwrap();
     record(
         "AP-010-rejected-draft",
         "a rejected M5 draft fails the run (nothing executed, so failed, not compensating) and reports action_taken status cancelled",

@@ -142,7 +142,9 @@ impl Cx {
             StoreError::NotFound => self.not_found(),
             StoreError::Conflict(m) => self.conflict(m),
             StoreError::Invalid(m) => self.bad(m),
-            StoreError::Forbidden(m) => self.deny(rtype, id, action, format!("automation:{}", m.chars().take(120).collect::<String>())).await,
+            StoreError::Forbidden(m) => {
+                self.deny(rtype, id, action, format!("automation:{}", m.chars().take(120).collect::<String>())).await
+            }
             StoreError::Corrupt(m) | StoreError::Database(m) => self.internal(&m),
         }
     }
@@ -192,7 +194,15 @@ impl Cx {
         let m = s.markings();
         SecurityContext::new(s, self.enforcer().policy_for(self.tenant()), m)
     }
-    async fn audit(&self, tx: &mut TenantTx, rtype: &str, id: &str, action: &str, policy: String, state: Option<&[u8]>) -> Result<(), ApiError> {
+    async fn audit(
+        &self,
+        tx: &mut TenantTx,
+        rtype: &str,
+        id: &str,
+        action: &str,
+        policy: String,
+        state: Option<&[u8]>,
+    ) -> Result<(), ApiError> {
         let mut ev = AuditEvent::new(rtype, Some(id.to_string()), action, AuditDecision::Allow, Outcome::Success).policy(policy);
         if let Some(s) = state {
             ev = ev.result_state(s);
@@ -231,7 +241,14 @@ fn approval_resource(cx: &Cx, a: &ApprovalRow) -> Resource {
 
 fn def_resource(cx: &Cx, d: &WorkflowDefinition) -> Resource {
     let marks: Vec<String> = d.markings_ceiling.iter().cloned().collect();
-    labelled(cx.tenant(), WORKFLOW, Some(d.id.clone()), &axiom_automation_store_pg::class_str(d.max_classification), &marks, Some(&cx.p.subject))
+    labelled(
+        cx.tenant(),
+        WORKFLOW,
+        Some(d.id.clone()),
+        &axiom_automation_store_pg::class_str(d.max_classification),
+        &marks,
+        Some(&cx.p.subject),
+    )
 }
 
 /// The latest version, if the caller may read the workflow (else 404).
@@ -526,7 +543,8 @@ async fn simulate_workflow(cx: Cx, Path(id): Path<String>, body: Bytes) -> Resul
         (_, None, Some(t)) => Value::Object(t),
         (_, _, _) => return Err(cx.bad("an event workflow is simulated with `trigger` references")),
     };
-    let sim = simulate::simulate(&mut tx, cx.enforcer().policy_for(cx.tenant()), &ctx, &cx.security(), kind, &trigger_ref, Utc::now()).await;
+    let sim =
+        simulate::simulate(&mut tx, cx.enforcer().policy_for(cx.tenant()), &ctx, &cx.security(), kind, &trigger_ref, Utc::now()).await;
     // A simulation never writes: always roll back.
     let _ = tx.rollback().await;
     match sim {
@@ -715,7 +733,8 @@ async fn cancel_run(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiEr
     let steps = runs::steps(&mut tx, id).await.map_err(|e| cx.internal(&e.to_string()))?;
     let r2 = runs::get(&mut tx, id, false).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
     tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
-    let open: Vec<Value> = steps.iter().filter(|s| s.draft_id.is_some() && s.status.as_str() == "waiting_for_approval").map(|s| json!(s.draft_id)).collect();
+    let open: Vec<Value> =
+        steps.iter().filter(|s| s.draft_id.is_some() && s.status.as_str() == "waiting_for_approval").map(|s| json!(s.draft_id)).collect();
     let mut out = run_json(&r2, &steps);
     out["open_drafts"] = json!(open);
     Ok(Json(out))
@@ -766,7 +785,9 @@ async fn compensate_run(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<J
 async fn approval_visible(cx: &Cx, tx: &mut TenantTx, a: &ApprovalRow) -> Result<bool, ApiError> {
     let Some(r) = runs::get(tx, a.run_id, false).await.map_err(|e| cx.internal(&e.to_string()))? else { return Ok(false) };
     let Some(v) = definitions::get(tx, &r.workflow_id, r.version).await.map_err(|e| cx.internal(&e.to_string()))? else { return Ok(false) };
-    Ok(cx.allowed(Verb::Read, &wf_resource(cx, &v)) && cx.allowed(Verb::Approve, &approval_resource(cx, a)) && !a.excluded.contains(&cx.p.subject))
+    Ok(cx.allowed(Verb::Read, &wf_resource(cx, &v))
+        && cx.allowed(Verb::Approve, &approval_resource(cx, a))
+        && !a.excluded.contains(&cx.p.subject))
 }
 
 async fn list_approvals(cx: Cx) -> Result<Json<Value>, ApiError> {
@@ -809,7 +830,10 @@ async fn decide_approval(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<
     let mut pre = cx.tx().await?;
     let a = runs::approval(&mut pre, id, false).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
     let r = runs::get(&mut pre, a.run_id, false).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
-    let v = definitions::get(&mut pre, &r.workflow_id, r.version).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
+    let v = definitions::get(&mut pre, &r.workflow_id, r.version)
+        .await
+        .map_err(|e| cx.internal(&e.to_string()))?
+        .ok_or_else(|| cx.not_found())?;
     let _ = pre.rollback().await;
     // Visibility first (hidden == missing), then the self-approval and MFA refusals.
     if !cx.allowed(Verb::Read, &wf_resource(&cx, &v)) || !cx.allowed(Verb::Read, &approval_resource(&cx, &a)) {
@@ -847,9 +871,13 @@ async fn list_notifications(cx: Cx) -> Result<Json<Value>, ApiError> {
     // A notification carries its workflow's labels; one the caller can no longer read is dropped.
     let items: Vec<Value> = rows
         .iter()
-        .filter(|n| cx.allowed(Verb::Read, &labelled(cx.tenant(), WORKFLOW, Some(n.workflow_id.clone()), &n.classification, &n.markings, None)))
-        .map(|n| json!({"id": n.id, "run_id": n.run_id, "workflow_id": n.workflow_id, "step": n.step_name, "message": n.message,
-            "created_at": n.created_at, "channel": "in_app"}))
+        .filter(|n| {
+            cx.allowed(Verb::Read, &labelled(cx.tenant(), WORKFLOW, Some(n.workflow_id.clone()), &n.classification, &n.markings, None))
+        })
+        .map(|n| {
+            json!({"id": n.id, "run_id": n.run_id, "workflow_id": n.workflow_id, "step": n.step_name, "message": n.message,
+            "created_at": n.created_at, "channel": "in_app"})
+        })
         .collect();
     Ok(Json(json!({"items": items})))
 }
