@@ -1,6 +1,6 @@
 import { Badge, Button, DataTable, type BadgeTone } from "@axiom/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { useApi } from "@/api/ApiContext";
 import { useLiveApi, type Decision, type Draft } from "@/api/live";
 import { Markings, Problem } from "@/live/common";
@@ -34,6 +34,21 @@ export function useMfa(): boolean | null {
   return q.data ? q.data.data.mfa : null;
 }
 
+/** Phone-width viewport (same breakpoint as the app's phone layout). jsdom / old browsers without matchMedia: false. */
+const NARROW = "(max-width: 900px)";
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      if (typeof window.matchMedia !== "function") return () => {};
+      const mq = window.matchMedia(NARROW);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches,
+    () => false,
+  );
+}
+
 /**
  * Review one agent draft on the REAL API: dry-run diff, requester edit (with the draft `version`), reviewer
  * decision (approve / request changes / reject, with `version` and an optional comment) and requester
@@ -46,6 +61,7 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
   const qc = useQueryClient();
   const mfa = useMfa();
   const ids = useId();
+  const narrow = useNarrow();
   const [params, setParams] = useState(() => compactJson(draft.parameters));
   const [comment, setComment] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
@@ -65,6 +81,7 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
   const open = isOpen(draft.status);
   const requester = draft.viewer_role === "requester";
   const rows = diffRows(draft.diff);
+  const cards = compact || narrow;
   const saveEdit = () => {
     const p = parseParams(params);
     if (!p.ok) return setParseError(p.error);
@@ -112,8 +129,8 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
 
       <h4 className="ax-detail__h">Dry-run diff</h4>
       <div data-testid="draft-diff" className="ax-diff">
-        {compact ? (
-          // Narrow panel: one card per change, so Before/After never clip or need sideways scrolling.
+        {cards ? (
+          // Agent panel or phone width: one card per change, so Before/After never clip or need sideways scrolling.
           <ul className="ax-diffcards" aria-label={`Proposed changes (${rows.length})`}>
             {rows.length === 0 && <li className="ax-muted">No changes.</li>}
             {rows.map((r) => (
