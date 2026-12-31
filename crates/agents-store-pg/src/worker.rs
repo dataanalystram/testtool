@@ -150,6 +150,17 @@ impl Worker {
             tx.commit().await?;
             return Ok(if done { Processed::Skipped { job: job.id } } else { Processed::LeaseLost { job: job.id } });
         }
+        // M0.4: an agent session never acts for a disabled or offboarded human.
+        if axiom_authorization::principals::is_inactive(&mut tx, &run.human.id).await? {
+            store::set_run_status(&mut tx, run.id, "failed", Some("session:principal_disabled"), None, run.tokens).await?;
+            let done = queue::complete(&mut tx, job.id, &self.worker_id).await?;
+            if !done {
+                tx.rollback().await?;
+                return Ok(Processed::LeaseLost { job: job.id });
+            }
+            tx.commit().await?;
+            return Ok(Processed::Planned { run: run.id, drafts: vec![], status: "failed".into() });
+        }
         store::set_run_status(&mut tx, run.id, "planning", None, None, run.tokens).await?;
         let def = crate::exec::published(&mut tx).await.ok().map(|(_, d)| d);
         tx.commit().await?;

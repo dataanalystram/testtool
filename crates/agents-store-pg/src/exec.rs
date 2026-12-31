@@ -347,6 +347,10 @@ pub async fn execute(
     if !agent.def.allowed_actions.contains(&draft.action_type) {
         return Err(ExecError::Refused(format!("action type {} is not on the agent's allowlist", draft.action_type)));
     }
+    // M0.4: the session's human must still be active in the tenant (disabled / offboarded refuse).
+    if axiom_authorization::principals::is_inactive(tx, &run.human.id).await.map_err(StoreError::from)? {
+        return Err(ExecError::Refused("the requesting human is disabled or offboarded".into()));
+    }
     let tenant = tx.context().tenant_id().as_uuid();
     let subject = session(&agent.def, &agent.action_needs, tenant, run.id, &run.human, run.created_at)
         .subject(now)

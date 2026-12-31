@@ -42,6 +42,9 @@ pub mod durable;
 #[cfg(feature = "pg")]
 pub mod profiles;
 
+#[cfg(feature = "pg")]
+pub mod principals;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Classification {
@@ -156,7 +159,10 @@ pub mod resource_types {
     pub const AGENT_DRAFT: &str = "agent_draft";
     /// Execution of one typed ontology action (Execute = the write; Approve = human decision).
     pub const ONTOLOGY_ACTION: &str = "ontology_action";
-    pub const ALL: [&str; 22] = [
+    // M0.4: principal administration (A).
+    /// A person's status in the tenant (Administer = disable / offboard / re-activate).
+    pub const PRINCIPAL: &str = "principal";
+    pub const ALL: [&str; 23] = [
         ENTITY,
         OBJECT_TYPE,
         RELATIONSHIP,
@@ -179,6 +185,7 @@ pub mod resource_types {
         AGENT_RUN,
         AGENT_DRAFT,
         ONTOLOGY_ACTION,
+        PRINCIPAL,
     ];
 }
 

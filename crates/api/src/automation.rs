@@ -670,6 +670,10 @@ async fn start_run(cx: Cx, Path(id): Path<String>, headers: HeaderMap, body: Byt
                 &cx.rid,
             ));
         }
+        StartOutcome::OwnerStale(st) if st == axiom_automation_store_pg::context::OwnerState::Disabled => {
+            tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
+            return Err(ApiError::new(StatusCode::CONFLICT, "owner_disabled", "the workflow's owner is disabled or offboarded", &cx.rid));
+        }
         StartOutcome::OwnerStale(st) => {
             tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
             return Err(ApiError::new(

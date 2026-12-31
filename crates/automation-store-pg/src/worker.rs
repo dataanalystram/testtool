@@ -351,13 +351,24 @@ impl AutomationWorker {
                 return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: RunStatus::Failed }).await;
             }
         };
+        // A disabled or offboarded owner ends the run: it FAILS (compensating when an action
+        // already executed) and never resumes.
+        let owner = ctx.owner_state(&mut tx, now).await?;
+        if owner == OwnerState::Disabled {
+            let st = fail_status(&mut tx, run.id).await?;
+            runs::close_run_approvals(&mut tx, run.id, "cancelled").await?;
+            runs::set_status(&mut tx, run.id, st, None, Some("owner_disabled"), Some("the workflow owner is disabled or offboarded"))
+                .await?;
+            audit_run(&mut tx, run.id, "fail", Outcome::Failure, "automation:owner_disabled").await?;
+            finished_event(&mut tx, &ctx, run.id, st).await?;
+            return self.finish_job(tx, job, None, Processed::Finished { run: run.id, status: st }).await;
+        }
         if kill::engaged(&mut tx, &run.workflow_id).await? {
             let wait = self.poll.max(Duration::from_secs(1));
             return self.finish_job(tx, job, Some(wait), Processed::Paused { run: run.id }).await;
         }
         // Owner freshness before every advance: a stale or revoked owner attestation pauses the
         // run (visible as `outcome = paused:<reason>`) until the owner re-attests.
-        let owner = ctx.owner_state(&mut tx, now).await?;
         if owner != OwnerState::Fresh {
             runs::set_paused(&mut tx, run.id, Some(owner.reason())).await?;
             audit_run(&mut tx, run.id, "pause", Outcome::Denied, &format!("automation:{}", owner.reason())).await?;
