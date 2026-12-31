@@ -583,8 +583,6 @@ dependencies = [
 name = "axiom-api"
 version = "0.1.0"
 dependencies = [
- "0.10.9",
- "0.12.1",
  "async-trait",
  "axiom-agents",
  "axiom-agents-store-pg",
@@ -606,11 +604,11 @@ dependencies = [
  "axiom-testkit",
  "axum",
  "chrono",
- "hmac",
+ "hmac 0.12.1",
  "reqwest",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.10.9",
  "sqlx",
  "thiserror",
  "tokio",
