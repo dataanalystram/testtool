@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use axiom_authorization::{Classification, Subject, SubjectKind, default_policy};
+use axiom_agents::definition::HumanSnapshot;
+use axiom_authorization::{Classification, Enforcer, Subject, SubjectKind, default_policy};
 use axiom_connector_sdk::connector::{Connector, ObjectRef, ReadRequest, Record};
 use axiom_connector_sdk::pagination::Page;
 use axiom_connector_sdk::schema::{FieldSchema, ObjectKind, ObjectSchema};
@@ -20,7 +21,7 @@ use axiom_ontology::security::SecurityContext;
 use axiom_ontology_store_pg::store as ostore;
 use axiom_reconcile::engine::{FindingKind, reconcile};
 use axiom_reconcile::rule::ReconcileRule;
-use axiom_reconcile_store_pg::discovery::{ConnectorProvider, DiscoveryRunner, NewSource, SourceRow};
+use axiom_reconcile_store_pg::discovery::{ConnectionLabels, ConnectorProvider, DiscoveryRunner, NewSource, SourceRow};
 use axiom_reconcile_store_pg::{discovery, migrations, records, rules, runs};
 use axiom_tenancy::{ActorType, BoundPrincipal, TenantContext, TenantId, TenantTx};
 use axiom_testkit::TestDb;
@@ -277,11 +278,36 @@ impl Connector for Synthetic {
     }
 }
 
-struct Provider(Arc<Synthetic>);
+struct Provider {
+    syn: Arc<Synthetic>,
+    floors: Mutex<BTreeMap<String, ConnectionLabels>>,
+}
+
+impl Provider {
+    fn new(syn: Arc<Synthetic>) -> Self {
+        Self { syn, floors: Mutex::new(BTreeMap::new()) }
+    }
+    fn floor(&self, source: &str, class: Classification, markings: &[&str]) {
+        self.floors.lock().unwrap().insert(
+            source.into(),
+            ConnectionLabels { classification: class, markings: markings.iter().map(|m| m.to_string()).collect() },
+        );
+    }
+}
 
 impl ConnectorProvider for Provider {
     fn connector(&self, _: Uuid, _: &SourceRow) -> Option<Arc<dyn Connector>> {
-        Some(self.0.clone() as Arc<dyn Connector>)
+        Some(self.syn.clone() as Arc<dyn Connector>)
+    }
+    fn labels(&self, _: Uuid, s: &SourceRow) -> Option<ConnectionLabels> {
+        Some(
+            self.floors
+                .lock()
+                .unwrap()
+                .get(&s.name)
+                .cloned()
+                .unwrap_or(ConnectionLabels { classification: Classification::Public, markings: BTreeSet::new() }),
+        )
     }
 }
 
@@ -331,6 +357,7 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
             interval_seconds: 300,
             classification: Classification::Internal,
             markings: BTreeSet::new(),
+            catalog: None,
         },
         "olga",
     )
@@ -340,7 +367,7 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
     let mut tx = as_human(&env.db, env.t, "olga").await;
     let ident = sqlx::query("UPDATE axiom.discovery_sources SET markings = '{finance}' WHERE name = 'crm'").execute(tx.conn()).await;
     let _ = tx.rollback().await;
-    let runner = DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider(syn.clone())), "discovery-runner");
+    let runner = DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider::new(syn.clone())), "discovery-runner");
     let first = runner.tick(env.t, 10).await.unwrap();
     let again = runner.tick(env.t, 10).await.unwrap();
     // Force the next slot and change the schema.
@@ -359,7 +386,7 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
     let mut tx = as_service(&env.db, env.t).await;
     let drift = discovery::drift_rows(&mut tx, "crm", 10).await.unwrap();
     let events: Vec<(String,)> =
-        sqlx::query_as("SELECT event_type FROM axiom.outbox_events WHERE aggregate_type = 'discovery_source' ORDER BY created_at")
+        sqlx::query_as("SELECT event_type FROM axiom.outbox_events WHERE aggregate_type IN ('discovery_snapshot', 'discovery_drift') ORDER BY created_at")
             .fetch_all(tx.conn())
             .await
             .unwrap();
@@ -368,7 +395,7 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
     let calls = syn.calls.lock().unwrap().clone();
     record(
         "RP-006-discovery",
-        "first run = baseline snapshot; not due again = nothing; same schema = unchanged; changed schema = drift (Contract breaking type change, Invoice added) + outbox events; connector used read-only (no read_page); source labels immutable",
+        "first run = baseline snapshot; not due again = nothing; same schema = unchanged; changed schema = drift (Contract breaking type change, Invoice added) + outbox events (an unlinked source publishes reference-only snapshot events, never the catalog's); connector used read-only (no read_page); source labels immutable",
         first.len() == 1
             && first[0].status == "baseline"
             && again.is_empty()
@@ -378,7 +405,8 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
             && drift.len() == 2
             && drift.iter().any(|d| d.object == "Contract" && d.breaking && d.change == "object_changed")
             && drift.iter().any(|d| d.object == "Invoice" && !d.breaking && d.change == "object_added")
-            && events.iter().filter(|(e,)| e == "connector.schema_discovered").count() == 2
+            && events.iter().filter(|(e,)| e == "discovery.snapshot_recorded").count() == 2
+            && !events.iter().any(|(e,)| e == "connector.schema_discovered")
             && events.iter().filter(|(e,)| e == "connector.schema.drift_detected").count() == 2
             && snaps == 2
             && !calls.iter().any(|c| c == "read_page")
@@ -409,8 +437,275 @@ async fn rp_007_migration_existing_is_reader_scoped() {
     // finn sees crm C-001, C-002 and billing C-001 (C-002's invoice is legal-marked); olga sees crm only.
     record(
         "RP-007-migration-existing",
-        "existing records for a dry run are those the planner may see (hidden == missing)",
-        fin.contains_key("C-001") && fin.contains_key("C-002") && !fin.contains_key("C-999") && none.len() == 2,
+        "existing records for a dry run are those the planner may see (hidden == missing); two visible records sharing a key are reported (also_matching), never silently picked",
+        fin.contains_key("C-001")
+            && fin.contains_key("C-002")
+            && !fin.contains_key("C-999")
+            && none.len() == 2
+            && fin["C-001"].also_matching == 1
+            && fin["C-002"].also_matching == 0
+            && none["C-001"].also_matching == 0
+            && fin["C-001"].classification >= Classification::Internal,
         format!("fin={:?} none={:?}", fin.keys().collect::<Vec<_>>(), none.keys().collect::<Vec<_>>()),
+    );
+}
+
+/// A raw INSERT of a rule version as the bound principal (bypasses the store helpers).
+async fn raw_version(tx: &mut TenantTx, rule: &ReconcileRule, version: i32, author: &str) -> Result<(), sqlx::Error> {
+    let def = serde_json::to_value(rule).unwrap();
+    sqlx::query(
+        "INSERT INTO axiom.reconcile_rules (rule_id, version, definition, definition_sha256, object_type, classification, markings, created_by)
+         VALUES ($1, $2, $3, $4, 'service_contract', 'confidential', '{finance}', $5)",
+    )
+    .bind(&rule.id)
+    .bind(version)
+    .bind(&def)
+    .bind("0".repeat(64))
+    .bind(author)
+    .execute(tx.conn())
+    .await
+    .map(|_| ())
+}
+
+fn code(r: &Result<(), sqlx::Error>) -> String {
+    match r {
+        Ok(()) => "ok".into(),
+        Err(e) => e.as_database_error().and_then(|d| d.code()).map(|c| c.to_string()).unwrap_or_else(|| "other".into()),
+    }
+}
+
+#[tokio::test]
+async fn rp_008_rule_versions_only_from_the_latest_author_or_a_granted_editor() {
+    let env = setup().await;
+    let rule = ReconcileRule::parse(RULE).unwrap();
+    let mut tx = as_human(&env.db, env.t, "fern").await;
+    let v1 = rules::create(&mut tx, &rule, "fern").await.unwrap();
+    tx.commit().await.unwrap();
+
+    // A second author (who may not even see the rule) cannot add a version, through the store or
+    // raw SQL, and cannot re-take the id with a "first" version.
+    let mut tx = as_human(&env.db, env.t, "finn").await;
+    let store_v2 = rules::create_version(&mut tx, &rule, "finn").await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "finn").await;
+    let raw_v2 = raw_version(&mut tx, &rule, 2, "finn").await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "finn").await;
+    let raw_v1 = raw_version(&mut tx, &rule, 1, "finn").await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "finn").await;
+    let store_v1 = rules::create(&mut tx, &rule, "finn").await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "fern").await;
+    let gap = raw_version(&mut tx, &rule, 5, "fern").await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "finn").await;
+    let self_grant = rules::grant_editor(&mut tx, &rule.id, 1, "finn2", "finn").await;
+    let _ = tx.rollback().await;
+    record(
+        "RP-008a-no-takeover",
+        "a non-author's version 2 is refused (store Forbidden, raw SQL 42501); a 'first' version of a taken id is a unique violation (23505 / Conflict); a version gap is refused; a non-author cannot grant edits",
+        matches!(store_v2, Err(axiom_reconcile_store_pg::StoreError::Forbidden(_)))
+            && code(&raw_v2) == "42501"
+            && code(&raw_v1) == "23505"
+            && matches!(store_v1, Err(axiom_reconcile_store_pg::StoreError::Conflict(_)))
+            && code(&gap) == "42501"
+            && self_grant.is_err()
+            && v1.version == 1,
+        format!("store_v2={store_v2:?} raw_v2={} raw_v1={} store_v1={store_v1:?} gap={} grant={self_grant:?}", code(&raw_v2), code(&raw_v1), code(&gap)),
+    );
+
+    // The author adds v2 and grants finn edits on v2; finn adds v3; the grant on v2 has lapsed for
+    // anyone else, and fern (no longer the latest author, no grant on v3) is refused.
+    let mut tx = as_human(&env.db, env.t, "fern").await;
+    let v2 = rules::create_version(&mut tx, &rule, "fern").await.unwrap();
+    rules::grant_editor(&mut tx, &rule.id, 2, "finn", "fern").await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = as_human(&env.db, env.t, "finn").await;
+    let v3 = rules::create_version(&mut tx, &rule, "finn").await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = as_human(&env.db, env.t, "fern").await;
+    let fern_v4 = rules::create_version(&mut tx, &rule, "fern").await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "fern").await;
+    let stale_grant = rules::grant_editor(&mut tx, &rule.id, 2, "olga", "fern").await;
+    let _ = tx.rollback().await;
+    record(
+        "RP-008b-author-and-granted-editor",
+        "v2 by the author; v3 by the editor the author granted on v2; then the former author is refused v4 and a grant on a superseded version is refused",
+        v2.version == 2
+            && v3.version == 3
+            && v3.created_by == "finn"
+            && matches!(fern_v4, Err(axiom_reconcile_store_pg::StoreError::Forbidden(_)))
+            && stale_grant.is_err(),
+        format!("v2={} v3={} fern_v4={fern_v4:?} stale={stale_grant:?}", v2.version, v3.version),
+    );
+}
+
+async fn catalog_source(env: &Env, name: &str, connector: &str, class: Classification) -> Uuid {
+    let mut tx = as_service(&env.db, env.t).await;
+    let id = axiom_catalog_store_pg::assets::create_source(
+        tx.conn(),
+        &axiom_catalog::model::NewSource {
+            name: name.into(),
+            source_system: "postgres".into(),
+            description: None,
+            connector_id: Some(connector.into()),
+            classification: class,
+        },
+        "seed-svc",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+fn steward() -> HumanSnapshot {
+    HumanSnapshot {
+        id: "stella".into(),
+        roles: ["steward".to_string()].into_iter().collect(),
+        clearance: Classification::Confidential,
+        markings: BTreeSet::new(),
+        groups: BTreeSet::new(),
+    }
+}
+
+fn enforcer(t: Uuid, with_steward: bool) -> Enforcer {
+    let e = Enforcer::new();
+    let mut p = default_policy(t);
+    if with_steward {
+        p.roles.extend(axiom_catalog::policy::steward_grants("steward"));
+    }
+    e.bootstrap_policy(p).unwrap();
+    e
+}
+
+fn new_source(name: &str, connector: &str, class: Classification, catalog: Option<(Uuid, HumanSnapshot)>) -> NewSource {
+    NewSource { name: name.into(), connector_id: connector.into(), interval_seconds: 300, classification: class, markings: BTreeSet::new(), catalog }
+}
+
+async fn assets_of(env: &Env, source: Uuid) -> i64 {
+    let mut tx = as_service(&env.db, env.t).await;
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.catalog_assets WHERE source_id = $1")
+        .bind(source)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    let _ = tx.rollback().await;
+    n
+}
+
+async fn due_now(env: &Env) {
+    let mut tx = as_service(&env.db, env.t).await;
+    sqlx::query("UPDATE axiom.discovery_sources SET next_due_at = now() - interval '1 second'").execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn rp_009_catalog_link_is_explicit_and_labels_have_a_floor() {
+    let env = setup().await;
+    let manifest = axiom_connector_sdk::manifest::ManifestValidator::new()
+        .unwrap()
+        .validate_str(include_str!("../../../connectors/manifests/postgres.yaml"))
+        .unwrap()
+        .manifest;
+    let pg = manifest.connector.clone();
+    let syn = Arc::new(Synthetic {
+        manifest,
+        objects: Mutex::new(vec![obj("Contract", &[("Id", "id"), ("Number", "string")])]),
+        calls: Mutex::new(vec![]),
+    });
+    // A catalog source of ANOTHER connector, and one of this connector.
+    let foreign = catalog_source(&env, "finance_wh", "other_connector", Classification::Confidential).await;
+    let own = catalog_source(&env, "pg_cat", &pg, Classification::Internal).await;
+
+    // Name collision: a discovery source named after the foreign catalog source, not linked.
+    let mut tx = as_human(&env.db, env.t, "olga").await;
+    discovery::create_source(&mut tx, &new_source("finance_wh", &pg, Classification::Internal, None), "olga").await.unwrap();
+    tx.commit().await.unwrap();
+    // Linking to the foreign connector's catalog source, or below its labels, is refused by the DB.
+    let mut tx = as_human(&env.db, env.t, "olga").await;
+    let foreign_link =
+        discovery::create_source(&mut tx, &new_source("steal", &pg, Classification::Confidential, Some((foreign, steward()))), "olga").await;
+    let _ = tx.rollback().await;
+    let mut tx = as_human(&env.db, env.t, "olga").await;
+    let restricted_cat = catalog_source(&env, "pg_secret", &pg, Classification::Confidential).await;
+    let low_link =
+        discovery::create_source(&mut tx, &new_source("downgrade", &pg, Classification::Internal, Some((restricted_cat, steward()))), "olga")
+            .await;
+    let _ = tx.rollback().await;
+    // A proper link, and a source labelled below its connection.
+    let mut tx = as_human(&env.db, env.t, "olga").await;
+    discovery::create_source(&mut tx, &new_source("pg_disc", &pg, Classification::Internal, Some((own, steward()))), "olga").await.unwrap();
+    discovery::create_source(&mut tx, &new_source("low_labels", &pg, Classification::Internal, None), "olga").await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = as_human(&env.db, env.t, "olga").await;
+    let relink = sqlx::query("UPDATE axiom.discovery_sources SET catalog_source_id = $1 WHERE name = 'finance_wh'")
+        .bind(foreign)
+        .execute(tx.conn())
+        .await;
+    let _ = tx.rollback().await;
+
+    let provider = Provider::new(syn.clone());
+    provider.floor("low_labels", Classification::Confidential, &["finance"]);
+    let runner = DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(provider), "discovery-runner").with_enforcer(enforcer(env.t, true));
+    let first = runner.tick(env.t, 10).await.unwrap();
+    let by = |n: &str| first.iter().find(|r| r.source == n).cloned().unwrap();
+    let mut tx = as_service(&env.db, env.t).await;
+    let schema_events: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.outbox_events WHERE event_type = 'connector.schema_discovered'")
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    let low_snaps: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.discovery_snapshots WHERE source_name = 'low_labels'")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    let labelled: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM axiom.outbox_events WHERE aggregate_type = 'discovery_snapshot' AND payload ? 'classification' AND payload ? 'markings'",
+    )
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    let _ = tx.rollback().await;
+    let (foreign_assets, own_assets) = (assets_of(&env, foreign).await, assets_of(&env, own).await);
+    record(
+        "RP-009a-name-collision-and-label-floor",
+        "a same-named unlinked source never reaches the foreign catalog source (0 assets, no schema event for it); links to another connector or below the catalog labels are refused (42501); the link is immutable; the linked source ingests into its own catalog source; a source labelled below its connection is refused before any snapshot; snapshot events carry labels",
+        by("finance_wh").status == "baseline"
+            && by("finance_wh").catalog.is_none()
+            && foreign_assets == 0
+            && matches!(foreign_link, Err(axiom_reconcile_store_pg::StoreError::Forbidden(_)))
+            && matches!(low_link, Err(axiom_reconcile_store_pg::StoreError::Forbidden(_)))
+            && relink.is_err()
+            && by("pg_disc").catalog.is_some()
+            && by("pg_disc").catalog_refused.is_none()
+            && own_assets > 0
+            && schema_events == 1
+            && by("low_labels").status.contains("labelled below its connection")
+            && low_snaps == 0
+            && labelled >= 2,
+        format!(
+            "first={:?} foreign_assets={foreign_assets} own_assets={own_assets} foreign_link={foreign_link:?} low_link={low_link:?} relink_err={} schema_events={schema_events} low_snaps={low_snaps} labelled={labelled}",
+            first.iter().map(|r| (&r.source, &r.status, r.catalog.is_some(), &r.catalog_refused)).collect::<Vec<_>>(),
+            relink.is_err()
+        ),
+    );
+
+    // Re-checked every run: under a policy where the linker may no longer update the catalog
+    // source, the next change is snapshotted but never ingested.
+    *syn.objects.lock().unwrap() = vec![obj("Contract", &[("Id", "id"), ("Number", "string")]), obj("Invoice", &[("Id", "id")])];
+    due_now(&env).await;
+    let no_rights =
+        DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider::new(syn.clone())), "discovery-runner").with_enforcer(enforcer(env.t, false));
+    let second = no_rights.tick(env.t, 10).await.unwrap();
+    let pg2 = second.iter().find(|r| r.source == "pg_disc").cloned().unwrap();
+    let after = assets_of(&env, own).await;
+    record(
+        "RP-009b-link-rechecked-each-run",
+        "without catalog update rights for the linker: drift recorded, catalog untouched, refusal reported",
+        pg2.status == "drift" && pg2.catalog.is_none() && pg2.catalog_refused.as_deref().is_some_and(|w| w.contains("no longer update")) && after == own_assets,
+        format!("{pg2:?} assets {own_assets}->{after}"),
     );
 }
