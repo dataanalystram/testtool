@@ -29,7 +29,8 @@ export function GraphExplorer() {
   const [busy, setBusy] = useState(false);
   const [capped, setCapped] = useState(false);
   const [sel, setSel] = useState<{ kind: "node" | "edge"; id: string } | null>(null);
-  const [edgeLabels, setEdgeLabels] = useState(true);
+  // Link names are listed in the table and the details panel; on the canvas they default off once the graph is busy.
+  const [edgeLabelPref, setEdgeLabels] = useState<boolean | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const dirId = useId();
 
@@ -93,6 +94,7 @@ export function GraphExplorer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [g],
   );
+  const edgeLabels = edgeLabelPref ?? (g ? g.edges.size <= 12 : true);
   const canvasEdges: CanvasEdge[] = useMemo(() => (g ? [...g.edges.values()].map((e) => ({ id: e.id, source: e.source, target: e.target, label: e.link_type, assertion: e.assertion })) : []), [g]);
 
   const setParam = (k: string, v: string | null) => {
@@ -124,7 +126,7 @@ export function GraphExplorer() {
             <Button onClick={() => void expandAll()} disabled={!g || busy} data-testid="expand-all">
               Expand all (up to {EXPAND_ALL_CAP})
             </Button>
-            <Button variant="ghost" aria-pressed={edgeLabels} onClick={() => setEdgeLabels((v) => !v)}>
+            <Button variant="ghost" aria-pressed={edgeLabels} onClick={() => setEdgeLabels(!edgeLabels)}>
               Link labels {edgeLabels ? "on" : "off"}
             </Button>
           </div>
