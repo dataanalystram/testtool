@@ -164,14 +164,14 @@ pub fn delivery_risks(snap: &Snapshot, contract: Uuid) -> Vec<ProjectContributio
     out
 }
 
-fn active_contracts<'a>(snap: &'a Snapshot, customer: Uuid) -> Vec<&'a VisibleObject> {
+fn active_contracts(snap: &Snapshot, customer: Uuid) -> Vec<&VisibleObject> {
     snap.incoming(customer, bind::CONTRACT_WITH)
         .map(|(_, k)| k)
         .filter(|k| k.object.object_type == bind::CONTRACT && k.str_prop("status") == Some("active"))
         .collect()
 }
 
-fn open_severe_tickets<'a>(snap: &'a Snapshot, customer: Uuid) -> Vec<&'a VisibleObject> {
+fn open_severe_tickets(snap: &Snapshot, customer: Uuid) -> Vec<&VisibleObject> {
     snap.incoming(customer, bind::TICKET_FOR)
         .map(|(_, t)| t)
         .filter(|t| t.str_prop("status") == Some("open") && matches!(t.str_prop("severity"), Some("sev1") | Some("sev2")))
@@ -179,7 +179,7 @@ fn open_severe_tickets<'a>(snap: &'a Snapshot, customer: Uuid) -> Vec<&'a Visibl
 }
 
 /// Latest visible usage record (greatest period, then smallest id) and its utilisation in bp.
-fn latest_utilisation<'a>(snap: &'a Snapshot, customer: Uuid) -> Option<(&'a VisibleObject, i64)> {
+fn latest_utilisation(snap: &Snapshot, customer: Uuid) -> Option<(&VisibleObject, i64)> {
     let mut usages: Vec<&VisibleObject> = snap.incoming(customer, bind::USAGE_OF).map(|(_, u)| u).collect();
     usages.sort_by(|a, b| b.date_prop("period").cmp(&a.date_prop("period")).then(a.object.id.cmp(&b.object.id)));
     let u = usages.into_iter().next()?;
@@ -393,7 +393,7 @@ pub fn financial_exposure(ctx: &Ctx<'_>) -> Result<Vec<CustomerExposure>, IntelE
         evidence.extend(c.evidence_ref());
         evidence.sort();
         evidence.dedup();
-        projects.sort_by(|a, b| (a.contract_id, a.project_id).cmp(&(b.contract_id, b.project_id)));
+        projects.sort_by_key(|p| (p.contract_id, p.project_id));
         projects.dedup_by(|a, b| a.contract_id == b.contract_id && a.project_id == b.project_id);
         let all_ids: BTreeSet<Uuid> = ov_ids.union(&cv_ids).copied().collect();
         out.push(CustomerExposure {
