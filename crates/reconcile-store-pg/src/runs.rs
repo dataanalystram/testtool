@@ -145,36 +145,7 @@ pub async fn finding(tx: &mut TenantTx, id: Uuid) -> Result<Option<FindingRow>, 
     r.as_ref().map(finding_row).transpose()
 }
 
-/// Counts recomputed from findings (used for a reader that covers the run; equal to the
-/// starter's counts except `matched`, `left_records` and `right_records`, copied from the run).
+/// The counts the run's starter saw.
 pub fn counts_of(run: &RunRow) -> Counts {
-    serde_json::from_value::<CountsDe>(run.counts.clone()).map(Counts::from).unwrap_or_default()
-}
-
-#[derive(Debug, serde::Deserialize, Default)]
-#[serde(default)]
-struct CountsDe {
-    left_records: u64,
-    right_records: u64,
-    matched: u64,
-    field_mismatch: u64,
-    missing_in_left: u64,
-    missing_in_right: u64,
-    duplicate_key: u64,
-    missing_key: u64,
-}
-
-impl From<CountsDe> for Counts {
-    fn from(c: CountsDe) -> Self {
-        Counts {
-            left_records: c.left_records,
-            right_records: c.right_records,
-            matched: c.matched,
-            field_mismatch: c.field_mismatch,
-            missing_in_left: c.missing_in_left,
-            missing_in_right: c.missing_in_right,
-            duplicate_key: c.duplicate_key,
-            missing_key: c.missing_key,
-        }
-    }
+    serde_json::from_value(run.counts.clone()).unwrap_or_default()
 }

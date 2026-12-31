@@ -20,7 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axiom_authorization::Classification;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -125,7 +125,8 @@ impl Finding {
 }
 
 /// Counts over the findings of one evaluation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Counts {
     pub left_records: u64,
     pub right_records: u64,
