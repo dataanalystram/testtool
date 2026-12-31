@@ -29,6 +29,9 @@ use uuid::Uuid;
 
 use crate::{StoreError, class_of, class_str, json_err};
 
+/// Event for a snapshot too large to inline (references only).
+pub const SNAPSHOT_RECORDED: &str = "discovery.snapshot_recorded";
+
 /// A configured discovery source.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SourceRow {
@@ -231,13 +234,21 @@ pub async fn record(tx: &mut TenantTx, src: &SourceRow, inv: &Inventory, actor: 
         }
     }
     let payload = catalog_payload(&src.name, &snap.to_string(), inv);
+    let doc = serde_json::to_value(&payload).map_err(json_err)?;
+    // The outbox caps payloads (64 KiB): a large schema travels by reference (snapshot id) and is
+    // consumed into the catalog directly below with the same event id.
+    let (event_type, body) = if doc.to_string().len() <= axiom_connector_sdk::runner::MAX_INLINE_PAYLOAD {
+        (SCHEMA_DISCOVERED, doc)
+    } else {
+        (SNAPSHOT_RECORDED, json!({"source_name": src.name, "snapshot_id": snap, "fingerprint": fp, "objects": inv.objects.len()}))
+    };
     let event_id = enqueue(
         tx,
         &NewEvent {
             aggregate_type: "discovery_source".into(),
             aggregate_id: snap,
-            event_type: SCHEMA_DISCOVERED.into(),
-            payload: serde_json::to_value(&payload).map_err(json_err)?,
+            event_type: event_type.into(),
+            payload: body,
             idempotency_key: format!("discovery-snapshot-{snap}"),
         },
     )
