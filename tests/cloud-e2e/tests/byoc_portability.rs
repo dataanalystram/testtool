@@ -177,7 +177,7 @@ async fn scenario(p: &Providers) -> Vec<(&'static str, bool)> {
     let listed = p.store.list_objects(&p.bucket, &format!("tenants/{tenant}/")).await.map(|l| l.len()).unwrap_or(0);
     let report = ControlPlaneReport::new(json!({
         "deployment_id": format!("byoc-{}-ci", p.name),
-        "tenant_id": tenant,
+        "tenant_id": &tenant,
         "provider": p.name,
         "component": "data-plane",
         "status": if ok1 && ok2 { "healthy" } else { "degraded" },
@@ -206,8 +206,8 @@ async fn scenario(p: &Providers) -> Vec<(&'static str, bool)> {
     );
 
     // BYOC-CP-02 the record itself cannot be exported.
-    let smuggle = ControlPlaneReport::new(json!({ "tenant_id": tenant, "record": plaintext }));
-    let smuggle_b64 = ControlPlaneReport::new(json!({ "tenant_id": tenant, "version": ct_b64 }));
+    let smuggle = ControlPlaneReport::new(json!({ "tenant_id": &tenant, "record": plaintext }));
+    let smuggle_b64 = ControlPlaneReport::new(json!({ "tenant_id": &tenant, "version": ct_b64 }));
     record(
         p.name,
         "BYOC-CP-02-record-export-refused",
