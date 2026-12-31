@@ -22,6 +22,7 @@ async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_norway = { workspace = true }
+schemars = { workspace = true }
 sqlx = { workspace = true, optional = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
