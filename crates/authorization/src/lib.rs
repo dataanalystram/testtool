@@ -14,6 +14,15 @@
 //! * **Field-level** decisions return the visible field set; writes to non-permitted fields deny.
 //! * **No implied access** to connected entities: each resource is evaluated on its own.
 //!
+//! * **Markings**: a resource carrying markings is visible only to a subject holding every one of
+//!   them (attribute [`MARKINGS_ATTR`], set server-side only).
+//! * **Access expansion** ([`Verb::ExpandAccess`]: granting, sharing, approving an access request,
+//!   widening a marking) is a separate verb, never implied by `Approve`/`Administer` grants on
+//!   other types, and is never available to agents, services or workloads (structural rule).
+//! * **Scoped agent sessions** ([`AgentSession`]): an agent acting for a human gets the
+//!   intersection of the human's markings and the session purpose's markings, the lower of the
+//!   two clearances, only the purpose's actions, and the human must also be allowed.
+//!
 //! The language model is never an input to this function (ADR-004).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +32,12 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub mod enforcer;
-pub use enforcer::{Approval, ApprovalRequest, Authorized, Denied, Enforcer, POLICY_RESOURCE, Permit, PermitBinding, PermitError};
+pub use enforcer::{
+    Approval, ApprovalRequest, Authorized, Denied, Enforcer, POLICY_RESOURCE, Permit, PermitBinding, PermitError, SealedPermit,
+};
+/// PostgreSQL-backed permit ledger and approval store (feature `pg`).
+#[cfg(feature = "pg")]
+pub mod durable;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -58,14 +72,101 @@ pub enum Verb {
     Execute,
     Approve,
     Administer,
+    /// Widen who can see something: grant or share access, fulfil an access request, add a
+    /// principal to a marking. Humans only (structural rule in [`authorize`]).
+    #[serde(rename = "expand_access")]
+    ExpandAccess,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 9] =
-        [Verb::Read, Verb::List, Verb::Create, Verb::Update, Verb::Delete, Verb::Export, Verb::Execute, Verb::Approve, Verb::Administer];
+    pub const ALL: [Verb; 10] = [
+        Verb::Read,
+        Verb::List,
+        Verb::Create,
+        Verb::Update,
+        Verb::Delete,
+        Verb::Export,
+        Verb::Execute,
+        Verb::Approve,
+        Verb::Administer,
+        Verb::ExpandAccess,
+    ];
     pub fn is_mutating(self) -> bool {
         !matches!(self, Verb::Read | Verb::List)
     }
+    /// Parse a wire name.
+    pub fn parse(s: &str) -> Option<Verb> {
+        Verb::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+    /// Wire name (same as serde).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Verb::Read => "read",
+            Verb::List => "list",
+            Verb::Create => "create",
+            Verb::Update => "update",
+            Verb::Delete => "delete",
+            Verb::Export => "export",
+            Verb::Execute => "execute",
+            Verb::Approve => "approve",
+            Verb::Administer => "administer",
+            Verb::ExpandAccess => "expand_access",
+        }
+    }
+}
+
+/// Resource types known to the central policy. Other workstreams use these names in
+/// `Action::resource_type` / `Resource::resource_type` (no ad-hoc spellings).
+pub mod resource_types {
+    pub const ENTITY: &str = "entity";
+    pub const OBJECT_TYPE: &str = "object_type";
+    pub const RELATIONSHIP: &str = "relationship";
+    pub const BUSINESS_EVENT: &str = "business_event";
+    pub const ONTOLOGY_SCHEMA: &str = "ontology_schema";
+    pub const EVIDENCE: &str = "evidence";
+    pub const CATALOG_ASSET: &str = "catalog_asset";
+    pub const ACCESS_REQUEST: &str = "access_request";
+    pub const MARKING: &str = "marking";
+    pub const DOCUMENT: &str = "document";
+    pub const AUDIT: &str = "audit";
+    pub const POLICY: &str = "policy";
+    pub const ALL: [&str; 12] = [
+        ENTITY,
+        OBJECT_TYPE,
+        RELATIONSHIP,
+        BUSINESS_EVENT,
+        ONTOLOGY_SCHEMA,
+        EVIDENCE,
+        CATALOG_ASSET,
+        ACCESS_REQUEST,
+        MARKING,
+        DOCUMENT,
+        AUDIT,
+        POLICY,
+    ];
+}
+
+/// Reserved attribute (subject and resource): comma-separated marking labels. Set only by
+/// server-side code (identity mapping, the record's stored markings), never from client input.
+pub const MARKINGS_ATTR: &str = "axiom.markings";
+/// Reserved subject attribute: the agent session's purpose name.
+pub const PURPOSE_ATTR: &str = "axiom.purpose";
+/// Reserved subject attribute: `resource_type:verb` pairs the session purpose allows.
+pub const PURPOSE_ACTIONS_ATTR: &str = "axiom.purpose_actions";
+/// Reserved subject attribute: the agent session id.
+pub const SESSION_ATTR: &str = "axiom.agent_session";
+
+/// Valid marking label: lowercase `[a-z0-9_-]`, 1..=64 (commas are the separator).
+pub fn valid_marking(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 64 && m.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+fn parse_set(attrs: &BTreeMap<String, String>, key: &str) -> Option<BTreeSet<String>> {
+    attrs.get(key).map(|v| v.split(',').map(str::trim).filter(|m| !m.is_empty()).map(str::to_string).collect())
+}
+
+fn join_set(set: &BTreeSet<String>) -> String {
+    set.iter().cloned().collect::<Vec<_>>().join(",")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +176,32 @@ pub enum SubjectKind {
     Service,
     Agent,
     Workload,
+}
+
+impl Subject {
+    /// Markings this subject holds.
+    pub fn markings(&self) -> BTreeSet<String> {
+        parse_set(&self.attributes, MARKINGS_ATTR).unwrap_or_default()
+    }
+    /// Set the markings this subject holds (invalid labels are dropped: fail closed).
+    pub fn with_markings<I: IntoIterator<Item = S>, S: Into<String>>(mut self, markings: I) -> Self {
+        let set: BTreeSet<String> = markings.into_iter().map(Into::into).filter(|m| valid_marking(m)).collect();
+        self.attributes.insert(MARKINGS_ATTR.into(), join_set(&set));
+        self
+    }
+}
+
+impl Resource {
+    /// Markings required to see this resource. An unparsable label is kept, so nobody holds it
+    /// (fail closed).
+    pub fn markings(&self) -> BTreeSet<String> {
+        parse_set(&self.attributes, MARKINGS_ATTR).unwrap_or_default()
+    }
+    pub fn with_markings<I: IntoIterator<Item = S>, S: Into<String>>(mut self, markings: I) -> Self {
+        let set: BTreeSet<String> = markings.into_iter().map(Into::into).collect();
+        self.attributes.insert(MARKINGS_ATTR.into(), join_set(&set));
+        self
+    }
 }
 
 /// Entry point the request came through (for audit and channel-specific rules).
@@ -228,6 +355,88 @@ pub struct AgentProfile {
     pub suspended: bool,
 }
 
+/// What an agent session is for (from the agent registry, server-side). Bounds the session in
+/// addition to the agent's [`AgentProfile`] and the human it acts for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentPurpose {
+    pub name: String,
+    /// Markings the purpose may use; the session holds `human markings ∩ allowed_markings`.
+    pub allowed_markings: BTreeSet<String>,
+    /// Highest classification the purpose needs; the session clearance is the lower of this and
+    /// the human's clearance.
+    pub max_classification: Classification,
+    /// `(resource_type, verb)` pairs the purpose allows.
+    pub allowed_actions: BTreeSet<(String, Verb)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AgentSessionError {
+    #[error("agent session expired")]
+    Expired,
+    #[error("an agent session must act for an authenticated human acting for themselves")]
+    NotAHuman,
+    #[error("agent session belongs to another tenant")]
+    TenantMismatch,
+    #[error("invalid agent session: {0}")]
+    Invalid(&'static str),
+}
+
+/// A scoped agent session: one agent, acting for one human, for one purpose, until `expires_at`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSession {
+    pub session_id: String,
+    pub agent_id: String,
+    pub tenant_id: Uuid,
+    pub human: Subject,
+    pub purpose: AgentPurpose,
+    pub expires_at: DateTime<Utc>,
+}
+
+impl AgentSession {
+    /// The principal to authorise the agent's calls with. Its effective access is the
+    /// intersection of: the agent's registry profile, the purpose (actions, markings, ceiling),
+    /// and the human (markings intersected here; every grant re-checked for the human through
+    /// `on_behalf_of`). The agent never gains MFA, and never more markings or clearance than either.
+    pub fn subject(&self, now: DateTime<Utc>) -> Result<Subject, AgentSessionError> {
+        if now >= self.expires_at {
+            return Err(AgentSessionError::Expired);
+        }
+        if self.human.kind != SubjectKind::Human || self.human.on_behalf_of.is_some() {
+            return Err(AgentSessionError::NotAHuman);
+        }
+        if self.human.tenant_id != self.tenant_id {
+            return Err(AgentSessionError::TenantMismatch);
+        }
+        if self.session_id.is_empty() || self.agent_id.is_empty() || self.session_id.contains(',') {
+            return Err(AgentSessionError::Invalid("empty or malformed session/agent id"));
+        }
+        if self.purpose.allowed_actions.iter().any(|(t, _)| t.contains(',') || (t.contains(':') && !t.starts_with("tool:"))) {
+            return Err(AgentSessionError::Invalid("malformed purpose action"));
+        }
+        let markings: BTreeSet<String> = self.human.markings().intersection(&self.purpose.allowed_markings).cloned().collect();
+        let mut attributes: BTreeMap<String, String> =
+            self.human.attributes.iter().filter(|(k, _)| !k.starts_with("axiom.")).map(|(k, v)| (k.clone(), v.clone())).collect();
+        attributes.insert(PURPOSE_ATTR.into(), self.purpose.name.clone());
+        attributes.insert(SESSION_ATTR.into(), self.session_id.clone());
+        attributes.insert(
+            PURPOSE_ACTIONS_ATTR.into(),
+            self.purpose.allowed_actions.iter().map(|(t, v)| format!("{t}:{}", v.as_str())).collect::<Vec<_>>().join(","),
+        );
+        let subject = Subject {
+            tenant_id: self.tenant_id,
+            id: self.agent_id.clone(),
+            kind: SubjectKind::Agent,
+            roles: self.human.roles.clone(),
+            attributes,
+            clearance: self.human.clearance.min(self.purpose.max_classification),
+            mfa: false,
+            agent_id: Some(self.agent_id.clone()),
+            on_behalf_of: Some(Box::new(self.human.clone())),
+        };
+        Ok(subject.with_markings(markings))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelegatedGrant {
     pub id: String,
@@ -263,7 +472,7 @@ pub struct PolicySet {
     pub cross_tenant: Vec<CrossTenantGrant>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     Allowed,
@@ -282,9 +491,12 @@ pub enum Reason {
     ApprovalRequired,
     DelegatorDenied,
     DelegationDepthExceeded,
+    MarkingNotHeld,
+    PurposeActionNotAllowed,
+    ExpandAccessRequiresHuman,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Obligations {
     /// None = all requested fields visible.
     pub visible_fields: Option<BTreeSet<String>>,
@@ -292,7 +504,7 @@ pub struct Obligations {
     pub dry_run_only: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub allowed: bool,
     pub reason: Reason,
@@ -350,6 +562,21 @@ fn authorize_depth(p: &PolicySet, s: &Subject, a: &Action, r: &Resource, ctx: &R
     // Clearance (ABAC) applies to every subject kind.
     if r.classification > s.clearance {
         return Decision::deny(Reason::ClearanceExceeded);
+    }
+    // Markings: every marking on the resource must be held by the subject.
+    let required = r.markings();
+    if !required.is_empty() && !required.is_subset(&s.markings()) {
+        return Decision::deny(Reason::MarkingNotHeld);
+    }
+    // Access expansion is a human decision; no policy can delegate it to a machine principal.
+    if a.verb == Verb::ExpandAccess && (s.kind != SubjectKind::Human || s.on_behalf_of.is_some()) {
+        return Decision::deny(Reason::ExpandAccessRequiresHuman);
+    }
+    // Scoped agent session: only the purpose's actions.
+    if let Some(allowed) = parse_set(&s.attributes, PURPOSE_ACTIONS_ATTR)
+        && !allowed.contains(&format!("{}:{}", a.resource_type, a.verb.as_str()))
+    {
+        return Decision::deny(Reason::PurposeActionNotAllowed);
     }
     // Agent bounds.
     let mut dry_run_only = false;
@@ -522,6 +749,144 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
                 vec![Condition::OwnerOnly],
                 FieldRule::All,
             ),
+            // M0.2 resource types (C/E requests). Ceilings mirror the entity grants: evidence and
+            // relationships are read like entities (C request: evidence has entity-like ceilings).
+            g(
+                "ontology-admin-relationships",
+                "ontology_admin",
+                resource_types::RELATIONSHIP,
+                &[Verb::Read, Verb::List, Verb::Create, Verb::Update],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "ontology-admin-schema",
+                "ontology_admin",
+                resource_types::ONTOLOGY_SCHEMA,
+                &[Verb::Read, Verb::List, Verb::Create, Verb::Update],
+                Classification::Internal,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "ontology-admin-events",
+                "ontology_admin",
+                resource_types::BUSINESS_EVENT,
+                &[Verb::Read, Verb::List, Verb::Create],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "ontology-admin-evidence",
+                "ontology_admin",
+                resource_types::EVIDENCE,
+                &[Verb::Read, Verb::List, Verb::Create],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-graph",
+                "analyst",
+                resource_types::RELATIONSHIP,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-events",
+                "analyst",
+                resource_types::BUSINESS_EVENT,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-evidence",
+                "analyst",
+                resource_types::EVIDENCE,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-schema",
+                "analyst",
+                resource_types::ONTOLOGY_SCHEMA,
+                &[Verb::Read, Verb::List],
+                Classification::Internal,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-catalog",
+                "analyst",
+                resource_types::CATALOG_ASSET,
+                &[Verb::Read, Verb::List],
+                Classification::Confidential,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-own-access-requests",
+                "analyst",
+                resource_types::ACCESS_REQUEST,
+                &[Verb::Create, Verb::Read],
+                Classification::Confidential,
+                vec![Condition::OwnerOnly],
+                FieldRule::All,
+            ),
+            g(
+                "viewer-read-graph",
+                "viewer",
+                resource_types::RELATIONSHIP,
+                &[Verb::Read, Verb::List],
+                Classification::Public,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "viewer-read-evidence",
+                "viewer",
+                resource_types::EVIDENCE,
+                &[Verb::Read, Verb::List],
+                Classification::Public,
+                vec![],
+                FieldRule::All,
+            ),
+            g(
+                "analyst-read-markings",
+                "analyst",
+                resource_types::MARKING,
+                &[Verb::Read, Verb::List],
+                Classification::Internal,
+                vec![],
+                FieldRule::All,
+            ),
+            // Access administration: humans with MFA only (and ExpandAccess is human-only anyway).
+            g(
+                "access-admin-requests",
+                "access_admin",
+                resource_types::ACCESS_REQUEST,
+                &[Verb::Read, Verb::List, Verb::Approve, Verb::ExpandAccess],
+                Classification::Restricted,
+                vec![Condition::RequireMfa],
+                FieldRule::All,
+            ),
+            g(
+                "access-admin-markings",
+                "access_admin",
+                resource_types::MARKING,
+                &[Verb::Read, Verb::List, Verb::ExpandAccess],
+                Classification::Restricted,
+                vec![Condition::RequireMfa],
+                FieldRule::All,
+            ),
             g(
                 "auditor-read",
                 "auditor",
@@ -535,7 +900,7 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
         denies: vec![DenyRule {
             id: "no-agent-export".into(),
             resource_type: "*".into(),
-            verbs: verbs(&[Verb::Export, Verb::Administer]),
+            verbs: verbs(&[Verb::Export, Verb::Administer, Verb::ExpandAccess]),
             roles: BTreeSet::new(),
             subject_kinds: [SubjectKindKey::Agent].into_iter().collect(),
         }],

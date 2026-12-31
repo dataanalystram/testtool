@@ -186,7 +186,7 @@ async fn call(
 }
 
 fn code(r: &Resp) -> &str {
-    r.body["error"]["code"].as_str().unwrap_or("")
+    r.body["code"].as_str().unwrap_or("")
 }
 
 #[tokio::test]
@@ -237,9 +237,10 @@ async fn api_security_path_end_to_end() {
     .await;
     let foreign = call(&http, get.clone(), format!("{api}/v1/entities/{a1}"), Some(&other_iss), &[], None).await;
     let health = call(&http, get.clone(), format!("{api}/healthz"), None, &[], None).await;
-    let ok = [&missing, &garbage, &foreign].iter().all(|r| {
-        r.status == StatusCode::UNAUTHORIZED && code(r) == "unauthenticated" && r.body["error"]["correlation_id"] == r.rid.as_str()
-    }) && health.status == StatusCode::OK;
+    let ok = [&missing, &garbage, &foreign]
+        .iter()
+        .all(|r| r.status == StatusCode::UNAUTHORIZED && code(r) == "unauthenticated" && r.body["correlation_id"] == r.rid.as_str())
+        && health.status == StatusCode::OK;
     record(
         "E2E-001-unauthenticated",
         "401 + structured error (code unauthenticated, correlation id = x-request-id) for missing, garbage and foreign-issuer tokens; /healthz open",
@@ -291,7 +292,9 @@ async fn api_security_path_end_to_end() {
     let beth_b1 = call(&http, get.clone(), format!("{api}/v1/entities/{b1}"), Some(&beth), &[], None).await;
     let ok = beth_a1.status == StatusCode::NOT_FOUND
         && random.status == StatusCode::NOT_FOUND
-        && beth_a1.body["error"]["message"] == random.body["error"]["message"]
+        && beth_a1.body["detail"] == random.body["detail"]
+        && beth_a1.body["code"] == random.body["code"]
+        && beth_a1.body["title"] == random.body["title"]
         && beth_hdr.status == StatusCode::FORBIDDEN
         && code(&beth_hdr) == "tenant_mismatch"
         && alice_b1.status == StatusCode::NOT_FOUND

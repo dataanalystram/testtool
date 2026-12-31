@@ -202,3 +202,63 @@ fn every_profile_parses_and_round_trips() {
         assert_eq!(p.as_str().parse::<Profile>().unwrap(), p);
     }
 }
+
+#[test]
+fn staging_refuses_static_keys_too() {
+    for profile in ["staging-aws", "staging-gcp", "staging-azure"] {
+        let long_lived = format!("{}{}", "AKIA", "2Q7XJ4M5N6P7R8S9");
+        assert!(load(with(base(profile), "AWS_ACCESS_KEY_ID", &long_lived)).unwrap_err().has("static_credential"), "{profile}");
+        assert!(load(with(base(profile), "AZURE_CLIENT_SECRET", "not-a-real-client-value")).unwrap_err().has("static_credential"));
+        assert!(load(with(base(profile), "GOOGLE_APPLICATION_CREDENTIALS", "/keys/sa.json")).unwrap_err().has("static_credential"));
+    }
+}
+
+#[test]
+fn azure_client_certificate_path_is_a_static_credential() {
+    for profile in ["staging-azure", "byoc-azure"] {
+        let err = load(with(base(profile), "AZURE_CLIENT_CERTIFICATE_PATH", "/certs/sp.pem")).unwrap_err();
+        assert!(err.has("static_credential"), "{profile}: {err}");
+    }
+}
+
+#[test]
+fn azure_connection_string_with_account_key_is_refused() {
+    // Synthetic values only; assembled so no real-looking key literal sits in source.
+    let cs = format!(
+        "DefaultEndpointsProtocol=https;AccountName=synthacct01;{}={};EndpointSuffix=core.windows.net",
+        "AccountKey", "c3ludGhldGlj"
+    );
+    for profile in ["staging-azure", "byoc-azure"] {
+        assert!(load(with(base(profile), "AZURE_STORAGE_CONNECTION_STRING", &cs)).unwrap_err().has("static_credential"), "{profile}");
+    }
+    let sas = format!("BlobEndpoint=https://synthacct01.blob.core.windows.net;{}=sv%3Dsynthetic", "SharedAccessSignature");
+    assert!(load(with(base("byoc-azure"), "AZURE_STORAGE_CONNECTION_STRING", &sas)).unwrap_err().has("static_credential"));
+    // Lower-case key names are matched too (Azure parses them case-insensitively).
+    assert!(azure_connection_string_has_static_key("accountkey=c3ludGhldGlj;AccountName=synthacct01"));
+    // A key-less connection string (managed identity + endpoint) is accepted.
+    let mi = "BlobEndpoint=https://synthacct01.blob.core.windows.net";
+    assert!(!azure_connection_string_has_static_key(mi));
+    load(with(base("byoc-azure"), "AZURE_STORAGE_CONNECTION_STRING", mi)).expect("key-less connection string allowed");
+}
+
+#[test]
+fn azure_connection_string_pointing_at_emulator_is_refused() {
+    for cs in ["UseDevelopmentStorage=true", "BlobEndpoint=http://127.0.0.1:10000/synthacct01", "BlobEndpoint=https://azurite:10000/x"] {
+        let err = load(with(base("staging-azure"), "AZURE_STORAGE_CONNECTION_STRING", cs)).unwrap_err();
+        assert!(err.has("emulator_endpoint"), "{cs}: {err}");
+    }
+}
+
+#[test]
+fn local_profiles_still_accept_emulator_connection_strings() {
+    let v = with(
+        with(
+            with(local("local-azure"), "AXIOM_CLOUD_ENDPOINT", "http://127.0.0.1:10000"),
+            "AZURE_STORAGE_CONNECTION_STRING",
+            "UseDevelopmentStorage=true",
+        ),
+        "AZURE_CLIENT_CERTIFICATE_PATH",
+        "/tmp/synthetic.pem",
+    );
+    load(v).expect("local profiles are not subject to the static-credential rule");
+}
