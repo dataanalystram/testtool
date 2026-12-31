@@ -3,7 +3,8 @@
 //! * MFA-capable CI login: `fran` (finance approver) and `bob` (admin) sign in with password +
 //!   TOTP; their tokens carry `amr` with `otp`, `/api/v1/me` reports `mfa=true`, and the central
 //!   policy then lets fran approve outcome contracts / certify the value ledger and bob approve
-//!   agent drafts. Without the OTP code the same users are refused (MFA required).
+//!   agent drafts. Without the OTP code an OTP-enrolled user gets no token at all; `fay`, a
+//!   finance approver who never enrolled OTP, gets a token with `mfa=false` and is refused.
 //! * OD-10: markings come from the groups claim. `fiona` (group `/axiom-markings/finance`) holds
 //!   `finance` through [`axiom_api::markings_from_principal`] and `subject_for`; `alice` holds none.
 //!
@@ -26,7 +27,7 @@ use axiom_testkit::TestDb;
 use chrono::Utc;
 use reqwest::Client;
 use serde_json::Value;
-use support::{create_test_realm_with_mfa, user_token_mfa};
+use support::{HARNESS, create_test_realm_with_mfa, token_request, user_token_mfa};
 
 const SUITE: &str = "api-m03-mfa-markings";
 const CONTROLS: &[&str] = &["DIRECTIVE-M0.3-AUTHZ", "SOC2-CC6.1", "SOC2-CC6.6", "ISO27001-A.5.17", "ISO27001-A.8.5", "OWASP-A07", "OD-10"];
@@ -87,38 +88,54 @@ async fn mfa_login_and_group_markings_reach_the_policy() {
     });
     let v = validator(&kc);
 
-    // M03K-001: finance approver with password + TOTP -> MFA over HTTP and in the policy.
+    // M03K-001: finance approver with password + TOTP -> MFA over HTTP and in the policy; the same
+    // user without the OTP step gets no token; an approver without OTP enrolment is refused.
     let fran_mfa = user_token_mfa(&http, &kc, REALM, "fran", "Fran-local-only-pass-1", true).await;
-    let fran_pwd = user_token_mfa(&http, &kc, REALM, "fran", "Fran-local-only-pass-1", false).await;
+    let pwd_only = |user: &'static str, pw: &'static str| {
+        let (http, kc) = (&http, &kc);
+        async move {
+            token_request(
+                http,
+                kc,
+                REALM,
+                &[("grant_type", "password"), ("client_id", HARNESS.0), ("client_secret", HARNESS.1), ("username", user), ("password", pw)],
+            )
+            .await
+            .0
+        }
+    };
+    let fran_no_otp = pwd_only("fran", "Fran-local-only-pass-1").await;
+    let fay_pwd = user_token_mfa(&http, &kc, REALM, "fay", "Fay-local-only-pass-1", false).await;
     let me_mfa = me(&http, &api, &fran_mfa).await;
-    let me_pwd = me(&http, &api, &fran_pwd).await;
+    let me_pwd = me(&http, &api, &fay_pwd).await;
     let p_mfa = v.validate(&fran_mfa).await.unwrap();
-    let p_pwd = v.validate(&fran_pwd).await.unwrap();
+    let p_pwd = v.validate(&fay_pwd).await.unwrap();
     let with = approve(&p_mfa, rt::OUTCOME_CONTRACT) && approve(&p_mfa, rt::VALUE_LEDGER);
     let without = approve(&p_pwd, rt::OUTCOME_CONTRACT) || approve(&p_pwd, rt::VALUE_LEDGER);
     let not_agents = approve(&p_mfa, rt::AGENT_DRAFT);
     let ok = me_mfa["mfa"] == Value::Bool(true)
         && me_pwd["mfa"] == Value::Bool(false)
         && me_mfa["roles"].as_array().is_some_and(|r| r.iter().any(|x| x == "axiom-finance-approver"))
+        && !fran_no_otp.is_success()
         && with
         && !without
         && !not_agents;
     record(
         "M03K-001-finance-approver-mfa-login",
-        "fran password+TOTP: /api/v1/me mfa=true, may approve outcome_contract and certify value_ledger; password only: mfa=false, refused; never approves agent drafts",
+        "fran password+TOTP: /api/v1/me mfa=true, may approve outcome_contract and certify value_ledger, never agent drafts; fran without OTP: no token; fay (approver, no OTP enrolled): mfa=false, refused",
         ok,
-        format!("me_mfa={me_mfa} me_pwd={me_pwd} with={with} without={without} agent_draft={not_agents}"),
+        format!("me_mfa={me_mfa} me_fay={me_pwd} fran_no_otp={fran_no_otp} with={with} without={without} agent_draft={not_agents}"),
     );
 
-    // M03K-002: MFA admin approves agent drafts only with the OTP step.
+    // M03K-002: MFA admin approves agent drafts; without the OTP step bob gets no token.
     let bob_mfa = v.validate(&user_token_mfa(&http, &kc, REALM, "bob", "Bob-local-only-pass-1", true).await).await.unwrap();
-    let bob_pwd = v.validate(&user_token_mfa(&http, &kc, REALM, "bob", "Bob-local-only-pass-1", false).await).await.unwrap();
-    let ok = bob_mfa.mfa && !bob_pwd.mfa && approve(&bob_mfa, rt::AGENT_DRAFT) && !approve(&bob_pwd, rt::AGENT_DRAFT);
+    let bob_no_otp = pwd_only("bob", "Bob-local-only-pass-1").await;
+    let ok = bob_mfa.mfa && approve(&bob_mfa, rt::AGENT_DRAFT) && !bob_no_otp.is_success();
     record(
         "M03K-002-admin-mfa-approves-agent-drafts",
-        "bob password+TOTP approves agent_draft; password only refused",
+        "bob password+TOTP (mfa=true) approves agent_draft; password only refused at the token endpoint",
         ok,
-        format!("mfa={} pwd={}", bob_mfa.mfa, bob_pwd.mfa),
+        format!("mfa={} no_otp={bob_no_otp}", bob_mfa.mfa),
     );
 
     // M03K-003: OD-10 markings from the groups claim of a real token.

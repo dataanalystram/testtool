@@ -2,11 +2,13 @@
 //!
 //! MFA-capable CI login (M0.3): the shared test realm (`crates/identity/tests/fixtures/
 //! idtest-realm.json`) has OTP-configured synthetic users (`bob`: admin, `fran`: finance approver;
+//! `fay` is a finance approver WITHOUT OTP, `sid` a data steward;
 //! TOTP secret [`TOTP_SECRET`], HmacSHA256, 6 digits, 30 s). A plain Keycloak direct grant never
 //! states MFA, so [`bind_mfa_direct_grant`] gives the harness client a copy of the direct-grant flow
 //! whose password / OTP executions carry authentication references (`pwd`, `otp`) plus an `amr`
 //! mapper: a password + TOTP token then carries `amr=[pwd, otp]` and Axiom's validator sets
-//! `mfa=true` (same pattern as identity KCM-003b and the agents e2e). Synthetic data only.
+//! `mfa=true` (same pattern as identity KCM-003b and the agents e2e). An OTP-enrolled user gets no
+//! token at all without the code. Synthetic data only.
 
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
