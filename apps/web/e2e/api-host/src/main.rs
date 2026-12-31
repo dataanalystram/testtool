@@ -8,7 +8,9 @@
 //! The host declares the LOCAL deployment profile (`Profile::LocalCore`) so the local-only synthetic
 //! demo seed route is mounted for the e2e suite; staging, production and BYOC never mount it.
 //! At start-up it also writes a small synthetic catalog (catalog_seed.rs) through the public
-//! catalog-store-pg API as a synthetic data-steward principal (no route, no product code change).
+//! catalog-store-pg API as a synthetic data-steward principal (no route, no product code change), and the
+//! synthetic dataset, agent policy and one agent draft through public store/runtime APIs (agents_seed.rs).
+//!   AXIOM_E2E_ADMIN_SUB    Keycloak subject of the e2e admin (requester of the seeded agent draft)
 use std::sync::Arc;
 
 use axiom_api::{AppState, RateLimits, serve};
@@ -17,6 +19,7 @@ use axiom_config::Profile;
 use axiom_identity::{InMemoryRevocations, RemoteJwks, TokenValidator, ValidatorConfig};
 use axiom_testkit::TestDb;
 
+mod agents_seed;
 mod catalog_seed;
 
 fn env(name: &str) -> String {
@@ -71,8 +74,20 @@ async fn main() {
             std::process::exit(1)
         }
     };
+    // Synthetic dataset, agent policy/profile and one agent draft (agents_seed.rs). The requester is the e2e
+    // admin's Keycloak subject, provisioned by frontend.yml; fail loudly when it is missing.
+    let enforcer = Enforcer::new();
+    let admin_sub = env("AXIOM_E2E_ADMIN_SUB");
+    match agents_seed::seed(&db.tdb, &enforcer, tenant_uuid, &admin_sub).await {
+        Ok(summary) => println!("api-host: {summary}"),
+        Err(e) => {
+            eprintln!("api-host: agents seed failed: {e}");
+            std::process::exit(1)
+        }
+    }
+
     let validator = TokenValidator::new(ValidatorConfig::new(&issuer, "axiom-api"), Arc::new(jwks), Arc::new(InMemoryRevocations::default()));
-    let state = AppState::new(validator, Enforcer::new(), db.tdb.clone(), RateLimits::default()).with_profile(Profile::LocalCore);
+    let state = AppState::new(validator, enforcer, db.tdb.clone(), RateLimits::default()).with_profile(Profile::LocalCore);
     let listener = match tokio::net::TcpListener::bind(&addr).await {
         Ok(l) => l,
         Err(e) => {
