@@ -108,7 +108,7 @@ export function GraphExplorer() {
   const selEdge = sel?.kind === "edge" ? g?.edges.get(sel.id) : undefined;
 
   return (
-    <div className="ax-stack" data-testid="knowledge-graph" data-real="true">
+    <div className="ax-stack" data-testid="knowledge-graph" data-real="true" data-busy={busy ? "true" : "false"} data-frontier={g ? frontier(g).length : -1}>
       <div className="ax-graph-toolbar">
         <ObjectPicker label="Focus object" value={focus} onPick={(id) => setParam("focus", id)} testId="graph-focus-picker" defaultType="customer" />
         <div className="ax-stack ax-graph-controls">
@@ -130,7 +130,7 @@ export function GraphExplorer() {
           </div>
         </div>
       </div>
-      <p className="ax-legend ax-small" aria-label="Legend">
+      <p className="ax-legend ax-small">
         <span className="ax-legend__item ax-legend__fact">Fact — stated by a source system</span>
         <span className="ax-legend__item ax-legend__inferred">Inferred — derived by a rule</span>
         <span className="ax-legend__item ax-legend__predicted">Predicted — model output</span>

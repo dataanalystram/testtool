@@ -150,7 +150,7 @@ export function ExplorerView() {
           )}
         </h2>
         {facet.length > 1 && (
-          <p className="ax-inline ax-small" aria-label="Result types">
+          <p className="ax-inline ax-small">
             {facet.map(([t, n]) => (
               <Badge key={t}>
                 {typeLabel(idx.get(t), t)} {n}

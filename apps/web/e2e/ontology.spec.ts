@@ -27,6 +27,19 @@ function recordApi(page: Page): Array<{ url: string; status: number; body: unkno
   return out;
 }
 
+/** Expand all, then wait until no expansion runs and every visible node has been expanded (or the cap stopped it). */
+async function expandAllAndSettle(page: Page) {
+  await page.getByTestId("expand-all").click();
+  const kg = page.getByTestId("knowledge-graph");
+  await expect(kg).toHaveAttribute("data-busy", "false", { timeout: 60_000 });
+  await expect.poll(async () => (await page.getByTestId("expand-capped").count()) > 0 || (await kg.getAttribute("data-frontier")) === "0", { timeout: 60_000 }).toBe(true);
+}
+
+async function apiBody<T>(api: Array<{ url: string; body: unknown }>, part: string): Promise<T> {
+  await expect.poll(() => api.some((a) => a.url.includes(part))).toBe(true);
+  return api.find((a) => a.url.includes(part))?.body as T;
+}
+
 async function pickFocus(page: Page, testId: string, query: string, option: RegExp) {
   const picker = page.getByTestId(testId);
   await picker.getByRole("searchbox").fill(query);
@@ -78,6 +91,7 @@ test("analyst: explorer search over visible values, preview split, source eviden
   await clientNav(page, "/ontology/entities");
   await expect(page.getByTestId("entity-explorer")).toBeVisible();
   await page.getByTestId("explorer-search").fill("INV-n-1");
+  await expect(page.getByTestId("result-row").first()).toContainText("INV-n-1");
   await expect(page.getByTestId("results-total")).toHaveText(/^[1-9]\d* visible$/);
   await page.getByTestId("result-row").first().click();
   const preview = page.getByTestId("object-preview");
@@ -124,8 +138,7 @@ test("analyst: knowledge graph opens one hop, expands, caps expand-all, shows li
   await page.getByTestId("node-row").filter({ hasText: "C-n-2026" }).first().click();
   await page.getByTestId("expand-node").click();
   await expect.poll(() => page.getByTestId("node-row").count()).toBeGreaterThan(before);
-  await page.getByTestId("expand-all").click();
-  await expect(page.getByTestId("expand-all")).toBeEnabled({ timeout: 60_000 });
+  await expandAllAndSettle(page);
   const rows = await page.getByTestId("node-row").count();
   expect(rows).toBeLessThanOrEqual(60 + 50);
   await page.getByTestId("edge-row").filter({ hasText: "ticket_affects" }).first().click();
@@ -169,8 +182,8 @@ test("analyst: Financial exposure answers the five questions with fact/inferred/
   await expect(page.locator('[data-assertion="inferred"]').first()).toBeVisible();
   await expect(page.getByTestId("exposure-predictions").locator('[data-assertion="predicted"]').first()).toBeVisible();
   await expect(page.getByTestId("exposure-hidden-types")).toHaveText("none");
-  const body = api.find((a) => a.url.includes("/usecases/customer-exposure"))?.body as { not_visible_types: string[] } | undefined;
-  expect(body?.not_visible_types).toEqual([]);
+  const body = await apiBody<{ not_visible_types: string[] }>(api, "/usecases/customer-exposure");
+  expect(body.not_visible_types).toEqual([]);
   await expectAccessible(page, "financial exposure");
   await snap(page, info, "ont-07-exposure-analyst-light");
   await setTheme(page, "dark");
@@ -209,8 +222,7 @@ test("restricted user: graph, search, counts and exposure never reveal marked ob
   await clientNav(page, "/ontology/graph");
   await pickFocus(page, "graph-focus-picker", "Customer November", CUSTOMER_N);
   await expect(page.getByTestId("cytoscape-graph")).toBeVisible();
-  await page.getByTestId("expand-all").click();
-  await expect(page.getByTestId("expand-all")).toBeEnabled({ timeout: 60_000 });
+  await expandAllAndSettle(page);
   await expect(page.getByRole("table", { name: /Objects in the graph/ })).not.toContainText("INV-");
   await expect(page.getByRole("table", { name: /Links in the graph/ })).not.toContainText("invoice_for");
   await snap(page, info, "ont-09-graph-restricted");
@@ -224,14 +236,15 @@ test("restricted user: graph, search, counts and exposure never reveal marked ob
   await snap(page, info, "ont-10-exposure-restricted");
 
   // API: what the browser received never contains an invoice object or link.
+  await apiBody(api, "/usecases/customer-exposure");
   const text = JSON.stringify(api.map((a) => a.body));
   expect(text).not.toMatch(/"object_type":"invoice"/);
   expect(text).not.toMatch(/"link_type":"invoice_for"/);
   expect(text).not.toContain("INV-n-1");
-  const counts = api.find((a) => a.url.endsWith("/objects/counts"))?.body as { counts_visible: Record<string, number> } | undefined;
-  expect(counts?.counts_visible.invoice ?? 0).toBe(0);
-  expect(counts?.counts_visible.customer ?? 0).toBeGreaterThan(0);
-  const exposure = api.find((a) => a.url.includes("/usecases/customer-exposure"))?.body as { not_visible_types: string[]; exposed_customers: Array<{ overdue_by_currency: Record<string, number> }> };
+  const counts = await apiBody<{ counts_visible: Record<string, number> }>(api, "/objects/counts");
+  expect(counts.counts_visible.invoice ?? 0).toBe(0);
+  expect(counts.counts_visible.customer ?? 0).toBeGreaterThan(0);
+  const exposure = await apiBody<{ not_visible_types: string[]; exposed_customers: Array<{ overdue_by_currency: Record<string, number> }> }>(api, "/usecases/customer-exposure");
   expect(exposure.not_visible_types).toContain("invoice");
   expect(exposure.exposed_customers.every((c) => Object.keys(c.overdue_by_currency).length === 0)).toBe(true);
 
