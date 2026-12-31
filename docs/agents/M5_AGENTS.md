@@ -66,7 +66,7 @@ Owner: WS-G. Crates: `axiom-model-gateway`, `axiom-agents`, `axiom-agents-store-
 | Table | Purpose |
 |---|---|
 | `agent_definitions` | append-only definition versions + catalog asset link |
-| `agent_kill_switches` (+ `_events`) | per agent or tenant-wide (`*`); MFA humans only (trigger) |
+| `agent_kill_switches` (+ `_events`) | per agent or tenant-wide (`*`); MFA humans only, release needs `agents.administer` (trigger) |
 | `agent_runs`, `agent_run_steps` | runs pinned to a definition version; append-only steps (hashes, flags) |
 | `agent_model_calls` | append-only gateway audit (hashes only) |
 | `agent_drafts` (+ `_events`) | drafts with diff, touched versions, labels, risk; principal-bound state machine trigger: edits only by the requester, decisions only by an MFA human who is not the requester, execution outcomes only by an agent/service principal, approval needs `approval_ref` |
@@ -80,6 +80,32 @@ kill switch → session → `check_durable` (approval resolved in PostgreSQL) �
 authorisation → edits → outbox (`agent.action.executed`, `agent.action.notify`) → audit (state
 hashes + approval reference) → compensation record → draft `executed` → job completion (lease
 checked).
+
+Review-round hardening (PR #15):
+
+* **Link endpoints** resolve only through the session's visible set (classification + markings):
+  a hidden endpoint is the same `NotFound` as a missing one, before any type check (no
+  type-mismatch oracle). Link writes are authorised on a `relationship` resource carrying both
+  endpoints' highest classification and union of markings; the draft labels include every
+  referenced object. A `delete_link` that ends no current link is refused (never recorded as
+  executed). Deleting an object ends its current links (re-created by the compensation's Revive).
+  The executor re-checks the action type against the agent's allowlist.
+* **Draft edits** recompute classification, markings, risk class and touched objects from the
+  edited parameters and persist them; labels never decrease (also enforced by the draft trigger),
+  and every approval field is reset. Reviewer visibility, Approve and Execute use the stored
+  (current) labels.
+* **Compensation** is applied for the compensating human: every object and link endpoint is
+  loaded through that human's security context with its current labels, each inverse edit is
+  authorised for that human, object writes are version-checked against the version recorded right
+  after the execution (a later edit refuses with `stale`), restored values are validated against
+  the current published ontology and stamped with its version, every statement must affect the
+  expected rows, and any refusal rolls the whole compensation back (never a partial
+  "compensated").
+* **Database guards**: an approval pins parameters, diff, touched objects, rationale and labels and
+  must reference a live `authz_approvals` row for this agent, Execute, this draft and this approver;
+  the requester cannot mark a draft compensated; releasing a kill switch needs the
+  `agents.administer` capability, which the API binds only after an Administer decision. The API
+  decides MFA and Approve before it opens a transaction carrying the `authz.approve` capability.
 
 ## API (`/api/v1/agents`, problem+json, authz on every route, hidden == missing, audited)
 
@@ -108,7 +134,10 @@ web agent panel (`apps/web/src/triage/AgentPanel.tsx`).
   AG-P2 (single-use permits), AG-P3 (injection corpus).
 * `crates/agents-store-pg/tests/agents_pg.rs` — PostgreSQL 18: golden tasks on the seeded
   dataset, governed path, DB-level self-approval refusal, replay, approval bound to one draft,
-  kill switch, crash recovery, stale diff, queue semantics, benchmark.
+  kill switch (release needs `agents.administer`), crash recovery, stale diff, queue semantics,
+  benchmark, link rules (hidden endpoint == missing at dry run and execution, endpoint markings,
+  no-op delete_link, allowlist re-check), label recompute on edit, versioned and per-edit
+  authorised compensation.
 * `crates/api/tests/agents_api_e2e.rs` — PostgreSQL 18 + Keycloak HTTP: registration, runs,
   drafts, edits, request-changes, approval by a second MFA user (and refusal for the requester,
   even with MFA), execution, kill switch, compensation, audit.
@@ -122,5 +151,10 @@ web agent panel (`apps/web/src/triage/AgentPanel.tsx`).
   starts; execution re-validates the policy, not the identity provider's current state.
 * Groups for submission criteria come from token groups (last path segment); no group mapper is
   configured in the dev realm yet.
+* Follow-ups from review: gateway budgets and rate limits are in memory per process (limits apply
+  per instance; failover attempts do not re-admit the cost estimate); job leases (60 s) have no
+  heartbeat, so a long planning run can be reclaimed and model calls repeated (effects still
+  commit once because completion checks the lease). The `ontology_action` resource does not carry
+  the action type (the allowlist is enforced by the planner and re-checked by the executor).
 * MCP server, skill registry, agent memory beyond the existing table, outcome verification and
   continuous adversarial evaluation beyond the golden/proptest corpus are later M5 increments.
