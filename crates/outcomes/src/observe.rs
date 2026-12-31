@@ -82,6 +82,11 @@ pub struct Observation {
     pub label: Label,
     /// No visible input was missing a needed value (`incomplete_inputs == 0`).
     pub complete: bool,
+    /// The value is exact: M4 returned it as a JSON integer (integer SUM / COUNT, or the
+    /// `empty_as_zero` zero), never through binary floating point. Only exact observations form
+    /// a contracted (billable) basis.
+    #[serde(default)]
+    pub exact: bool,
     pub observed_at: DateTime<Utc>,
     pub metric: String,
     pub metric_version: i32,
@@ -104,6 +109,8 @@ pub struct KpiReading {
     pub value: Option<Decimal>,
     pub label: Label,
     pub complete: bool,
+    /// The value came from a JSON integer (see [`Observation::exact`]).
+    pub exact: bool,
     pub markings: BTreeSet<String>,
     pub evidence: Vec<Uuid>,
     /// Why there is no value (`no_visible_value`, `withheld_or_null`, `ambiguous_rows`,
@@ -114,10 +121,11 @@ pub struct KpiReading {
 
 /// Read the bound measure of the row whose dimensions equal the binding's.
 pub fn read_kpi(r: &MetricResult, k: &KpiBinding) -> KpiReading {
-    let base = |value: Option<Decimal>, reason: Option<&'static str>| KpiReading {
+    let base = |value: Option<Decimal>, exact: bool, reason: Option<&'static str>| KpiReading {
         value,
         label: r.label,
         complete: r.incomplete_inputs == 0,
+        exact: value.is_some() && exact,
         markings: r.markings.clone(),
         evidence: r.explanation.evidence.iter().map(|e| e.evidence_id).collect::<BTreeSet<_>>().into_iter().collect(),
         reason,
@@ -125,17 +133,17 @@ pub fn read_kpi(r: &MetricResult, k: &KpiBinding) -> KpiReading {
     let rows: Vec<_> =
         r.rows.iter().filter(|row| k.dimensions.iter().all(|(d, v)| row.dimensions.get(d).is_some_and(|x| x == v))).collect();
     match rows.as_slice() {
-        [] if k.empty_as_zero && r.inputs_considered > 0 && r.incomplete_inputs == 0 => base(Some(Decimal::ZERO), None),
-        [] => base(None, Some("no_visible_value")),
+        [] if k.empty_as_zero && r.inputs_considered > 0 && r.incomplete_inputs == 0 => base(Some(Decimal::ZERO), true, None),
+        [] => base(None, false, Some("no_visible_value")),
         [row] => match row.measures.get(&k.measure) {
-            None => base(None, Some("unknown_measure")),
-            Some(v) if v.is_null() => base(None, Some("withheld_or_null")),
+            None => base(None, false, Some("unknown_measure")),
+            Some(v) if v.is_null() => base(None, false, Some("withheld_or_null")),
             Some(v) => match Decimal::from_json_number(v) {
-                Some(d) => base(Some(d), None),
-                None => base(None, Some("not_a_decimal")),
+                Some(d) => base(Some(d), v.is_i64(), None),
+                None => base(None, false, Some("not_a_decimal")),
             },
         },
-        _ => base(None, Some("ambiguous_rows")),
+        _ => base(None, false, Some("ambiguous_rows")),
     }
 }
 

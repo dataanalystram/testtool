@@ -2,7 +2,10 @@
 //! change. No model, no randomness; every number is reproducible from the listed points.
 //!
 //! Method `axiom.attribution/v1`:
-//! 1. The intervention instant `t0` is the earliest COMPLETED action linked to the outcome.
+//! 1. The intervention instant `t0` is the earliest COMPLETED action ATTESTED for the outcome
+//!    (it carries every marking of the outcome; see [`crate::actions::attested`]) among those
+//!    the reader may see. The caller passes only reader-visible records (and, for a contracted
+//!    basis, only those dated inside the billing period).
 //! 2. Before point: the latest KPI observation in `[t0 - window, t0)`; after point: the latest in
 //!    `(t0, t0 + window]` (`window = attribution.window_days`). The same for the control series.
 //! 3. Measured change = after - before. Improvement = the change signed so that positive is
@@ -28,7 +31,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::actions::{ActionStatus, ActionTaken, Recommendation};
+use crate::actions::{ActionStatus, ActionTaken, Recommendation, attested};
 use crate::money::Decimal;
 use crate::observe::{Observation, Series};
 use crate::progress::{Point, improvement};
@@ -81,6 +84,8 @@ pub struct Attribution {
     /// The measured change signed so that positive is better.
     pub measured_improvement: Option<Decimal>,
     pub measured_label: Option<Label>,
+    /// Both measured points are exact (integer) values; required for a contracted fee.
+    pub measured_exact: Option<bool>,
     pub control_improvement: Option<Decimal>,
     /// 0 <= attributed <= max(0, measured improvement).
     pub attributed_improvement: Option<Decimal>,
@@ -120,7 +125,7 @@ pub fn attribute(spec: &OutcomeSpec, obs: &[&Observation], actions: &[&ActionTak
     let mut completed: Vec<&ActionTaken> = actions
         .iter()
         .copied()
-        .filter(|a| a.event.status == ActionStatus::Completed && a.event.outcome.as_deref() == Some(spec.name.as_str()))
+        .filter(|a| a.event.status == ActionStatus::Completed && attested(a, &spec.name, &spec.markings))
         .collect();
     completed.sort_by(|a, b| a.event.occurred_at.cmp(&b.event.occurred_at).then(a.id.cmp(&b.id)));
     let window = Duration::days(i64::from(spec.attribution.window_days));
@@ -136,6 +141,7 @@ pub fn attribute(spec: &OutcomeSpec, obs: &[&Observation], actions: &[&ActionTak
         measured_change: None,
         measured_improvement: None,
         measured_label: None,
+        measured_exact: None,
         control_improvement: None,
         attributed_improvement: None,
         attributed_label: None,
@@ -184,6 +190,10 @@ pub fn attribute(spec: &OutcomeSpec, obs: &[&Observation], actions: &[&ActionTak
     out.measured_improvement = measured;
     let measured_label = b.label.weakest(a.label).weakest(Label::Derived);
     out.measured_label = Some(measured_label);
+    out.measured_exact = Some(b.exact && a.exact);
+    if !(b.exact && a.exact) {
+        out.caveats.push("a measured point is not an exact integer value (M4 returned a floating-point number)".into());
+    }
     if !(b.complete && a.complete) {
         out.caveats.push("an observation had incomplete (withheld) inputs".into());
     }

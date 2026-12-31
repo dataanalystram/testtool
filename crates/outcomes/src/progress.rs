@@ -24,7 +24,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::actions::{ActionStatus, ActionTaken};
+use crate::actions::{ActionStatus, ActionTaken, attested};
 use crate::money::Decimal;
 use crate::observe::{Observation, Series};
 use crate::spec::OutcomeSpec;
@@ -93,7 +93,8 @@ pub struct Progress {
     /// (latest - baseline) / (target - baseline) in basis points, truncated.
     pub progress_bp: Option<i64>,
     pub observations_in_window: usize,
-    /// Activities: completed / failed actions linked to this outcome. NOT outcomes.
+    /// Activities: completed / failed actions attested for this outcome. NOT outcomes. The
+    /// result's markings / clearance include these actions'.
     pub actions_completed: usize,
     pub actions_failed: usize,
     pub reasons: Vec<String>,
@@ -187,7 +188,12 @@ pub fn evaluate(spec: &OutcomeSpec, obs: &[&Observation], actions: &[&ActionTake
         let den = spec.target.value.checked_sub(spec.baseline.value).ok()?;
         num.ratio_bp(den)
     });
-    let linked: Vec<&&ActionTaken> = actions.iter().filter(|a| a.event.outcome.as_deref() == Some(spec.name.as_str())).collect();
+    let linked: Vec<&&ActionTaken> = actions.iter().filter(|a| attested(a, &spec.name, &spec.markings)).collect();
+    // The counts below are read from these actions, so the result carries their markings too.
+    for a in &linked {
+        markings.extend(a.event.markings.iter().cloned());
+        clearance = clearance.max(a.clearance);
+    }
     Progress {
         rules: STATUS_RULES_VERSION,
         status,

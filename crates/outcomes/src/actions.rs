@@ -23,6 +23,11 @@ pub const ACTION_TAKEN_SCHEMA: &str = "axiom.action_taken/v1";
 pub const ACTION_TAKEN_EVENT_TYPE: &str = "outcomes.action_taken";
 /// Clock skew tolerated for `occurred_at` in the future.
 pub const MAX_FUTURE_SKEW_SECONDS: i64 = 300;
+/// How far in the past `occurred_at` may lie when the event is recorded (back-dating bound,
+/// 7 days; also a database CHECK against the server-set `recorded_at`). Producers deliver
+/// within this lag; a later delivery is refused rather than allowed to move an intervention
+/// instant backwards.
+pub const MAX_REPORTING_LAG_SECONDS: i64 = 7 * 24 * 3600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -138,6 +143,9 @@ impl ActionTakenEvent {
         if self.occurred_at > now + Duration::seconds(MAX_FUTURE_SKEW_SECONDS) {
             is.push(Issue::new("occurred_at", "must not be in the future"));
         }
+        if self.occurred_at < now - Duration::seconds(MAX_REPORTING_LAG_SECONDS) {
+            is.push(Issue::new("occurred_at", "must not be more than 7 days before the event is recorded"));
+        }
         if self.outcome.as_deref().is_some_and(|o| !valid_name(o)) {
             is.push(Issue::new("outcome", "must be an outcome name"));
         }
@@ -194,4 +202,12 @@ pub struct Recommendation {
     pub clearance: Classification,
     pub created_by: String,
     pub created_at: DateTime<Utc>,
+}
+
+/// Whether an action is attested for `outcome`: it names the outcome and carries every marking
+/// of the outcome (which ingestion only accepts from a reporter who could see the outcome and
+/// holds those markings). Only attested actions count as activities of the outcome or can set
+/// its intervention instant.
+pub fn attested(a: &ActionTaken, outcome: &str, outcome_markings: &BTreeSet<String>) -> bool {
+    a.event.outcome.as_deref() == Some(outcome) && outcome_markings.is_subset(&a.event.markings)
 }
