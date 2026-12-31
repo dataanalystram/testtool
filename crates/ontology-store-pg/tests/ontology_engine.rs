@@ -121,6 +121,7 @@ async fn ontology_store_security_and_use_case() {
         required: false,
         classification: None,
         description: String::new(),
+        ..Default::default()
     });
     let v2 = store::save_draft(tx.conn(), &d2, "admin").await.unwrap();
     let preview = store::impact_of(tx.conn(), v2).await.unwrap();

@@ -36,6 +36,7 @@ fn p(name: &str, t: DataType, required: bool) -> PropertyDef {
         required,
         classification: None,
         description: String::new(),
+        ..Default::default()
     }
 }
 fn pc(name: &str, t: DataType, class: &str) -> PropertyDef {
@@ -68,7 +69,11 @@ fn lt(name: &str, s: &str, t: &str, c: Cardinality, a: &[Assertion]) -> LinkType
         target: t.into(),
         cardinality: c,
         allowed_assertions: a.to_vec(),
+        ..Default::default()
     }
+}
+fn named(l: LinkType, forward: &str, inverse: &str) -> LinkType {
+    LinkType { forward_name: Some(forward.into()), inverse_name: Some(inverse.into()), ..l }
 }
 
 /// The customer-exposure ontology (business definition, independent of storage).
@@ -206,11 +211,14 @@ pub fn definition() -> OntologyDefinition {
         link_types: vec![
             lt("customer_of", "customer", "organisation", OneToOne, &[Fact]),
             lt("contact_at", "contact", "organisation", ManyToOne, &[Fact]),
-            lt("contract_with", "contract", "customer", ManyToOne, &[Fact]),
-            lt("invoice_for", "invoice", "contract", ManyToOne, &[Fact]),
+            named(lt("contract_with", "contract", "customer", ManyToOne, &[Fact]), "customer", "contracts"),
+            named(lt("invoice_for", "invoice", "contract", ManyToOne, &[Fact]), "contract", "invoices"),
             lt("opportunity_for", "opportunity", "customer", ManyToOne, &[Fact]),
             lt("delivers", "project", "contract", ManyToOne, &[Fact]),
-            lt("depends_on", "project", "project", ManyToMany, &[Fact, Inferred]),
+            LinkType {
+                backing: Some(LinkBacking::Relationships),
+                ..named(lt("depends_on", "project", "project", ManyToMany, &[Fact, Inferred]), "depends_on_projects", "dependent_projects")
+            },
             lt("usage_of", "product_usage", "customer", ManyToOne, &[Fact]),
             lt("ticket_for", "support_ticket", "customer", ManyToOne, &[Fact]),
             lt("ticket_affects", "support_ticket", "project", ManyToOne, &[Inferred]),
@@ -220,10 +228,25 @@ pub fn definition() -> OntologyDefinition {
             api_name: "open_exposure_review".into(),
             display_name: "Open exposure review".into(),
             target: "customer".into(),
-            parameters: vec![p("reason", D::String, true)],
+            parameters: vec![
+                p("customer", D::ObjectRef { object_type: "customer".into() }, true),
+                p("reason", D::String, true),
+                p("new_health_score", D::Integer, true),
+            ],
             modifies: vec!["health_score".into()],
             requires_approval: true,
             side_effects: vec![],
+            rules: vec![
+                ActionRule::ModifyObject {
+                    object: "customer".into(),
+                    set: [("health_score".to_string(), ValueSource::FromParameter("new_health_score".into()))].into_iter().collect(),
+                },
+                ActionRule::Notify { recipients: ValueSource::CurrentUser, template: "exposure_review_opened".into() },
+            ],
+            submission_criteria: vec![SubmissionCriterion {
+                all: vec![Condition::CurrentUserInGroup("account_managers".into())],
+                message: "Only account managers can open an exposure review".into(),
+            }],
         }],
         functions: vec![FunctionContract {
             api_name: "customer_financial_exposure".into(),
@@ -234,6 +257,7 @@ pub fn definition() -> OntologyDefinition {
             traverses: vec!["contract_with".into(), "invoice_for".into(), "delivers".into(), "depends_on".into()],
             deterministic: true,
         }],
+        metrics: vec![],
         event_types: vec![
             EventType {
                 api_name: "invoice_overdue".into(),
