@@ -155,7 +155,6 @@ proptest! {
         }
         prop_assert!(check_invariants(&f, &o, &map, &ledger.entries, "c1").is_err());
     }
-    }
 }
 
 #[test]
