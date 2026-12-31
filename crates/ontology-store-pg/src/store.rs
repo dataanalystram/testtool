@@ -741,3 +741,91 @@ pub async fn secure_evidence(conn: &mut PgConnection, sec: &SecurityContext, ids
     }
     Ok(out)
 }
+
+/// Record a business event (append-only). The payload is validated against the event type and
+/// the subject must be an object of the event type's subject type. Idempotent on
+/// (source_system, event_type, source_id): a replay returns the id of the stored event.
+pub async fn record_event(
+    conn: &mut PgConnection,
+    def: &OntologyDefinition,
+    version: i32,
+    e: &axiom_ontology::api::EventInput,
+) -> Result<Uuid, OntologyError> {
+    let issues = axiom_ontology::validate::validate_event(def, &e.event_type, &e.payload);
+    if !issues.is_empty() {
+        return Err(invalid(issues));
+    }
+    let et = def.event_type(&e.event_type).ok_or(OntologyError::NotFound)?;
+    let subject_type: Option<String> = sqlx::query_scalar(
+        "SELECT t.api_name FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id WHERE e.id = $1",
+    )
+    .bind(e.subject)
+    .fetch_optional(&mut *conn)
+    .await?;
+    match subject_type {
+        None => return Err(OntologyError::NotFound),
+        Some(t) if t != et.subject => {
+            return Err(OntologyError::invalid(format!("{}.subject", e.event_type), format!("subject must be a {}", et.subject)));
+        }
+        Some(_) => {}
+    }
+    let provenance = json!({"method": "fact", "source_system": e.source_system, "source_id": e.source_id,
+        "evidence_id": e.evidence_id, "ontology_version": version});
+    let inserted: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO axiom.business_events (event_type, subject_entity_id, occurred_at, payload, provenance, source_system, source_id,
+                                            evidence_id, ontology_version, synthetic)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (tenant_id, source_system, event_type, source_id) DO NOTHING RETURNING id",
+    )
+    .bind(&e.event_type)
+    .bind(e.subject)
+    .bind(e.occurred_at)
+    .bind(Value::Object(e.payload.clone()))
+    .bind(&provenance)
+    .bind(&e.source_system)
+    .bind(&e.source_id)
+    .bind(e.evidence_id)
+    .bind(version)
+    .bind(e.synthetic)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(id) = inserted {
+        return Ok(id);
+    }
+    let existing: Uuid =
+        sqlx::query_scalar("SELECT id FROM axiom.business_events WHERE source_system = $1 AND event_type = $2 AND source_id = $3")
+            .bind(&e.source_system)
+            .bind(&e.event_type)
+            .bind(&e.source_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(existing)
+}
+
+/// The version of an object Axiom held at transaction time `at`: the current row when it was
+/// recorded at or before `at`, otherwise the history row whose recorded period covers `at`.
+/// No security filtering here; callers present the record through the security context.
+pub(crate) async fn object_recorded_at(conn: &mut PgConnection, id: Uuid, at: DateTime<Utc>) -> Result<Option<ObjectRecord>, OntologyError> {
+    let row = sqlx::query(
+        "SELECT h.entity_id AS id, t.api_name, h.classification, h.markings, h.owner_id, h.properties, h.provenance,
+                h.valid_from, h.valid_to, h.synthetic, h.version
+         FROM axiom.entity_history h JOIN axiom.object_types t ON t.tenant_id = h.tenant_id AND t.id = h.object_type_id
+         WHERE h.entity_id = $1 AND h.recorded_from <= $2 AND $2 < h.recorded_to
+         ORDER BY h.version DESC LIMIT 1",
+    )
+    .bind(id)
+    .bind(at)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(r) = row {
+        return Ok(Some(object_from(&r)?));
+    }
+    let current = sqlx::query_scalar::<_, DateTime<Utc>>("SELECT updated_at FROM axiom.entities WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    match current {
+        Some(updated) if updated <= at => Ok(objects_by_id(conn, &[id]).await?.into_iter().next()),
+        _ => Ok(None),
+    }
+}
