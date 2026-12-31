@@ -78,7 +78,6 @@ async fn search_counts_events_history_never_leak() {
     let hidden_hit = g.search(&internal, Some(&def), &q).await.unwrap();
     let visible_hit = g.search(&confidential, Some(&def), &q).await.unwrap();
     let wildcard = g.search(&confidential, Some(&def), &SearchRequest { object_type: None, q: Some("%".into()), limit: 10 }).await.unwrap();
-    drop(g);
     tx.rollback().await.unwrap();
     let ok = hidden_hit.total_visible == 0
         && hidden_hit.items.is_empty()
@@ -144,7 +143,6 @@ async fn search_counts_events_history_never_leak() {
     let no_def = g.events(&finance, None, invoice, None).await.unwrap();
     let hidden = g.events(&confidential, Some(&def), invoice, None).await.unwrap();
     let past = g.events(&finance, Some(&def), invoice, Some(chrono::Utc::now() - chrono::Duration::days(2))).await.unwrap();
-    drop(g);
     tx.rollback().await.unwrap();
     let fe = fin_events.as_ref().and_then(|v| v.first());
     let ok = id1 == id2
@@ -319,7 +317,6 @@ async fn benchmark_100k_edges() {
     let small =
         g.neighbors(&reader, None, &TraversalRequest { max_nodes: Some(500), ..TraversalRequest::new(start, 2) }).await.unwrap().unwrap();
     let small_ms = t1.elapsed().as_millis();
-    drop(g);
     tx.rollback().await.unwrap();
     let ok = edges == 100_000
         && counts.get("project") == Some(&10_000)
