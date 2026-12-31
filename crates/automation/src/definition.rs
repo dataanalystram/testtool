@@ -526,11 +526,7 @@ impl WorkflowDefinition {
         if ptr_has_cycle(self, &index) {
             issue(&mut is, "/steps", "the step graph has a cycle (workflows must terminate)");
         }
-        if is.is_empty() {
-            Ok(Compiled { def: self.clone(), condition: compiled_cond, branches, params, index })
-        } else {
-            Err(is)
-        }
+        if is.is_empty() { Ok(Compiled { def: self.clone(), condition: compiled_cond, branches, params, index }) } else { Err(is) }
     }
 }
 

@@ -676,6 +676,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-automation-store-pg"
+version = "0.1.0"
+dependencies = [
+ "axiom-agents",
+ "axiom-agents-store-pg",
+ "axiom-audit",
+ "axiom-authorization",
+ "axiom-automation",
+ "axiom-events",
+ "axiom-evidence",
+ "axiom-intelligence",
+ "axiom-intelligence-store-pg",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
+ "axiom-outcomes",
+ "axiom-outcomes-store-pg",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-catalog"
 version = "0.1.0"
 dependencies = [

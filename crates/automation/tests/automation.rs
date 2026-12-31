@@ -158,7 +158,8 @@ fn au_def_006_bad_expressions_and_references_refused() {
 #[test]
 fn au_def_007_limits_and_trigger_rules() {
     let mut v = base();
-    v["limits"] = json!({"max_concurrent_runs": 0, "max_runs_per_hour": 1, "max_attempts": 1, "retry_base_ms": 10, "run_timeout_seconds": 60});
+    v["limits"] =
+        json!({"max_concurrent_runs": 0, "max_runs_per_hour": 1, "max_attempts": 1, "retry_base_ms": 10, "run_timeout_seconds": 60});
     assert!(def(&v).compile(&cx()).is_err());
     let mut v = base();
     v["inputs"] = json!([]);
@@ -379,7 +380,8 @@ proptest! {
             }
         }
         if s == StepStatus::Succeeded || s == StepStatus::Compensated {
-            prop_assert!(if kind == "action" { executed_seen } else { approved_seen });
+            let governed = if kind == "action" { executed_seen } else { approved_seen };
+            prop_assert!(governed, "success only via the governed path");
         }
     }
 

@@ -38,16 +38,8 @@ pub const MAX_STRING: usize = 4096;
 /// Roots a path may start with.
 pub const ROOTS: [&str; 4] = ["trigger", "inputs", "steps", "run"];
 
-const FUNCTIONS: [(&str, usize); 8] = [
-    ("len", 1),
-    ("lower", 1),
-    ("upper", 1),
-    ("contains", 2),
-    ("starts_with", 2),
-    ("ends_with", 2),
-    ("is_null", 1),
-    ("coalesce", 2),
-];
+const FUNCTIONS: [(&str, usize); 8] =
+    [("len", 1), ("lower", 1), ("upper", 1), ("contains", 2), ("starts_with", 2), ("ends_with", 2), ("is_null", 1), ("coalesce", 2)];
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("expression error at {pos}: {message}")]
@@ -92,11 +84,8 @@ fn lex(src: &str) -> Result<Vec<(usize, Tok)>, ExprError> {
                 i += 1;
             }
             let s = &src[start..i];
-            let n = if s.contains('.') {
-                s.parse::<f64>().ok().and_then(Number::from_f64)
-            } else {
-                s.parse::<i64>().ok().map(Number::from)
-            };
+            let n =
+                if s.contains('.') { s.parse::<f64>().ok().and_then(Number::from_f64) } else { s.parse::<i64>().ok().map(Number::from) };
             match n {
                 Some(n) => out.push((start, Tok::Num(n))),
                 None => return err(start, "invalid number"),

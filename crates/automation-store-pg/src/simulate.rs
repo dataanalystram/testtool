@@ -44,7 +44,10 @@ pub struct Simulation {
     pub steps: Vec<SimStep>,
     /// `would_succeed` | `would_fail` | `condition_false`.
     pub result: String,
-    pub writes: u32,
+    /// Drafts a real run would propose (each still needs a human approval).
+    pub proposed_drafts: u32,
+    /// Always 0: a simulation writes nothing.
+    pub writes_performed: u32,
 }
 
 /// Simulate `ctx` for a trigger (`kind`, references as a run would store them).
@@ -72,7 +75,8 @@ pub async fn simulate(
         condition_holds: holds,
         steps: vec![],
         result: "would_succeed".into(),
-        writes: 0,
+        proposed_drafts: 0,
+        writes_performed: 0,
     };
     if !holds {
         sim.result = "condition_false".into();
@@ -96,7 +100,7 @@ pub async fn simulate(
                 let subject = ctx.subject(tenant, Uuid::nil(), now, now)?;
                 match dry_run(tx, &policy, &subject, &ctx.human, action_type, &params, now).await {
                     Ok(dr) => {
-                        sim.writes += 1;
+                        sim.proposed_drafts += 1;
                         let ids: Vec<Uuid> = dr.touched.keys().copied().collect();
                         let (_, seen) = load_objects(tx, caller, &ids, false).await?;
                         let fully_visible = ids.iter().all(|id| {
