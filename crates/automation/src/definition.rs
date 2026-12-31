@@ -68,7 +68,7 @@ impl Trigger {
 }
 
 /// Insight severities in increasing order (M4 `Severity`).
-pub const SEVERITIES: [&str; 4] = ["low", "medium", "high", "critical"];
+pub const SEVERITIES: [&str; 3] = ["low", "medium", "high"];
 
 /// Kind of a manual input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,7 +381,7 @@ impl WorkflowDefinition {
                     issue(&mut is, "/trigger/category", "must be an insight category");
                 }
                 if min_severity.as_deref().is_some_and(|s| !SEVERITIES.contains(&s)) {
-                    issue(&mut is, "/trigger/min_severity", "low | medium | high | critical");
+                    issue(&mut is, "/trigger/min_severity", "low | medium | high");
                 }
             }
             Trigger::OutcomeBreach { outcome } => {

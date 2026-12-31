@@ -1,0 +1,26 @@
+[package]
+name = "axiom-outcomes"
+description = "Axiom outcome intelligence (M6): outcome definitions, contracts, deterministic attribution, value ledger model and Home feed rules; no I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-authorization = { workspace = true }
+axiom-contracts = { workspace = true }
+axiom-intelligence = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true
