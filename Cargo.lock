@@ -679,15 +679,18 @@ dependencies = [
 name = "axiom-automation-store-pg"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axiom-agents",
  "axiom-agents-store-pg",
  "axiom-audit",
  "axiom-authorization",
  "axiom-automation",
+ "axiom-contracts",
  "axiom-events",
  "axiom-evidence",
  "axiom-intelligence",
  "axiom-intelligence-store-pg",
+ "axiom-model-gateway",
  "axiom-ontology",
  "axiom-ontology-store-pg",
  "axiom-outcomes",

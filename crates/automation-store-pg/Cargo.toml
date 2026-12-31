@@ -27,7 +27,10 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+async-trait = { workspace = true }
+axiom-contracts = { workspace = true }
 axiom-evidence = { workspace = true }
+axiom-model-gateway = { workspace = true }
 axiom-ontology-store-pg = { workspace = true }
 axiom-outcomes-store-pg = { workspace = true }
 axiom-testkit = { workspace = true }
