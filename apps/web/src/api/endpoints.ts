@@ -1,10 +1,14 @@
 import type { ApiClient } from "./client";
 import type { ApprovalRequestView, CatalogAssetView, ConnectorSummaryView, GraphNeighbourhoodView, OntologySchemaView, Paged } from "./contracts";
-import type { ApiMeView, FeedItem, LinkRef } from "./views";
+import type { ApiMeView, FeedPage, LinkRef } from "./views";
 
 /** REAL endpoint paths served by crates/api on main (relative to API base /api/v1 -> API /v1). */
 export const REAL = {
   me: "/me",
+  /** M6 Home feed (crates/api/src/outcomes.rs): GET /feed, POST /feed/{id}/done, POST /feed/{id}/remind {remind_at}. */
+  feed: "/feed",
+  feedDone: (id: string) => `/feed/${encodeURIComponent(id)}/done`,
+  feedRemind: (id: string) => `/feed/${encodeURIComponent(id)}/remind`,
 } as const;
 
 /**
@@ -17,9 +21,6 @@ export const PLANNED = {
   catalogAssets: "/catalog/assets",
   ontologySchema: "/ontology/schema",
   graphNeighbourhood: (entityId: string) => `/graph/entities/${encodeURIComponent(entityId)}/neighbourhood`,
-  feed: "/feed",
-  feedDone: (id: string) => `/feed/${encodeURIComponent(id)}/done`,
-  feedRemind: (id: string) => `/feed/${encodeURIComponent(id)}/remind`,
   linkables: "/links",
 } as const;
 
@@ -31,9 +32,11 @@ export interface WithRequestId<T> {
 export interface AxiomApi {
   /** REAL: the principal as validated by axiom-api, plus the response's x-request-id. */
   me(signal?: AbortSignal): Promise<WithRequestId<ApiMeView>>;
-  listFeed(signal?: AbortSignal): Promise<Paged<FeedItem>>;
-  markFeedDone(id: string): Promise<void>;
-  remindFeed(id: string): Promise<void>;
+  /** REAL: the caller's triage feed (Signal / Noise decided by the server rule `axiom.feed_rules/v1`). */
+  listFeed(signal?: AbortSignal): Promise<FeedPage>;
+  markFeedDone(id: string): Promise<unknown>;
+  /** REAL: hide until `remindAt` (ISO 8601); a passed reminder re-opens the item server-side. */
+  remindFeed(id: string, remindAt: string): Promise<unknown>;
   listLinkables(signal?: AbortSignal): Promise<Paged<LinkRef>>;
   listConnectors(signal?: AbortSignal): Promise<Paged<ConnectorSummaryView>>;
   listApprovals(signal?: AbortSignal): Promise<Paged<ApprovalRequestView>>;
@@ -45,9 +48,9 @@ export interface AxiomApi {
 export function axiomApi(client: ApiClient): AxiomApi {
   return {
     me: (signal) => client.getWithMeta<ApiMeView>(REAL.me, { signal }),
-    listFeed: (signal) => client.get(PLANNED.feed, { signal }),
-    markFeedDone: (id) => client.post(PLANNED.feedDone(id), {}),
-    remindFeed: (id) => client.post(PLANNED.feedRemind(id), {}),
+    listFeed: (signal) => client.get(REAL.feed, { signal }),
+    markFeedDone: (id) => client.post(REAL.feedDone(id), {}),
+    remindFeed: (id, remindAt) => client.post(REAL.feedRemind(id), { remind_at: remindAt }),
     listLinkables: (signal) => client.get(PLANNED.linkables, { signal }),
     listConnectors: (signal) => client.get(PLANNED.connectors, { signal }),
     listApprovals: (signal) => client.get(PLANNED.approvals, { signal }),

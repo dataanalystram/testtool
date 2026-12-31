@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ApiError } from "@/api/client";
 import type { AxiomApi } from "@/api/endpoints";
+import type { Draft, LiveApi } from "@/api/live";
 import { AuthContext, type AuthState } from "@/auth/AuthContext";
 import { connectors } from "@/mocks/data";
 import { linkables, seedFeed } from "@/mocks/feed";
@@ -37,12 +39,43 @@ function fakeApi(): AxiomApi & { calls: string[] } {
   };
 }
 
-function renderAt(path: string, a: AuthState, api = fakeApi()) {
+const unused = () => Promise.reject(new Error("not used in this test"));
+function fakeLive(over: Partial<LiveApi> = {}): LiveApi {
+  return {
+    formulas: unused,
+    questions: unused,
+    analysis: unused,
+    insights: unused,
+    customer: unused,
+    metrics: unused,
+    agents: async () => ({ items: [] }),
+    setKill: unused,
+    run: unused,
+    drafts: async () => ({ items: [] }),
+    draft: unused,
+    editDraft: unused,
+    decide: unused,
+    cancelDraft: unused,
+    outcomes: async () => ({ outcomes: [] }),
+    outcome: unused,
+    contracts: async () => ({ contracts: [] }),
+    approveContract: unused,
+    ledger: async () => ({ entries: [] }),
+    totals: async () => ({ totals: {} }),
+    ...over,
+  };
+}
+
+function problem(status: number, code: string, detail: string): ApiError {
+  return new ApiError(status, { type: "about:blank", title: code, status, code, detail, correlation_id: "corr-1" } as never, "rid-9", detail);
+}
+
+function renderAt(path: string, a: AuthState, api = fakeApi(), live = fakeLive()) {
   window.history.pushState({}, "", path);
   render(
     <ThemeProvider>
       <AuthContext.Provider value={a}>
-        <App api={api} />
+        <App api={api} live={live} />
       </AuthContext.Provider>
     </ThemeProvider>,
   );
@@ -56,11 +89,95 @@ test("signed-out users see the sign-in page", async () => {
   expect(a.signIn).toHaveBeenCalledWith("/data/catalog");
 });
 
-test("Home (real mode) is an honest pending triage feed and calls no planned API", async () => {
-  const api = renderAt("/", auth());
+test("Home (real mode) lists GET /feed; done is optimistic and rolls back on a server problem", async () => {
+  const user = userEvent.setup();
+  const api = fakeApi();
+  api.markFeedDone = async () => {
+    api.calls.push("done");
+    throw problem(503, "unavailable", "the feed store is down (test)");
+  };
+  renderAt("/", auth(), api);
   expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
-  expect(screen.getByTestId("backend-pending")).toHaveTextContent("GET /api/v1/feed (planned)");
-  expect(api.calls).toEqual([]);
+  const rows = await screen.findAllByTestId("feed-row");
+  expect(rows).toHaveLength(5);
+  expect(api.calls).toContain("feed");
+  expect(api.calls).not.toContain("links"); // no links API in real mode
+  expect(screen.queryByTestId("mock-banner")).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { current: true })).toHaveTextContent("Collection risk");
+  await user.keyboard("e");
+  expect(await screen.findByTestId("api-problem")).toHaveTextContent("the feed store is down (test)");
+  expect(screen.getAllByTestId("feed-row")).toHaveLength(5);
+  expect(api.calls).toContain("done");
+});
+
+const DRAFT: Draft = {
+  id: "d-1",
+  run_id: "11111111-2222-3333-4444-555555555555",
+  agent_id: "exposure-reviewer",
+  requested_by: "sub-other",
+  proposal_index: 0,
+  action_type: "open_exposure_review",
+  parameters: { customer: "c-1", new_health_score: 35, reason: "synthetic" },
+  rationale: "Overdue invoices on an at-risk contract (synthetic)",
+  diff: { action_type: "open_exposure_review", edits: [{ op: "modify", object: "c-1", object_type: "customer", before: { health_score: 42 }, after: { health_score: 35 }, expected_version: 1 }] },
+  touched: { "c-1": 1 },
+  classification: "internal",
+  markings: ["finance"],
+  risk_class: "low",
+  status: "pending_approval",
+  version: 1,
+  approved_version: null,
+  decided_by: null,
+  decided_at: null,
+  decision_comment: null,
+  execution: null,
+  compensation: null,
+  error: null,
+  created_at: "2026-12-31T10:00:00Z",
+  updated_at: "2026-12-31T10:00:00Z",
+  viewer_role: "reviewer",
+  draft: { agent: "exposure-reviewer", proposed_action: "open_exposure_review", rationale: "x", policy_result: "requires_approval", risk_class: "low" },
+};
+
+test("Approvals (real): dry-run diff, decision sends the version, the server refusal is rendered from problem+json", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  const live = fakeLive({
+    drafts: async () => ({ items: [DRAFT] }),
+    draft: async () => DRAFT,
+    decide: async (id, d, v) => {
+      sent.push([id, d, v]);
+      throw problem(403, "forbidden", "not authorised for this operation");
+    },
+  });
+  renderAt("/automation/approvals", auth(), fakeApi(), live);
+  const review = await screen.findByTestId("draft-review");
+  expect(within(review).getByTestId("diff-before")).toHaveTextContent("42");
+  expect(within(review).getByTestId("diff-after")).toHaveTextContent("35");
+  expect(within(review).getByTestId("approval-rule")).toHaveTextContent("second human");
+  await user.click(within(review).getByTestId("draft-approve"));
+  const p = await within(review).findByTestId("api-problem");
+  expect(p).toHaveTextContent("not authorised for this operation");
+  expect(p).toHaveAttribute("data-status", "403");
+  expect(p).toHaveTextContent("rid-9");
+  expect(sent).toEqual([["d-1", "approve", 1]]);
+});
+
+test("Outcomes (real): ledger totals stay in three buckets per currency; an unapproved contract says it is not binding", async () => {
+  const live = fakeLive({
+    totals: async () => ({ totals: { EUR: { fact_certified: "0", fact_uncertified: "960.000000", estimated: "4800.000000", entries: 2 } } }),
+    contracts: async () => ({
+      contracts: [
+        { id: "k1", name: "fee", version: 1, spec: { title: "Recovery fee", outcome: "o", outcome_version: 1, currency: "EUR" }, created_by: "x", created_at: "", approved: false, approved_by: null, approved_at: null, markings: [] },
+      ],
+    }),
+  });
+  renderAt("/outcomes", auth(), fakeApi(), live);
+  expect(await screen.findByTestId("bucket-estimated")).toHaveTextContent("4,800.00");
+  expect(screen.getByTestId("bucket-fact-uncertified")).toHaveTextContent("960.00");
+  expect(screen.getByTestId("bucket-fact-certified")).toHaveTextContent("0.00");
+  expect(await screen.findByTestId("contract-row")).toHaveTextContent("not binding");
+  expect(await screen.findByTestId("mfa-note")).toBeInTheDocument();
 });
 
 test("shell renders Home + all 25 modules, breadcrumbs, tenant from claims and honest pending state", async () => {
@@ -100,7 +217,7 @@ test("command palette opens with Ctrl+K and navigates by keyboard", async () => 
   const user = userEvent.setup();
   renderAt("/", auth());
   await user.keyboard("{Control>}k{/Control}");
-  const input = await screen.findByRole("combobox");
+  const input = await screen.findByRole("combobox", { name: "Search actions and modules" });
   await user.type(input, "gdpr");
   expect(screen.getAllByRole("option")).toHaveLength(1);
   await user.keyboard("{Enter}");

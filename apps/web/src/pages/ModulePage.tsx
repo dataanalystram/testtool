@@ -8,6 +8,9 @@ import { ExplorerView } from "@/ontology/ExplorerView";
 import { ExposureView } from "@/ontology/ExposureView";
 import { GraphExplorer } from "@/ontology/GraphExplorer";
 import { StudioView } from "@/ontology/StudioView";
+import { AgentsView, ApprovalsView } from "@/agents/AgentsViews";
+import { FinancialIntelligence, RiskIntelligence } from "@/intelligence/IntelligenceViews";
+import { OutcomesView } from "@/outcomes/OutcomesView";
 import { MockModuleView } from "./MockViews";
 import { ApiSessionCard } from "./ApiSessionCard";
 import { SessionCard } from "./SessionCard";
@@ -55,7 +58,25 @@ function RealModuleView({ view }: { view: NonNullable<ModuleDef["realView"]> }) 
     case "graph":
       return <GraphExplorer />;
     case "exposure":
-      return <ExposureView />;
+      return (
+        <div className="ax-stack">
+          <FinancialIntelligence />
+          <section aria-labelledby="exposure-usecase-h" className="ax-stack">
+            <h2 id="exposure-usecase-h" className="ax-section-title">
+              Exposure use case on the ontology (five questions)
+            </h2>
+            <ExposureView />
+          </section>
+        </div>
+      );
+    case "risk":
+      return <RiskIntelligence />;
+    case "agents":
+      return <AgentsView />;
+    case "approvals":
+      return <ApprovalsView />;
+    case "outcomes":
+      return <OutcomesView />;
     case "catalog":
       return <CatalogView />;
     case "glossary":
