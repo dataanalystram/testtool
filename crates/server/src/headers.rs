@@ -16,7 +16,7 @@ use crate::admin::Metrics;
 pub const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 pub const HSTS: &str = "max-age=31536000; includeSubDomains";
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct HeaderPolicy {
     pub metrics: Arc<Metrics>,
     pub hsts: bool,
