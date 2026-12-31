@@ -15,10 +15,11 @@ export function UserMenu() {
         { id: "signout", label: mock ? "Sign out (disabled in mock mode)" : "Sign out", onSelect: () => void signOut(), disabled: mock },
       ]}
       trigger={
-        <Button variant="ghost" size="sm" aria-label={`Account: ${name}`} data-testid="user-menu">
+        <Button variant="ghost" size="sm" data-testid="user-menu">
           <span aria-hidden="true" className="ax-avatar">
             {name.slice(0, 1).toUpperCase()}
           </span>
+          <span className="ax-visually-hidden">Account: </span>
           <span className="ax-user__name">{name}</span>
         </Button>
       }

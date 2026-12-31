@@ -29,7 +29,7 @@ export function TenantSwitcher() {
       }
       items={items}
       trigger={
-        <Button variant="ghost" size="sm" aria-label={`Tenant: ${tenant ?? "none in token"}. Open tenant menu`} data-testid="tenant-switcher">
+        <Button variant="ghost" size="sm" data-testid="tenant-switcher">
           <span className="ax-tenant__label">Tenant</span>
           <span className="ax-tenant__value">{tenant ?? "none in token"}</span>
         </Button>

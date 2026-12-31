@@ -44,6 +44,7 @@ export async function snap(page: Page, info: TestInfo, name: string): Promise<vo
   const dir = `test-results/screens/${info.project.name}`;
   mkdirSync(dir, { recursive: true });
   const path = `${dir}/${name}.png`;
-  await page.screenshot({ path, fullPage: true });
+  // caret "initial": the default caret-hiding injects a <style> that WebKit (correctly) blocks under style-src 'self'.
+  await page.screenshot({ path, fullPage: true, caret: "initial" });
   await info.attach(name, { path, contentType: "image/png" });
 }

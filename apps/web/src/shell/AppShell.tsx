@@ -55,7 +55,7 @@ export function AppShell() {
           <span aria-hidden="true" className="ax-brand__mark" />
           <span>Axiom</span>
         </Link>
-        <Button variant="secondary" size="sm" className="ax-topbar__search" onClick={() => setPaletteOpen(true)} aria-label="Search modules (Ctrl+K)" aria-keyshortcuts="Control+K Meta+K" data-testid="open-palette">
+        <Button variant="secondary" size="sm" className="ax-topbar__search" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K" data-testid="open-palette">
           <span>Search modules</span>
           <kbd className="ax-kbd">Ctrl K</kbd>
         </Button>
