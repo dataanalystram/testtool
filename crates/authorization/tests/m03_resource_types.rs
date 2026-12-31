@@ -235,7 +235,9 @@ fn data_steward_curates_and_certifies_metrics() {
         "M03-003-data-steward",
         "data_steward: catalog_asset CRUD, no expand_access; reads metrics; certifies metrics only with MFA (M0.4); not the ledger; analysts certify nothing",
         ok,
-        format!("crud={crud} expand={expand} reads={reads_no_mfa} certify_no_mfa={certify_no_mfa} certify_mfa={certify} ledger={ledger} analyst_certify={analyst_certify}"),
+        format!(
+            "crud={crud} expand={expand} reads={reads_no_mfa} certify_no_mfa={certify_no_mfa} certify_mfa={certify} ledger={ledger} analyst_certify={analyst_certify}"
+        ),
     );
 }
 
@@ -335,6 +337,9 @@ fn no_machine_approve_survives_policy_install() {
         "M04-001-no-machine-approve-structural",
         "policy without the deny rule: machines still never approve (hard check); install paths re-add the rule once; humans with a grant still can",
         ok,
-        format!("machine_allowed={} readded={readded} idempotent={idempotent} boot={boot} installed={installed} human_ok={human_ok}", direct.iter().filter(|a| **a).count()),
+        format!(
+            "machine_allowed={} readded={readded} idempotent={idempotent} boot={boot} installed={installed} human_ok={human_ok}",
+            direct.iter().filter(|a| **a).count()
+        ),
     );
 }
