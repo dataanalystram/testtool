@@ -31,7 +31,16 @@ layer). All sample data is synthetic.
   between visible endpoints, truncation computed over visible nodes only.
 - Search matches visible (post-redaction) values only; LIKE metacharacters are literal.
 - Counts are exact (keyset scan); a scan beyond 200,000 candidates fails (`TooLarge`) instead of
-  returning a partial total.
+  returning a partial total. Accepted signal: the cap counts SQL prefilter candidates of the
+  caller's own tenant, hidden ones included, so a caller can learn only that more than 200,000
+  candidate rows match a type / text filter. It bounds work done before visibility is decided;
+  counting visible rows only would make that work unbounded.
+- Graph hops load at most 20,000 links each (`MAX_LINKS_PER_HOP`, hidden included, same kind
+  of resource bound); a denser hub fails with `TooLarge` (422 `query_too_large`).
+- Evidence (`GET /v1/evidence/{id}`) is returned only when the caller may see the evidence AND
+  at least one object, event subject or link (both endpoints) citing it is visible; otherwise
+  404, identical to a missing id. Evidence is decided with the `entity` read grants until the
+  authorization owner adds an `evidence` resource type (request below).
 - Markings: AND at object, property and value level. Derived outputs inherit the union of the
   markings of what the reader saw; removal needs `expand_access` on the marking plus a second
   approver. Scoped (agent) sessions see with user markings intersected with purpose markings.
@@ -46,6 +55,20 @@ layer). All sample data is synthetic.
   composite FKs), one CURRENT relationship per (type, source, target) + validity check.
   All tables RLS enabled + forced via `axiom.apply_tenant_rls`.
 
+## API write paths
+- `POST /v1/ontology/drafts`: needs `create object_type`; body limit 1 MiB + envelope; parsed by
+  the strict import path (`io::import`: unknown fields rejected, element caps, validation); a
+  bare definition is wrapped in the `axiom.ontology/v1` envelope. Audited (`create_draft`).
+  Concurrent drafts racing for a version number get 409 `conflict`, never 500.
+- `POST .../versions/{v}/publish`: needs `update object_type`; audited.
+- `POST /v1/demo/synthetic-dataset`: mounted ONLY for local deployment profiles
+  (`AppState::with_profile`; staging, production, BYOC and an unset profile do not have the
+  route). Needs `update object_type` (same as publish) plus `create entity`. Returns 409 when a
+  published ontology other than the demo one exists (nothing written). Every write is audited:
+  draft + publish of the demo version, each evidence record, object and link.
+- Retention: `business_events` reference entities and evidence `ON DELETE RESTRICT`; deleting a
+  referenced row is a 409 `conflict`. Retire an entity by closing its validity instead.
+
 ## Import / export
 - Strict, size-capped JSON / YAML; canonical hash; optional `meta` block outside the hash.
 - Partial export of selected types plus closure; any import becomes a change proposal with its
@@ -56,6 +79,11 @@ layer). All sample data is synthetic.
 139 ms (661 visible nodes, 5,520 edges, not truncated). Evidence id `OM-005`.
 
 ## Open requests to other owners
+- WS A (authorization): an `evidence` resource type in the default policy (read/list for the
+  roles that read entities, same classification ceilings), so evidence reads stop borrowing the
+  `entity` grants (PR #7 review item 7); the ontology code switches its resource type once it lands.
+- WS A (API): RFC 7807 `application/problem+json` error bodies across the API (review item 9);
+  the ontology routes use the shared `ApiError` and follow whatever the core API adopts.
 - WS A (authorization): a first-class `expand_access` verb (today evaluated as `approve` on
   resource type `marking`); a scoped-session primitive on the principal; field obligations for
   property / value markings if the policy language should own them.
