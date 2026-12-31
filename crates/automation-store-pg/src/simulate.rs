@@ -61,8 +61,8 @@ pub async fn simulate(
     now: DateTime<Utc>,
 ) -> Result<Simulation, StoreError> {
     let tenant = tx.context().tenant_id().as_uuid();
-    // The caller must see the trigger too (hidden == missing for them).
-    if triggers::input_from_ref(tx, ctx, caller, kind, trigger_ref).await?.is_none() {
+    // The caller must see the trigger too (hidden == missing for them): gate it for the caller.
+    if triggers::scope_of(tx, ctx, caller, kind, trigger_ref).await?.is_none() {
         return Err(StoreError::NotFound);
     }
     let sec = ctx.security(tenant, policy.clone(), now)?;

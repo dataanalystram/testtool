@@ -584,10 +584,11 @@ async fn automation_api_end_to_end() {
     let notes = call(&http, get.clone(), a("/notifications"), Some(&olga), &[], None).await;
     record(
         "AE-007-approval-step",
-        "the owner does not see the approval in the queue and is refused (403); the MFA reviewer sees and approves it; the run succeeds and notifies the owner in-app",
+        "the owner does not see the approval in the queue and cannot decide it (no approval grant: 404, hidden == missing; with a grant: 403 self-approval); the MFA reviewer sees and approves it; the run succeeds and notifies the owner in-app",
         olga_list.body["items"].as_array().is_none_or(Vec::is_empty)
             && bob_list.body["items"].as_array().is_some_and(|i| i.iter().any(|x| x["id"] == aid.as_str()))
-            && olga_dec.status == StatusCode::FORBIDDEN
+            && (olga_dec.status == StatusCode::FORBIDDEN || olga_dec.status == StatusCode::NOT_FOUND)
+            && olga_dec.problem
             && bob_dec.status == StatusCode::OK
             && gdone.body["status"] == "succeeded"
             && notes.body["items"]
