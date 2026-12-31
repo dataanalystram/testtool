@@ -244,7 +244,7 @@ async fn login(http: &Client, kc: &str) -> Tokens {
         alice: t("alice", "Alice-local-only-pass-1", false).await, // analyst WITHOUT finance: the restricted user
         fiona: t("fiona", "Fiona-local-only-pass-1", false).await, // analyst + finance: finance reader
         bob: t("bob", "Bob-local-only-pass-1", true).await,     // administrator + finance, password + TOTP (mfa=true)
-        nomfa: t("nomfa", NOMFA_PW, false).await,                  // administrator + finance, no OTP (mfa=false)
+        nomfa: t("nomfa", NOMFA_PW, false).await,               // administrator + finance, no OTP (mfa=false)
         beth: t("beth", "Beth-local-only-pass-1", false).await, // analyst, other tenant
     }
 }
@@ -288,16 +288,16 @@ fn settle_invoice_action() -> ActionType {
         api_name: "settle_invoice".into(),
         display_name: "Record invoice settlement (synthetic)".into(),
         target: "invoice".into(),
-        parameters: vec![prop("invoice", DataType::ObjectRef { object_type: "invoice".into() }, true), prop("reason", DataType::String, true)],
+        parameters: vec![
+            prop("invoice", DataType::ObjectRef { object_type: "invoice".into() }, true),
+            prop("reason", DataType::String, true),
+        ],
         requires_approval: true,
         rules: vec![ActionRule::ModifyObject {
             object: "invoice".into(),
-            set: [
-                ("paid".to_string(), ValueSource::Static(json!(true))),
-                ("days_overdue".to_string(), ValueSource::Static(json!(0))),
-            ]
-            .into_iter()
-            .collect(),
+            set: [("paid".to_string(), ValueSource::Static(json!(true))), ("days_overdue".to_string(), ValueSource::Static(json!(0)))]
+                .into_iter()
+                .collect(),
         }],
         ..ActionType::default()
     }
@@ -391,7 +391,9 @@ async fn demo_e2e_18_business_scenario() {
         return;
     };
     if std::env::var("AXIOM_TEST_KEYCLOAK_ADMIN_PASSWORD").is_err() {
-        Evidence::new(SUITE, "DEMO-18-00-keycloak-admin").controls(CONTROLS).dependency_missing("AXIOM_TEST_KEYCLOAK_ADMIN_PASSWORD not set");
+        Evidence::new(SUITE, "DEMO-18-00-keycloak-admin")
+            .controls(CONTROLS)
+            .dependency_missing("AXIOM_TEST_KEYCLOAK_ADMIN_PASSWORD not set");
         return;
     }
     let started = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
@@ -434,8 +436,7 @@ async fn demo_e2e_18_business_scenario() {
     std::fs::create_dir_all(&files_dir).unwrap();
     std::fs::write(files_dir.join("invoices.csv"), INVOICES_CSV).unwrap();
     std::fs::write(files_dir.join("customers.json"), CUSTOMERS_JSON).unwrap();
-    let files =
-        FilesConnector::new(&files_dir).unwrap().with_key("invoices.csv", "invoice_ref").with_key("customers.json", "customer_ref");
+    let files = FilesConnector::new(&files_dir).unwrap().with_key("invoices.csv", "invoice_ref").with_key("customers.json", "customer_ref");
     let file_objects: Vec<String> = files.discover_objects().await.unwrap().into_iter().map(|o| o.name).collect();
     let mut file_schemas = Vec::new();
     let mut file_rows = Vec::new();
@@ -482,8 +483,10 @@ async fn demo_e2e_18_business_scenario() {
         .find(|o| o.name == "public.payments")
         .and_then(|o| o.field("contract_ref"))
         .is_some_and(|f| f.references == vec!["public.contracts".to_string()]);
-    let write_refused =
-        sqlx::query("INSERT INTO public.contracts VALUES ('SYN-C-X', 'SYN-CUST-X', 1, 'EUR', current_date)").execute(&reader).await.is_err();
+    let write_refused = sqlx::query("INSERT INTO public.contracts VALUES ('SYN-C-X', 'SYN-CUST-X', 1, 'EUR', current_date)")
+        .execute(&reader)
+        .await
+        .is_err();
     record(
         "DEMO-18-01-connectors-ingest",
         "files connector discovers customers.json + invoices.csv and reads 3 + 3 keyed rows; the PostgreSQL connector refuses a superuser login, discovers public.contracts + public.payments through a SELECT-only login (payments.contract_ref -> public.contracts), reads 2 + 3 rows, and that login cannot write",
@@ -531,13 +534,11 @@ async fn demo_e2e_18_business_scenario() {
     let e1 = post(&http, cat("/lineage"), &tk.olga, json!({"source": inv_table, "target": board_id, "level": "table"})).await;
     let e2 = post(&http, cat("/lineage"), &tk.olga, json!({"source": pay_table, "target": board_id, "level": "table"})).await;
     let mark = put(&http, cat(&format!("/assets/{inv_table}")), &tk.olga, json!({"markings": ["finance"]})).await;
-    let label =
-        post(&http, cat(&format!("/assets/{inv_table}/labels")), &tk.olga, json!({"label": "financial", "propagate": true})).await;
+    let label = post(&http, cat(&format!("/assets/{inv_table}/labels")), &tk.olga, json!({"label": "financial", "propagate": true})).await;
     let col_f = get(&http, cat(&format!("/assets/{amount_col}")), &tk.fiona).await;
     let board_f = get(&http, cat(&format!("/assets/{board_id}")), &tk.fiona).await;
     let up_f = get(&http, cat(&format!("/assets/{board_id}/lineage?direction=upstream&depth=3")), &tk.fiona).await;
-    let up_ids: Vec<String> =
-        up_f.body["nodes"].as_array().map(|a| a.iter().map(|n| s(&n["id"])).collect()).unwrap_or_default();
+    let up_ids: Vec<String> = up_f.body["nodes"].as_array().map(|a| a.iter().map(|n| s(&n["id"])).collect()).unwrap_or_default();
     let inv_a = get(&http, cat(&format!("/assets/{inv_table}")), &tk.alice).await;
     let board_a = get(&http, cat(&format!("/assets/{board_id}")), &tk.alice).await;
     let pay_a = get(&http, cat(&format!("/assets/{pay_table}")), &tk.alice).await;
@@ -548,7 +549,10 @@ async fn demo_e2e_18_business_scenario() {
             && board_a.status == StatusCode::NOT_FOUND
             && pay_a.status == StatusCode::OK
             && board_beth.status == StatusCode::NOT_FOUND,
-        format!("alice invoices_table={} board={} payments_table={} beth board={}", inv_a.status, board_a.status, pay_a.status, board_beth.status),
+        format!(
+            "alice invoices_table={} board={} payments_table={} beth board={}",
+            inv_a.status, board_a.status, pay_a.status, board_beth.status
+        ),
     ));
     record(
         "DEMO-18-02-catalog-discovery-lineage-propagation",
@@ -574,8 +578,20 @@ async fn demo_e2e_18_business_scenario() {
             && up_ids.contains(&pay_table),
         format!(
             "src={} {} disc1={} {} (exp {exp1}) disc2={} {} (exp {exp2}) board={} edges={} {} mark={} {} label={} col={} board_f={} up={up_ids:?}",
-            src1.status, src2.status, disc1.status, disc1.text, disc2.status, disc2.text, board.status, e1.status, e2.status, mark.status,
-            mark.text, label.status, col_f.body["effective_classification"], board_f.text
+            src1.status,
+            src2.status,
+            disc1.status,
+            disc1.text,
+            disc2.status,
+            disc2.text,
+            board.status,
+            e1.status,
+            e2.status,
+            mark.status,
+            mark.text,
+            label.status,
+            col_f.body["effective_classification"],
+            board_f.text
         ),
     );
 
@@ -662,9 +678,10 @@ async fn demo_e2e_18_business_scenario() {
             .unwrap_or(Value::Null)
     };
     let (nf, na) = (nov(&qf.body), nov(&qa.body));
-    let five = ["q1_customers_with_financial_exposure", "q2_affected_contracts", "q3_contributing_projects", "q4_evidence", "q5_visibility"]
-        .iter()
-        .all(|k| qf.body.get(*k).is_some());
+    let five =
+        ["q1_customers_with_financial_exposure", "q2_affected_contracts", "q3_contributing_projects", "q4_evidence", "q5_visibility"]
+            .iter()
+            .all(|k| qf.body.get(*k).is_some());
     restricted.push((
         "intelligence-questions",
         qa.status == StatusCode::OK
@@ -761,7 +778,9 @@ async fn demo_e2e_18_business_scenario() {
     let outcome_beth = get(&http, out(&format!("/{OUTCOME}")), &tk.beth).await;
     restricted.push((
         "outcome",
-        outcome_a.status == StatusCode::NOT_FOUND && outcome_missing.status == StatusCode::NOT_FOUND && outcome_beth.status == StatusCode::NOT_FOUND,
+        outcome_a.status == StatusCode::NOT_FOUND
+            && outcome_missing.status == StatusCode::NOT_FOUND
+            && outcome_beth.status == StatusCode::NOT_FOUND,
         format!("alice outcome={} missing={} beth={}", outcome_a.status, outcome_missing.status, outcome_beth.status),
     ));
     record(
@@ -868,10 +887,8 @@ async fn demo_e2e_18_business_scenario() {
     // ---------------------------------------------------------------------------------------
     // DEMO-18-08 the agent draft with its dry-run diff; nothing written yet.
     let draft = get(&http, agt(&format!("/drafts/{did}")), &tk.bob).await;
-    let modify = draft.body["diff"]["edits"]
-        .as_array()
-        .and_then(|e| e.iter().find(|x| x["op"] == json!("modify")).cloned())
-        .unwrap_or(Value::Null);
+    let modify =
+        draft.body["diff"]["edits"].as_array().and_then(|e| e.iter().find(|x| x["op"] == json!("modify")).cloned()).unwrap_or(Value::Null);
     let paid_before = invoice_paid(&db, &invoice).await;
     let draft_a = get(&http, agt(&format!("/drafts/{did}")), &tk.alice).await;
     let drafts_a = get(&http, agt("/drafts"), &tk.alice).await;
@@ -924,9 +941,12 @@ async fn demo_e2e_18_business_scenario() {
     auto.run_until_idle(alpha, 5).await.unwrap();
     let done = get(&http, aut(&format!("/runs/{run_id}")), &tk.olga).await;
     let paid_after = invoice_paid(&db, &invoice).await;
-    let approved_audit =
-        count(&db, "SELECT count(*) FROM axiom.audit_events WHERE resource_id = $1 AND action = 'approved' AND approval_ref IS NOT NULL", &did)
-            .await;
+    let approved_audit = count(
+        &db,
+        "SELECT count(*) FROM axiom.audit_events WHERE resource_id = $1 AND action = 'approved' AND approval_ref IS NOT NULL",
+        &did,
+    )
+    .await;
     let run_audit = count(
         &db,
         "SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'workflow_run' AND action IN ('start', 'complete') AND tenant_id = $1::uuid",
@@ -1018,7 +1038,9 @@ async fn demo_e2e_18_business_scenario() {
     let c_author = post(&http, approve_url.clone(), &tk.olga, json!({})).await;
     let c_nomfa = post(&http, approve_url.clone(), &tk.nomfa, json!({})).await;
     let c_bob = post(&http, approve_url, &tk.bob, json!({})).await;
-    let fee = post(&http, out("/ledger/contracted"), &tk.olga, json!({"contract": CONTRACT, "version": 1, "idempotency_key": "demo18-fee-1"})).await;
+    let fee =
+        post(&http, out("/ledger/contracted"), &tk.olga, json!({"contract": CONTRACT, "version": 1, "idempotency_key": "demo18-fee-1"}))
+            .await;
     let entry = &fee.body["entry"];
     let entry_id = s(&entry["id"]);
     let ledger_a = get(&http, out("/ledger"), &tk.alice).await;
@@ -1061,7 +1083,8 @@ async fn demo_e2e_18_business_scenario() {
     let comp_bob = post(&http, comp_url, &tk.bob, json!({"reason": "synthetic rollback of the settlement"})).await;
     let paid_restored = invoice_paid(&db, &invoice).await;
     let rev_author = post(&http, out(&format!("/ledger/{entry_id}/reverse")), &tk.olga, json!({"reason": "author"})).await;
-    let rev = post(&http, out(&format!("/ledger/{entry_id}/reverse")), &tk.bob, json!({"reason": "settlement compensated (synthetic)"})).await;
+    let rev =
+        post(&http, out(&format!("/ledger/{entry_id}/reverse")), &tk.bob, json!({"reason": "settlement compensated (synthetic)"})).await;
     tokio::time::sleep(StdDuration::from_millis(1100)).await;
     let m3 = post(&http, out(&format!("/{OUTCOME}/measure")), &tk.olga, json!({})).await;
     let totals_f = get(&http, out("/ledger/totals"), &tk.fiona).await;
@@ -1145,6 +1168,12 @@ async fn demo_e2e_18_business_scenario() {
             && ev_list.status == StatusCode::OK
             && demo_ref
             && alice_view.status == StatusCode::FORBIDDEN,
-        format!("control={} {} evidence_refs={} demo_ref={demo_ref} alice={}", ctl.status, ctl.body["data"]["status"], refs.len(), alice_view.status),
+        format!(
+            "control={} {} evidence_refs={} demo_ref={demo_ref} alice={}",
+            ctl.status,
+            ctl.body["data"]["status"],
+            refs.len(),
+            alice_view.status
+        ),
     );
 }
