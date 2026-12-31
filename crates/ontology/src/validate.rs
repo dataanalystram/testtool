@@ -492,7 +492,7 @@ fn check_action_rules(d: &OntologyDefinition, a: &ActionType, path: &str, out: &
     for (i, r) in a.rules.iter().enumerate() {
         let rp = format!("{path}.rules[{i}]");
         // Resolve an object reference to its type, reporting order problems.
-        let mut resolve = |name: &str, aliases: &BTreeMap<String, String>, out: &mut Vec<Issue>| -> Option<String> {
+        let resolve = |name: &str, aliases: &BTreeMap<String, String>, out: &mut Vec<Issue>| -> Option<String> {
             if let Some(t) = param_type(name) {
                 return Some(t);
             }
@@ -506,7 +506,7 @@ fn check_action_rules(d: &OntologyDefinition, a: &ActionType, path: &str, out: &
             }
             None
         };
-        let mut touch = |name: &str, next: EditState, state: &mut BTreeMap<String, EditState>, out: &mut Vec<Issue>| match (
+        let touch = |name: &str, next: EditState, state: &mut BTreeMap<String, EditState>, out: &mut Vec<Issue>| match (
             state.get(name).copied(),
             next,
         ) {
