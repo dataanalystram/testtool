@@ -3,10 +3,19 @@
 //! step is dry-run by the M5 executor (`exec::dry_run`, read-only) and reports its diff;
 //! approvals are assumed granted, waits elapsed. The caller must roll the transaction back.
 //!
-//! Information flow: the trigger must be visible to BOTH the workflow's principal and the
-//! caller (otherwise `NotFound`: hidden == missing), and a step's diff is shown only when every
-//! object it touches is visible to the caller with all the fields the diff names; otherwise the
-//! diff is withheld.
+//! Information flow. Every result is computed over the WORKFLOW PRINCIPAL's view, so it is shown
+//! only where the caller's own view covers it (`axiom_automation::gate::covers`):
+//! * the trigger must be visible to the caller (otherwise `NotFound`: hidden == missing for them);
+//! * unless the caller's gated scope covers the principal's gated scope (every object, field and
+//!   payload value the condition and branches can read), NOTHING computed over it is returned:
+//!   no condition or branch outcome, no step list, no refusal reason, no labels - only
+//!   `result = "withheld"`. The same answer is given when the principal cannot see the trigger;
+//! * an action step is reported only when every object its parameters reference and every object
+//!   its dry run touches is fully visible to the caller (no redacted field); otherwise the step is
+//!   `withheld` and the simulation stops there (no diff, risk class, classification or reason).
+//!
+//! Every call is logged in `axiom.automation_simulations` and audited, and the API rate-limits
+//! simulations per principal from that log.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,6 +23,8 @@ use std::sync::Arc;
 use axiom_agents_store_pg::exec::{dry_run, load_objects};
 use axiom_authorization::PolicySet;
 use axiom_automation::definition::StepKind;
+use axiom_automation::gate::covers;
+use axiom_ontology::model::OntologyDefinition;
 use axiom_ontology::security::SecurityContext;
 use axiom_tenancy::TenantTx;
 use chrono::{DateTime, Utc};
@@ -21,7 +32,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::context::RunContext;
+use crate::context::{OwnerState, RunContext};
 use crate::worker::resolve_params;
 use crate::{StoreError, class_str, triggers};
 
@@ -40,14 +51,60 @@ pub struct SimStep {
 pub struct Simulation {
     pub workflow_id: String,
     pub version: i32,
-    pub condition_holds: bool,
+    /// `None` when withheld.
+    pub condition_holds: Option<bool>,
     pub steps: Vec<SimStep>,
-    /// `would_succeed` | `would_fail` | `condition_false`.
+    /// `would_succeed` | `would_fail` | `condition_false` | `withheld`.
     pub result: String,
     /// Drafts a real run would propose (each still needs a human approval).
     pub proposed_drafts: u32,
     /// Always 0: a simulation writes nothing.
     pub writes_performed: u32,
+    /// Why results were withheld (they depend on data the caller cannot see).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withheld: Option<String>,
+}
+
+const WITHHELD: &str = "the outcome depends on data you cannot see";
+
+fn withheld(ctx: &RunContext) -> Simulation {
+    Simulation {
+        workflow_id: ctx.compiled.def.id.clone(),
+        version: ctx.version.version,
+        condition_holds: None,
+        steps: vec![],
+        result: "withheld".into(),
+        proposed_drafts: 0,
+        writes_performed: 0,
+        withheld: Some(WITHHELD.into()),
+    }
+}
+
+fn uuids(v: &Value, out: &mut Vec<Uuid>) {
+    match v {
+        Value::String(s) => {
+            if let Ok(id) = Uuid::parse_str(s) {
+                out.push(id);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| uuids(x, out)),
+        Value::Object(o) => o.values().for_each(|x| uuids(x, out)),
+        _ => {}
+    }
+}
+
+/// Every id is an object the caller sees with no redacted field.
+async fn fully_visible(
+    tx: &mut TenantTx,
+    caller: &SecurityContext,
+    def: Option<&OntologyDefinition>,
+    ids: &[Uuid],
+) -> Result<bool, StoreError> {
+    if ids.is_empty() {
+        return Ok(true);
+    }
+    let (_, seen) = load_objects(tx, caller, ids, false).await?;
+    Ok(ids.iter().all(|id| seen.get(id).and_then(|o| caller.present(o, def)).is_some_and(|v| v.redacted_fields.is_empty())))
 }
 
 /// Simulate `ctx` for a trigger (`kind`, references as a run would store them).
@@ -62,21 +119,28 @@ pub async fn simulate(
 ) -> Result<Simulation, StoreError> {
     let tenant = tx.context().tenant_id().as_uuid();
     // The caller must see the trigger too (hidden == missing for them): gate it for the caller.
-    if triggers::scope_of(tx, ctx, caller, kind, trigger_ref).await?.is_none() {
-        return Err(StoreError::NotFound);
+    let Some(mine) = triggers::scope_of(tx, ctx, caller, kind, trigger_ref).await? else { return Err(StoreError::NotFound) };
+    // A real run would not start while the owner's authority is not fresh.
+    let owner = ctx.owner_state(tx, now).await?;
+    if owner != OwnerState::Fresh {
+        return Err(StoreError::Conflict(format!("the workflow cannot run until its owner re-attests ({})", owner.reason())));
     }
     let sec = ctx.security(tenant, policy.clone(), now)?;
-    let Some(mut scope) = triggers::scope_of(tx, ctx, &sec, kind, trigger_ref).await? else { return Err(StoreError::NotFound) };
+    let Some(mut scope) = triggers::scope_of(tx, ctx, &sec, kind, trigger_ref).await? else { return Ok(withheld(ctx)) };
+    if !covers(&mine, &scope) {
+        return Ok(withheld(ctx));
+    }
     let def = &ctx.compiled.def;
     let holds = ctx.compiled.condition.as_ref().is_none_or(|c| c.holds(&scope));
     let mut sim = Simulation {
         workflow_id: def.id.clone(),
         version: ctx.version.version,
-        condition_holds: holds,
+        condition_holds: Some(holds),
         steps: vec![],
         result: "would_succeed".into(),
         proposed_drafts: 0,
         writes_performed: 0,
+        withheld: None,
     };
     if !holds {
         sim.result = "condition_false".into();
@@ -97,23 +161,30 @@ pub async fn simulate(
         let step = match &spec.kind {
             StepKind::Action { action_type, parameters, .. } => {
                 let params = resolve_params(ctx, &name, parameters, &scope);
+                let mut refs = vec![];
+                uuids(&Value::Object(params.clone()), &mut refs);
+                if !fully_visible(tx, caller, ctx.ontology.as_ref(), &refs).await? {
+                    sim.steps.push(SimStep { name: name.clone(), kind: "action".into(), outcome: "withheld".into(), detail: None });
+                    sim.result = "withheld".into();
+                    sim.withheld = Some(WITHHELD.into());
+                    break;
+                }
                 let subject = ctx.subject(tenant, Uuid::nil(), now, now)?;
                 match dry_run(tx, &policy, &subject, &ctx.human, action_type, &params, now).await {
                     Ok(dr) => {
-                        sim.proposed_drafts += 1;
                         let ids: Vec<Uuid> = dr.touched.keys().copied().collect();
-                        let (_, seen) = load_objects(tx, caller, &ids, false).await?;
-                        let fully_visible = ids.iter().all(|id| {
-                            seen.get(id)
-                                .and_then(|o| caller.present(o, ctx.ontology.as_ref()))
-                                .is_some_and(|v| v.redacted_fields.is_empty())
-                        });
-                        let diff = if fully_visible { dr.plan.diff() } else { json!("withheld: touches data you cannot see") };
+                        if !fully_visible(tx, caller, ctx.ontology.as_ref(), &ids).await? {
+                            sim.steps.push(SimStep { name: name.clone(), kind: "action".into(), outcome: "withheld".into(), detail: None });
+                            sim.result = "withheld".into();
+                            sim.withheld = Some(WITHHELD.into());
+                            break;
+                        }
+                        sim.proposed_drafts += 1;
                         SimStep {
                             name: name.clone(),
                             kind: "action".into(),
                             outcome: "would_propose".into(),
-                            detail: Some(json!({"action_type": action_type, "diff": diff, "risk_class": dr.risk_class,
+                            detail: Some(json!({"action_type": action_type, "diff": dr.plan.diff(), "risk_class": dr.risk_class,
                                 "classification": class_str(dr.classification), "requires_approval": true})),
                         }
                     }
