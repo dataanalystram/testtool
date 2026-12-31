@@ -35,7 +35,14 @@ chrono = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
 
+[features]
+# TEST-ONLY OD-10 compatibility window (sunset 2027-01-31): also read the pre-OD-10 realm-role form
+# `axiom-marking-<m>` as markings. Enabled only by this crate's own dev-dependency below, so no
+# binary (API host, e2e host, deployment) ever builds it. Remove after the sunset.
+legacy-role-markings = []
+
 [dev-dependencies]
+axiom-api = { path = ".", features = ["legacy-role-markings"] }
 axiom-model-gateway = { workspace = true }
 async-trait = { workspace = true }
 axiom-testkit = { workspace = true }

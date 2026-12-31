@@ -148,15 +148,16 @@ jobs:
           docker logs keycloak | tail -100; exit 1
       - name: Provision synthetic e2e users (CI only; realm file untouched)
         # Three synthetic users in ONE synthetic tenant: an ontology admin (draft/publish + demo seed),
-        # an analyst holding the "finance" marking, and a restricted analyst WITHOUT it. Roles named
-        # axiom-marking-<m> are read by crates/api as ontology markings; they are created here only.
+        # an analyst holding the "finance" marking, and a restricted analyst WITHOUT it. Markings come
+        # ONLY from Keycloak groups /axiom-markings/<m> (OD-10, crates/api markings_from_principal); the
+        # dev realm already defines /axiom-markings/finance and the group mapper on axiom-web.
         run: |
           set -euo pipefail
           kc() { docker exec -i keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
           kc config credentials --server http://localhost:8080 --realm master --user ci-admin --password "$KC_ADMIN_PW"
           # Keycloak 26 declarative user profile drops unknown attributes; allow admin-managed ones so axiom_tenant persists.
           kc get users/profile -r axiom | jq '. + {unmanagedAttributePolicy: "ADMIN_EDIT"}' | kc update users/profile -r axiom -f -
-          for role in axiom-ontology-admin axiom-marking-finance; do kc create roles -r axiom -s name="$role"; done
+          kc create roles -r axiom -s name=axiom-ontology-admin
           TENANT="$(cat /proc/sys/kernel/random/uuid)"
           mkuser() { # $1 username, $2 env prefix, rest = realm roles
             local USERNAME="$1" PREFIX="$2"; shift 2
@@ -170,17 +171,12 @@ jobs:
             kc get "users/$UID_" -r axiom --fields username,attributes,requiredActions
             { echo "${PREFIX}_USERNAME=$USERNAME"; echo "${PREFIX}_PASSWORD=$PW"; echo "${PREFIX}_SUB=$UID_"; } >> "$GITHUB_ENV"
           }
-          mkuser e2e.analyst AXIOM_E2E axiom-analyst axiom-marking-finance
-          mkuser e2e.ontology-admin AXIOM_E2E_ADMIN axiom-ontology-admin axiom-analyst axiom-marking-finance
+          mkuser e2e.analyst AXIOM_E2E axiom-analyst
+          mkuser e2e.ontology-admin AXIOM_E2E_ADMIN axiom-ontology-admin axiom-analyst
           mkuser e2e.restricted AXIOM_E2E_RESTRICTED axiom-analyst
-          # Catalog markings come from Keycloak GROUPS (/axiom-markings/<m>, crates/api MARKING_GROUP_PREFIX),
-          # ontology markings from roles (axiom-marking-<m>). CI-only: a group-membership mapper on the
-          # axiom-web client (full path, access token) and /axiom-markings/finance for analyst + admin.
-          kc create groups -r axiom -s name=axiom-markings
-          PGID="$(kc get groups -r axiom -q search=axiom-markings --fields id,name --format csv --noquotes | awk -F, '$2=="axiom-markings"{print $1}' | head -1)"
-          kc create "groups/$PGID/children" -r axiom -s name=finance
-          FGID="$(kc get "groups/$PGID/children" -r axiom --fields id,name --format csv --noquotes | awk -F, '$2=="finance"{print $1}' | head -1)"
-          test -n "$PGID" && test -n "$FGID"
+          # /axiom-markings/finance (from the dev realm export) for analyst + admin: the one marking source.
+          FGID="$(kc get group-by-path/axiom-markings/finance -r axiom | jq -r .id)"
+          test -n "$FGID"
           for u in e2e.analyst e2e.ontology-admin; do
             U="$(kc get users -r axiom -q username="$u" --fields id --format csv --noquotes)"
             kc update "users/$U/groups/$FGID" -r axiom -s realm=axiom -s userId="$U" -s groupId="$FGID" -n
@@ -188,13 +184,10 @@ jobs:
           # Group named by the demo action type's submission criterion (open_exposure_review: account_managers);
           # the e2e admin requests the seeded agent draft (api-host agents_seed.rs).
           kc create groups -r axiom -s name=account_managers
-          AMGID="$(kc get groups -r axiom -q search=account_managers --fields id,name --format csv --noquotes | awk -F, '$2=="account_managers"{print $1}' | head -1)"
+          AMGID="$(kc get group-by-path/account_managers -r axiom | jq -r .id)"
+          test -n "$AMGID"
           AU="$(kc get users -r axiom -q username=e2e.ontology-admin --fields id --format csv --noquotes)"
           kc update "users/$AU/groups/$AMGID" -r axiom -s realm=axiom -s userId="$AU" -s groupId="$AMGID" -n
-          CID="$(kc get clients -r axiom -q clientId=axiom-web --fields id --format csv --noquotes)"
-          kc create "clients/$CID/protocol-mappers/models" -r axiom -s name=groups -s protocol=openid-connect \
-            -s protocolMapper=oidc-group-membership-mapper -s 'config."full.path"=true' -s 'config."claim.name"=groups' \
-            -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' -s 'config."userinfo.token.claim"=false'
           echo "AXIOM_E2E_TENANT=$TENANT" >> "$GITHUB_ENV"
       - name: Start the real axiom-api (loopback) and wait for /healthz
         working-directory: apps/web/e2e/api-host

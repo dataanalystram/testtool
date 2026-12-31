@@ -49,9 +49,10 @@ fn allow_event(rtype: &str, id: impl ToString, action: &str) -> axiom_audit::Aud
     axiom_audit::AuditEvent::new(rtype, Some(id.to_string()), action, axiom_audit::Decision::Allow, axiom_audit::Outcome::Success)
 }
 
-/// Markings come from Keycloak roles named `axiom-marking-<marking>`.
+/// The principal's markings: [`crate::markings_from_principal`] (OD-10: the validated groups
+/// claim `/axiom-markings/<m>`, labels checked). Kept as an alias for existing callers.
 pub fn markings_for(p: &Principal) -> BTreeSet<String> {
-    p.roles.iter().filter_map(|r| r.strip_prefix("axiom-marking-")).map(str::to_string).collect()
+    crate::markings_from_principal(p)
 }
 
 fn sec_for(st: &AppState, p: &Principal) -> SecurityContext {

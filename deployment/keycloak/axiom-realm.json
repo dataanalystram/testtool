@@ -59,6 +59,14 @@
       },
       {
         "name": "axiom-service"
+      },
+      {
+        "name": "axiom-data-steward",
+        "description": "Catalog curation (catalog_asset CRUD) and metric certification"
+      },
+      {
+        "name": "axiom-finance-approver",
+        "description": "Outcome contract approval and value-ledger certification (MFA required)"
       }
     ]
   },
@@ -72,7 +80,23 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "protocol": "openid-connect"
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "true",
+            "claim.name": "groups",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "axiom-web",
@@ -120,6 +144,20 @@
             "userinfo.token.claim": "true",
             "introspection.token.claim": "true",
             "multivalued": "false"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "true",
+            "claim.name": "groups",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
           }
         }
       ],
@@ -224,6 +262,16 @@
         "user.attribute": "upstream_acr",
         "syncMode": "FORCE"
       }
+    }
+  ],
+  "groups": [
+    {
+      "name": "axiom-markings",
+      "subGroups": [
+        {
+          "name": "finance"
+        }
+      ]
     }
   ]
 }

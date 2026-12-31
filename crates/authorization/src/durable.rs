@@ -173,3 +173,57 @@ impl Enforcer {
         sqlx::query_scalar("SELECT axiom.revoke_authz_approval($1)").bind(approval_ref).fetch_one(tx.conn()).await.map_err(store_err)
     }
 }
+
+/// Capability the purge job's bound principal must carry for `axiom.purge_permit_redemptions`.
+pub const PERMIT_PURGE_CAPABILITY: &str = "authz.permit_purge";
+/// Default retention of redeemed-permit rows after the permit's expiry (evidence window), days.
+pub const PERMIT_RETENTION_DEFAULT_DAYS: i64 = 30;
+/// Smallest retention the database accepts (`axiom.purge_permit_redemptions`, migration
+/// 20261231000011), days; rows whose permit expired less than this long ago can never be deleted.
+pub const PERMIT_RETENTION_FLOOR_DAYS: i64 = 1;
+/// Documented schedule of the purge job: once a day per tenant (03:15 UTC), cron syntax.
+pub const PERMIT_PURGE_SCHEDULE: &str = "15 3 * * *";
+
+/// Delete the transaction tenant's redeemed-permit rows whose permit expired more than `retain`
+/// ago. `tx` must be bound to a principal holding [`PERMIT_PURGE_CAPABILITY`]; the database
+/// re-checks it and refuses a retention below [`PERMIT_RETENTION_FLOOR_DAYS`] or above 400 days.
+/// Returns the number of rows deleted.
+pub async fn purge_permit_redemptions(tx: &mut TenantTx, retain: chrono::Duration) -> Result<u64, PermitError> {
+    let secs = i32::try_from(retain.num_seconds()).map_err(|_| PermitError::OperationMismatch("retention"))?;
+    let n: i64 =
+        sqlx::query_scalar("SELECT axiom.purge_permit_redemptions($1)").bind(secs).fetch_one(tx.conn()).await.map_err(store_err)?;
+    Ok(u64::try_from(n).unwrap_or(0))
+}
+
+/// Outcome of one purge run over several tenants.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PurgeReport {
+    /// Rows deleted per tenant that was purged.
+    pub purged: Vec<(axiom_tenancy::TenantId, u64)>,
+    /// Tenants whose purge failed (the run continues with the next tenant).
+    pub failed: Vec<(axiom_tenancy::TenantId, String)>,
+}
+
+/// The scheduled purge job ([`PERMIT_PURGE_SCHEDULE`]): for each tenant (from the operator's
+/// tenant registry; the runtime role cannot list tenants), one tenant-bound transaction as the
+/// system principal `job:permit-purge` with [`PERMIT_PURGE_CAPABILITY`], committed per tenant.
+pub async fn run_permit_purge(tdb: &axiom_tenancy::TenantDb, tenants: &[axiom_tenancy::TenantId], retain: chrono::Duration) -> PurgeReport {
+    use axiom_tenancy::{ActorType, BoundPrincipal, TenantContext};
+    let mut report = PurgeReport::default();
+    for t in tenants {
+        let ctx = TenantContext::new(*t, "job:permit-purge", ActorType::System, format!("permit-purge-{}", uuid::Uuid::new_v4().simple()));
+        let principal = BoundPrincipal::new("job:permit-purge", ActorType::System, false).with_capability(PERMIT_PURGE_CAPABILITY);
+        let outcome = async {
+            let mut tx = tdb.begin_as(&ctx, &principal).await.map_err(|e| e.to_string())?;
+            let n = purge_permit_redemptions(&mut tx, retain).await.map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(|e| e.to_string())?;
+            Ok::<u64, String>(n)
+        }
+        .await;
+        match outcome {
+            Ok(n) => report.purged.push((*t, n)),
+            Err(e) => report.failed.push((*t, e)),
+        }
+    }
+    report
+}
