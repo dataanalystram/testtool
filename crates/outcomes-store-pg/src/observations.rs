@@ -18,9 +18,9 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::{Error, MAX_ROWS, bounded, class_of, dec, definitions, label_of, set_of, vec_of};
+use crate::{Error, MAX_ROWS, bounded, class_of, dec, definitions, label_of, set_of, vec_of, visibility};
 
-const COLS: &str = "id, outcome_name, outcome_version, series, value::text AS value, label, complete, observed_at, metric_name,
+const COLS: &str = "id, outcome_name, outcome_version, series, value::text AS value, label, complete, exact, observed_at, metric_name,
     metric_version, metric_sha256, markings, clearance, evidence, measured_by";
 
 fn from_row(r: &PgRow) -> Result<Observation, Error> {
@@ -37,6 +37,7 @@ fn from_row(r: &PgRow) -> Result<Observation, Error> {
         value: dec(&value)?,
         label: label_of(&label)?,
         complete: r.try_get("complete")?,
+        exact: r.try_get("exact")?,
         observed_at: r.try_get("observed_at")?,
         metric: r.try_get("metric_name")?,
         metric_version: r.try_get("metric_version")?,
@@ -91,8 +92,8 @@ pub async fn measure(conn: &mut PgConnection, sec: &SecurityContext, name: &str,
             let evidence: Vec<Uuid> = reading.evidence.iter().copied().take(256).collect();
             let row = sqlx::query(sql!(
                 "INSERT INTO axiom.outcome_observations (outcome_name, outcome_version, series, value, label, complete, metric_name,
-                     metric_version, metric_sha256, markings, clearance, evidence, measured_by)
-                 VALUES ($1, $2, $3, $4::numeric, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING {COLS}"
+                     metric_version, metric_sha256, markings, clearance, evidence, measured_by, exact)
+                 VALUES ($1, $2, $3, $4::numeric, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING {COLS}"
             ))
             .bind(&ov.name)
             .bind(ov.version)
@@ -107,6 +108,7 @@ pub async fn measure(conn: &mut PgConnection, sec: &SecurityContext, name: &str,
             .bind(classification_str(sec.subject.clearance))
             .bind(evidence)
             .bind(&sec.subject.id)
+            .bind(reading.exact)
             .fetch_one(&mut *conn)
             .await?;
             stored = Some(from_row(&row)?);
@@ -118,12 +120,16 @@ pub async fn measure(conn: &mut PgConnection, sec: &SecurityContext, name: &str,
 
 /// Observations of one outcome version the reader may see, oldest first.
 pub async fn visible_for(conn: &mut PgConnection, r: &Reader, name: &str, version: i32) -> Result<Vec<Observation>, Error> {
+    let (held, levels) = visibility(r);
     let rows = sqlx::query(sql!(
-        "SELECT {COLS} FROM axiom.outcome_observations WHERE outcome_name = $1 AND outcome_version = $2 ORDER BY observed_at, id LIMIT $3"
+        "SELECT {COLS} FROM axiom.outcome_observations WHERE outcome_name = $1 AND outcome_version = $2
+             AND markings <@ $4::text[] AND clearance = ANY($5::text[]) ORDER BY observed_at, id LIMIT $3"
     ))
     .bind(name)
     .bind(version)
     .bind(MAX_ROWS + 1)
+    .bind(held)
+    .bind(levels)
     .fetch_all(&mut *conn)
     .await?;
     let rows = bounded(rows, "observations")?;

@@ -145,8 +145,21 @@ pub(crate) fn printable(s: &str, min: usize, max: usize) -> bool {
 }
 
 /// Hard cap on rows read for one outcome (observations, actions, recommendations, entries).
-/// Reading more fails instead of computing over a partial history.
+/// Reading more fails instead of computing over a partial history. The cap counts only rows the
+/// reader may see: the visibility rule (markings held, clearance at most the reader's) is applied
+/// in SQL before the LIMIT (and again in Rust), so a refusal reveals nothing about hidden rows.
 pub const MAX_ROWS: i64 = 10_000;
+
+/// The SQL form of the reader visibility rule: `markings <@ $held AND clearance = ANY($levels)`.
+pub(crate) fn visibility(r: &Reader) -> (Vec<String>, Vec<String>) {
+    use axiom_outcomes::observe::classification_str;
+    let levels = [Classification::Public, Classification::Internal, Classification::Confidential, Classification::Restricted]
+        .into_iter()
+        .filter(|c| *c <= r.clearance)
+        .map(|c| classification_str(c).to_string())
+        .collect();
+    (r.markings.iter().cloned().collect(), levels)
+}
 
 pub(crate) fn bounded<T>(rows: Vec<T>, what: &str) -> Result<Vec<T>, Error> {
     if i64::try_from(rows.len()).unwrap_or(i64::MAX) > MAX_ROWS {
