@@ -518,6 +518,8 @@ dependencies = [
  "axiom-authorization",
  "axiom-evidence",
  "axiom-identity",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
  "axiom-tenancy",
  "axiom-testkit",
  "axum",
