@@ -736,6 +736,17 @@ impl PubSubQueue {
         .await
         .map(|_| ())
     }
+
+    /// Negative acknowledgement: hand the message back for redelivery now instead of waiting for
+    /// its ack deadline. Implemented as `modifyAckDeadline` with `ackDeadlineSeconds: 0`, the
+    /// documented way to nack over REST
+    /// (https://cloud.google.com/pubsub/docs/reference/rest/v1/projects.subscriptions/modifyAckDeadline:
+    /// "0 ... will make the message immediately available for redelivery"; Google notes delivery
+    /// timing is best-effort). floci-gcp 0.16.0 routes a 0 deadline straight to its nack path.
+    pub async fn nack(&self, queue: &str, receipt: &str) -> CloudResult<()> {
+        validate_pubsub_id(queue)?;
+        self.modify_ack_deadline(queue, &[receipt.to_string()], 0).await
+    }
 }
 
 #[async_trait]
