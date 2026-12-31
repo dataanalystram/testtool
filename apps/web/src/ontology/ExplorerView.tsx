@@ -43,7 +43,7 @@ export function ExplorerView() {
   const dq = useDebounced(q.trim(), 250);
   const [favs, setFavs] = useState<string[]>(readFavs);
   const inputId = useId();
-  const types = onto.data?.definition?.object_types ?? [];
+  const types = useMemo(() => onto.data?.definition?.object_types ?? [], [onto.data]);
   const idx = typeIndex(onto.data?.definition);
   const counts = useQuery({ queryKey: ["ontology", "counts"], queryFn: ({ signal }) => api.counts(signal) });
   const results = useQuery({
