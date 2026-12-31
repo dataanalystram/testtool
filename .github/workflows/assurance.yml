@@ -1,0 +1,139 @@
+# M9 continuous assurance (owner: workstream K, axiom-ws-assurance).
+#
+# Called from ci-stage-a (`uses: ./.github/workflows/assurance.yml`) after its test job, so it runs
+# for every push / PR that runs Stage A, inside the same workflow run (it can read the
+# evidence-stage-a artifact of that run). Third-party actions pinned by full commit SHA; binaries
+# checksum-verified. Readiness evidence only - not a certification.
+#
+#   control-checks   continuous control checks -> evidence records (suite assurance-controls):
+#                    static RLS coverage, migration register, gitleaks, cargo audit, npm audit,
+#                    CycloneDX SBOM (Rust + npm), licence policy (cargo deny + npm policy),
+#                    forbidden-name guard on added lines (hashed list; names never committed)
+#   readiness-report Stage A evidence + control-check evidence -> hash-chained evidence ledger
+#                    (HMAC-sealed when the ledger key secret is set) -> control status over the
+#                    201-control matrix -> readiness report (JSON + Markdown) artifact
+name: assurance
+
+on:
+  workflow_call:
+    secrets:
+      AXIOM_ASSURANCE_LEDGER_KEY:
+        required: false
+      AXIOM_FORBIDDEN_NAMES:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  control-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: cargo-audit,cargo-deny
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: gitleaks 8.30.1 (checksum-verified)
+        run: |
+          curl -fsSLo gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gl.tgz" | sha256sum -c -
+          tar -xzf gl.tgz gitleaks
+          rm gl.tgz
+      - name: CycloneDX SBOM (Rust Cargo.lock + npm package-lock.json) via syft
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: assurance-out/sbom.cdx.json
+          upload-artifact: false
+      - name: Control checks (each writes one evidence record; none stops the others)
+        env:
+          AXIOM_FORBIDDEN_NAMES: ${{ secrets.AXIOM_FORBIDDEN_NAMES }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -u
+          out=assurance-out
+          c="python3 tools/assurance/control_checks.py"
+          $c rls-static --out "$out"
+          $c migrations --out "$out"
+          $c names --out "$out" --base "${BASE_SHA:-}"
+          $c secrets --out "$out" --gitleaks ./gitleaks
+          $c deps-cargo --out "$out"
+          $c deps-npm --out "$out"
+          $c licenses-cargo --out "$out"
+          $c licenses-npm --out "$out"
+          $c sbom --out "$out" --file "$out/sbom.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-assurance-controls
+          path: assurance-out/
+          if-no-files-found: error
+      - name: Gate (a failed control check fails this job; skips are listed, never passed)
+        run: python3 tools/assurance/control_checks.py gate --out assurance-out
+
+  readiness-report:
+    needs: [control-checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Download Stage A evidence of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: evidence-stage-a
+          path: art/stage-a
+      - name: Download control-check evidence of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: evidence-assurance-controls
+          path: art/assurance-controls
+      - name: Build evidence ledger + readiness report
+        env:
+          AXIOM_ASSURANCE_LEDGER_KEY: ${{ secrets.AXIOM_ASSURANCE_LEDGER_KEY }}
+        run: |
+          mkdir -p art/stage-a art/assurance-controls
+          find art -name '*.jsonl' -printf '%p %s bytes\n'
+          cargo run -p axiom-assurance --locked --quiet -- report \
+            --matrix compliance/control_matrix.csv \
+            --overlay compliance/assurance/control_overlay.csv \
+            --map compliance/assurance/evidence_map.csv \
+            --ai-register compliance/assurance/ai_register.json \
+            --evidence art/stage-a --evidence art/assurance-controls \
+            --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --out readiness-out
+          cargo run -p axiom-assurance --locked --quiet -- verify \
+            --ledger readiness-out/evidence-ledger.jsonl --report readiness-out/readiness.json
+          {
+            echo "## Readiness evidence — not a certification"
+            echo
+            echo "Evidence ledger head: \`$(python3 -c 'import json;print(json.load(open("readiness-out/readiness.json"))["ledger"]["head"])')\`"
+            echo
+            sed -n '/^## Test evidence/,/^## Framework/p' readiness-out/READINESS.md | sed '$d'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: readiness-report
+          path: readiness-out/
+          if-no-files-found: error

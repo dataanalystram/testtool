@@ -621,6 +621,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-assurance"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "axiom-agents",
+ "axiom-contracts",
+ "chrono",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+]
+
+[[package]]
 name = "axiom-audit"
 version = "0.1.0"
 dependencies = [
