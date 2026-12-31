@@ -112,6 +112,9 @@ pub async fn bind_mfa_direct_grant(http: &Client, base: &str, admin: &str, realm
             .await;
     assert!(s.is_success(), "copy direct grant flow: {s}");
     let (_, execs) = kc_admin(http, base, admin, realm, Method::GET, &format!("/authentication/flows/{MFA_FLOW}/executions"), None).await;
+    // `default.reference.maxAge` must be set: Keycloak's AmrUtils.isAmrValid keeps a reference only
+    // while `authTime + maxAge >= now` (default maxAge 0), so without it `amr` silently loses `otp`
+    // whenever the token is minted in a later second than the OTP step (flaky mfa=false).
     for e in execs.as_array().cloned().unwrap_or_default() {
         let reference = match e["providerId"].as_str() {
             Some("direct-grant-validate-password") => "pwd",
@@ -126,7 +129,7 @@ pub async fn bind_mfa_direct_grant(http: &Client, base: &str, admin: &str, realm
             realm,
             Method::POST,
             &format!("/authentication/executions/{id}/config"),
-            Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference}})),
+            Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference, "default.reference.maxAge": "300"}})),
         )
         .await;
         assert!(s.is_success(), "execution reference {reference}: {s}");
