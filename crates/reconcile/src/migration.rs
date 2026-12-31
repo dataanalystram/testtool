@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use axiom_authorization::Classification;
 use axiom_ontology::model::{DataType, OntologyDefinition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -313,6 +314,12 @@ fn order(spec: &MigrationSpec) -> Result<Vec<String>, String> {
 pub struct Existing {
     pub entity_id: String,
     pub properties: BTreeMap<String, Value>,
+    /// The record's own labels (a plan that shows its values carries them).
+    pub classification: Classification,
+    pub markings: BTreeSet<String>,
+    /// Further VISIBLE records that share this key (0 = unique). A row matching an ambiguous key
+    /// is an explicit error, never a silent pick.
+    pub also_matching: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -359,6 +366,8 @@ pub struct MappingQuality {
     pub unchanged: u64,
     pub error: u64,
     pub duplicate_keys: u64,
+    /// Rows whose key matches more than one existing (visible) target record.
+    pub duplicate_target_keys: u64,
     pub missing_keys: u64,
     pub unresolved_lookups: u64,
     pub fields: BTreeMap<String, FieldQuality>,
@@ -373,12 +382,18 @@ pub struct DryRunReport {
     pub execution: &'static str,
 }
 
-fn key_str(v: Option<&Value>) -> Option<String> {
-    match v? {
+/// The one key normalisation for source rows AND stored target records: a trimmed non-empty
+/// string, or a number's canonical text. Anything else has no key.
+pub fn normalize_key(v: &Value) -> Option<String> {
+    match v {
         Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Value::Number(n) => Some(n.to_string()),
         _ => None,
     }
+}
+
+fn key_str(v: Option<&Value>) -> Option<String> {
+    normalize_key(v?)
 }
 
 fn convert(t: &Transform, v: Option<&Value>, dt: Option<&DataType>) -> Result<Value, String> {
@@ -516,8 +531,14 @@ pub fn dry_run(
                 }
             }
             let current = key.as_ref().and_then(|k| ex.get(k));
+            if let (Some(c), Some(k)) = (current, &key)
+                && c.also_matching > 0
+            {
+                q.duplicate_target_keys += 1;
+                errors.push(format!("key {k} matches {} existing {} records", c.also_matching + 1, m.target_object_type));
+            }
             let (action, changes, entity_id) = if !errors.is_empty() {
-                (RowAction::Error, BTreeMap::new(), current.map(|c| c.entity_id.clone()))
+                (RowAction::Error, BTreeMap::new(), current.filter(|c| c.also_matching == 0).map(|c| c.entity_id.clone()))
             } else if let Some(c) = current {
                 let changes: BTreeMap<String, Change> = target
                     .iter()

@@ -40,6 +40,32 @@ pub struct SourceRecord {
     pub markings: BTreeSet<String>,
 }
 
+/// The ONE visibility function every store path uses: the reader's view of one stored record
+/// (`None` = hidden, retired or not current), with the properties the reader may see and the
+/// names of redacted properties. Reconciliation inputs, run coverage and the RC-P1 property test
+/// all go through it, so "hidden == missing" is the same rule everywhere.
+pub fn reader_view(
+    sec: &axiom_ontology::security::SecurityContext,
+    def: Option<&axiom_ontology::model::OntologyDefinition>,
+    o: &axiom_ontology::security::ObjectRecord,
+    source_id: Option<String>,
+) -> Option<(SourceRecord, Vec<String>)> {
+    if !sec.is_current(o.valid_from, o.valid_to, sec.now) {
+        return None;
+    }
+    let v = sec.present(o, def)?;
+    Some((
+        SourceRecord {
+            entity_id: o.id,
+            source_id,
+            properties: v.object.properties,
+            classification: Classification::parse(&o.classification).unwrap_or(Classification::Restricted),
+            markings: o.markings.iter().cloned().collect(),
+        },
+        v.redacted_fields,
+    ))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FindingKind {

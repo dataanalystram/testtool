@@ -433,6 +433,9 @@ mappings:
             Existing {
                 entity_id: "00000000-0000-0000-0000-000000000002".into(),
                 properties: [("contract_no".to_string(), json!("C-002")), ("total".to_string(), json!(2500.0))].into_iter().collect(),
+                classification: Classification::Internal,
+                markings: BTreeSet::new(),
+                also_matching: 0,
             },
         );
         existing.insert("contracts".to_string(), ex);
