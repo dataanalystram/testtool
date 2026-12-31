@@ -1101,3 +1101,65 @@ async fn compensation_is_version_checked_and_authorised_per_edit() {
         ),
     );
 }
+
+/// M0.5: a worker process with NO model provider claims only `execute` jobs. Its enforcer is
+/// fresh (another process): the tenant policy without agent profiles, then the durable profiles
+/// hydrated from `axiom.agent_policy_profiles` (what registration writes). The approved draft
+/// executes exactly once; a queued `plan` job is left for a planning worker.
+#[tokio::test]
+async fn execute_only_worker_runs_approved_drafts_without_a_model() {
+    use axiom_authorization::profiles::{AGENT_PROFILE_CAPABILITY, put_agent_profile};
+    let env = setup().await;
+    let (_, d) = planned_draft(&env).await;
+    let customer = Uuid::parse_str(d.parameters["customer"].as_str().unwrap()).unwrap();
+    let (before, v0) = customer_health(&env, customer).await;
+    approve(&env, &d, &bob(env.t)).await.unwrap();
+    let pending_run = start_run(&env, "Customer November looks at risk; propose a health score of 35.").await;
+
+    // The durable profile, written by an MFA human holding the profile capability.
+    let profile = env.enforcer.policy_for(env.t).agents.get(AGENT_ID).cloned().unwrap();
+    let bp = BoundPrincipal::new("bob", ActorType::Human, true).with_capability(AGENT_PROFILE_CAPABILITY);
+    let mut tx = env.db.tdb.begin_as(&tctx(env.t, "bob", ActorType::Human), &bp).await.unwrap();
+    put_agent_profile(&mut tx, &profile, None).await.unwrap();
+    tx.commit().await.unwrap();
+
+    // A fresh enforcer that does not know the agent cannot execute: the profile comes only from
+    // hydration.
+    let fresh = Enforcer::new();
+    let mut p = (*env.enforcer.policy_for(env.t)).clone();
+    p.agents.clear();
+    fresh.bootstrap_policy(p).unwrap();
+    let unknown_before = !fresh.policy_for(env.t).agents.contains_key(AGENT_ID);
+    let mut tx = as_service(&env.db, env.t).await;
+    fresh.hydrate_agent_profiles(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    let known_after = fresh.policy_for(env.t).agents.contains_key(AGENT_ID);
+
+    let mut w = Worker::execute_only(env.db.tdb.clone(), fresh, "w-exec-only");
+    w.retry_base = Duration::from_millis(10);
+    let out = w.run_until_idle(env.t, 5).await.unwrap();
+    let (after, v1) = customer_health(&env, customer).await;
+    let d2 = draft(&env, d.id).await;
+    let plan_queued: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.agent_jobs WHERE ref_id = $1 AND kind = 'plan' AND status = 'queued'")
+        .bind(pending_run)
+        .fetch_one(&env.db.admin)
+        .await
+        .unwrap();
+    record(
+        "AG-PG-M05-execute-only-worker",
+        "an execute-only worker (no model provider, profiles hydrated from the durable store) executes the approved draft once and leaves the plan job queued",
+        unknown_before
+            && known_after
+            && out.len() == 1
+            && matches!(out.first(), Some(Processed::Executed { .. }))
+            && before != 35
+            && after == 35
+            && v1 == v0 + 1
+            && d2.status == DraftStatus::Executed
+            && plan_queued == 1,
+        format!(
+            "unknown_before={unknown_before} known_after={known_after} out={out:?} health {before}->{after} v={v0}->{v1} status={:?} plan_queued={plan_queued}",
+            d2.status
+        ),
+    );
+}
