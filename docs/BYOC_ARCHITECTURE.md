@@ -41,3 +41,22 @@ GCP and Azure adapters are not written yet ([BUILD_ROADMAP.md](BUILD_ROADMAP.md)
 
 Data export uses documented formats from the customer's own database and buckets. The EU Data
 Act exit-timeline wording is pending counsel review (open decision).
+
+## Control-plane / data-plane profile (implemented, emulator-verified)
+
+Status 31 Dec 2026 (PR #8). The separation above is enforced in code, not only described:
+
+* `axiom_cloud::byoc::ControlPlaneReport` is the only data-plane -> control-plane message type:
+  allowlisted keys, typed values, 4 KiB cap, deny by default (unit + property tests).
+* The same BYOC scenario runs on Floci AWS, floci-gcp and floci-az (`tests/cloud-e2e/tests/byoc_portability.rs`):
+  tenant data encrypted with the tenant key, stored, queued, read back; the control-plane report
+  carries no plaintext, ciphertext, secret value, object key or key id; exporting the record is
+  refused; outcomes are identical across the three clouds.
+* Credentials: workload identity / OIDC federation only, token lifetime <= 1 h; BYOC profiles
+  refuse static and dummy keys at startup.
+* Infrastructure: owner-applied bootstrap (trust, IAM, guardrails) vs approval-gated deploy
+  stack; upgrade path verified on Floci AWS (no delete/replace, data intact).
+
+Procedure: [BYOC_DEPLOY_UPGRADE.md](BYOC_DEPLOY_UPGRADE.md). Evidence: [CLOUD_EVIDENCE.md](CLOUD_EVIDENCE.md).
+Real-cloud proof of IAM, network isolation and key custody remains a separate, owner-authorised
+release gate.

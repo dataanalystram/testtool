@@ -6,8 +6,9 @@
 #   2. the owner creates GitHub environments `gcp-sandbox-plan` and `gcp-sandbox` and gives
 #      `gcp-sandbox` a required reviewer (and "prevent self-review"); the apply / destroy jobs
 #      bind to it, so every real change waits for a named human approval;
-#   3. the owner creates the sandbox project, Workload Identity pool/provider and deployer service
-#      account (bootstrap in the plan), and sets the environment variables below. There are no
+#   3. the owner creates the sandbox project, applies infrastructure/tofu/gcp-sandbox-bootstrap
+#      (Workload Identity pool/provider, deployer/planner/runtime service accounts) with their own
+#      credentials, and sets the environment variables below. There are no
 #      service-account keys anywhere: GitHub OIDC -> Workload Identity Federation -> short-lived
 #      token for one service account, valid only for jobs in the `gcp-sandbox*` environments on
 #      the main branch of this repository (by immutable repository id).
@@ -29,7 +30,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TOFU_DIR: infrastructure/tofu/gcp-sandbox
+  # Only the DEPLOY stack is managed here. The bootstrap stack (infrastructure/tofu/gcp-sandbox-bootstrap:
+  # federation, service accounts, IAM, org policy, budget) is applied once by the owner with their
+  # own short-lived credentials, so this workflow's identity can never widen its own access.
+  TOFU_DIR: infrastructure/tofu/gcp-sandbox-deploy
 
 jobs:
   gate:
@@ -76,8 +80,7 @@ jobs:
       - name: tofu plan (read-only identity)
         env:
           TF_VAR_project_id: ${{ vars.GCP_SANDBOX_PROJECT }}
-          TF_VAR_billing_account: ${{ vars.GCP_SANDBOX_BILLING_ACCOUNT }}
-          TF_VAR_github_repository_id: ${{ github.repository_id }}
+          TF_VAR_runtime_service_account: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
           TF_VAR_expires_at: ${{ vars.GCP_SANDBOX_EXPIRES_AT }}
           TF_VAR_owner_label: ${{ vars.GCP_SANDBOX_OWNER }}
           STATE_BUCKET: ${{ vars.GCP_SANDBOX_STATE_BUCKET }}
@@ -159,8 +162,7 @@ jobs:
         if: steps.ttl.outputs.expired == 'true'
         env:
           TF_VAR_project_id: ${{ vars.GCP_SANDBOX_PROJECT }}
-          TF_VAR_billing_account: ${{ vars.GCP_SANDBOX_BILLING_ACCOUNT }}
-          TF_VAR_github_repository_id: ${{ github.repository_id }}
+          TF_VAR_runtime_service_account: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
           TF_VAR_expires_at: ${{ vars.GCP_SANDBOX_EXPIRES_AT }}
           TF_VAR_owner_label: ${{ vars.GCP_SANDBOX_OWNER }}
           STATE_BUCKET: ${{ vars.GCP_SANDBOX_STATE_BUCKET }}

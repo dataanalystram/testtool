@@ -18,6 +18,8 @@
 //! Client-supplied tenant ids (header `x-axiom-tenant`) must equal the token's tenant or the
 //! request is refused; client-supplied roles are never read.
 
+mod ontology;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -134,6 +136,9 @@ pub(crate) struct Inner {
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) inner: Arc<Inner>,
+    /// Deployment profile. `None` (the default) counts as non-local: profile-gated routes such
+    /// as the synthetic demo seed are not mounted.
+    profile: Option<axiom_config::Profile>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -144,7 +149,20 @@ impl std::fmt::Debug for AppState {
 
 impl AppState {
     pub fn new(validator: TokenValidator, enforcer: Enforcer, tdb: TenantDb, limits: RateLimits) -> Self {
-        Self { inner: Arc::new(Inner { validator, enforcer, tdb, limiter: RateLimiter { limits, buckets: Mutex::new(HashMap::new()) } }) }
+        Self {
+            inner: Arc::new(Inner { validator, enforcer, tdb, limiter: RateLimiter { limits, buckets: Mutex::new(HashMap::new()) } }),
+            profile: None,
+        }
+    }
+    /// Declare the deployment profile (from `axiom_config::Config`). Only local profiles mount the
+    /// synthetic demo routes; staging, production and BYOC never do.
+    pub fn with_profile(mut self, profile: axiom_config::Profile) -> Self {
+        self.profile = Some(profile);
+        self
+    }
+    /// Whether local-only demo routes may be mounted.
+    pub(crate) fn demo_routes_enabled(&self) -> bool {
+        self.profile.is_some_and(axiom_config::Profile::is_local)
     }
     pub fn enforcer(&self) -> &Enforcer {
         &self.inner.enforcer
@@ -158,6 +176,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities", post(create_entity))
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
+        .merge(ontology::routes(state.demo_routes_enabled()))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))

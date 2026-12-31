@@ -535,8 +535,11 @@ version = "0.1.0"
 dependencies = [
  "axiom-audit",
  "axiom-authorization",
+ "axiom-config",
  "axiom-evidence",
  "axiom-identity",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
  "axiom-tenancy",
  "axiom-testkit",
  "axum",
@@ -593,9 +596,11 @@ name = "axiom-cloud"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axiom-config",
  "axiom-evidence",
  "bytes",
  "chrono",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror",
@@ -656,6 +661,7 @@ dependencies = [
  "axiom-tenancy",
  "axiom-testkit",
  "base64 0.22.1",
+ "bytes",
  "reqwest",
  "serde_json",
  "sqlx",
@@ -831,6 +837,52 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-ontology"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-config",
+ "axiom-contracts",
+ "chrono",
+ "hex",
+ "proptest",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-ontology-store-pg"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-config",
+ "axiom-contracts",
+ "axiom-evidence",
+ "axiom-ontology",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "thiserror",
+ "tokio",
  "uuid",
 ]
 
