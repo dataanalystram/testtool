@@ -29,6 +29,7 @@ members = [
     "crates/model-gateway",
     "crates/agents",
     "crates/agents-store-pg",
+    "crates/assurance",
     "tests/recovery",
     "tests/cloud-e2e",
 ]
@@ -69,6 +70,7 @@ axiom-outcomes-store-pg = { path = "crates/outcomes-store-pg" }
 axiom-model-gateway = { path = "crates/model-gateway" }
 axiom-agents = { path = "crates/agents" }
 axiom-agents-store-pg = { path = "crates/agents-store-pg" }
+axiom-assurance = { path = "crates/assurance" }
 
 # external (versions resolved and locked in Cargo.lock; see docs/TECH_STACK.md)
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "net", "signal"] }

@@ -31,6 +31,7 @@ pub mod revocation;
 pub use revocation::RevocationHub;
 
 mod agents;
+mod assurance;
 mod catalog;
 mod intelligence;
 mod ontology;
@@ -191,6 +192,8 @@ pub struct AppState {
     /// Deployment profile. `None` (the default) counts as non-local: profile-gated routes such
     /// as the synthetic demo seed are not mounted.
     profile: Option<axiom_config::Profile>,
+    /// Verified readiness report served read-only by `/api/v1/assurance/...` (absent: 503).
+    assurance: Option<Arc<axiom_assurance::Report>>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -205,7 +208,15 @@ impl AppState {
             inner: Arc::new(Inner { validator, enforcer, tdb, limiter: RateLimiter { limits, buckets: Mutex::new(HashMap::new()) } }),
             revocation: None,
             profile: None,
+            assurance: None,
         }
+    }
+    /// Serve a readiness report on `/api/v1/assurance/...`. Load it with
+    /// `axiom_assurance::Report::load_verified` (ledger hash chain, MAC when keyed, report-ledger
+    /// binding) before handing it over. Readiness evidence, never a certification.
+    pub fn with_assurance_report(mut self, report: axiom_assurance::Report) -> Self {
+        self.assurance = Some(Arc::new(report));
+        self
     }
     /// Accept Keycloak back-channel logout tokens. The hub's [`axiom_identity::RevocationSet`]
     /// must be the revocation list the [`TokenValidator`] was built with.
@@ -240,6 +251,7 @@ pub fn router(state: AppState) -> Router {
         .merge(intelligence::routes())
         .merge(outcomes::routes())
         .merge(agents::routes())
+        .merge(assurance::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
     // Merged AFTER the authentication layer was applied, so that layer does not wrap it.
