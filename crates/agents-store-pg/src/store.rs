@@ -138,7 +138,7 @@ pub async fn steps(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<StepRow>, Stor
         .fetch_all(tx.conn())
         .await?;
     rows.iter()
-        .map(|r| {
+        .map(|r| -> Result<StepRow, StoreError> {
             Ok(StepRow {
                 idx: r.try_get("idx")?,
                 kind: r.try_get("kind")?,
@@ -409,7 +409,7 @@ pub async fn draft_events(tx: &mut TenantTx, id: Uuid) -> Result<Vec<Value>, Sto
         .fetch_all(tx.conn())
         .await?;
     rows.iter()
-        .map(|r| {
+        .map(|r| -> Result<Value, StoreError> {
             let at: DateTime<Utc> = r.try_get("at")?;
             Ok(serde_json::json!({
                 "event": r.try_get::<String, _>("event")?,
