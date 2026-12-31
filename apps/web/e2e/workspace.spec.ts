@@ -173,6 +173,8 @@ test("analyst: Home triage feed on GET /api/v1/feed — server Signal/Noise rule
     .toBe("done");
 
   // A failing write is rolled back: the row comes back and the server's problem is shown.
+  const back = page.getByTestId("feed-detail").getByRole("button", { name: "← Back to feed" });
+  if (await back.isVisible()) await back.click(); // phones: back to the list first
   const remaining = await rows.count();
   if (remaining > 0) {
     await page.route("**/api/v1/feed/*/done", (r) =>
