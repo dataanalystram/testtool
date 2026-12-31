@@ -197,6 +197,19 @@ fn yes() -> bool {
     true
 }
 
+/// A business event type: something that happened to one object at a point in time
+/// (e.g. `invoice_overdue`). Event instances are append-only facts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventType {
+    pub api_name: String,
+    #[serde(default)]
+    pub display_name: String,
+    /// Object type the event is about.
+    pub subject: String,
+    #[serde(default)]
+    pub payload: Vec<PropertyDef>,
+}
+
 /// A complete ontology definition (one version).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OntologyDefinition {
@@ -212,6 +225,10 @@ pub struct OntologyDefinition {
     pub action_types: Vec<ActionType>,
     #[serde(default)]
     pub functions: Vec<FunctionContract>,
+    /// Omitted from serialisation when empty so definitions stored before event types existed
+    /// keep their integrity hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_types: Vec<EventType>,
 }
 
 impl OntologyDefinition {
@@ -220,6 +237,9 @@ impl OntologyDefinition {
     }
     pub fn link_type(&self, name: &str) -> Option<&LinkType> {
         self.link_types.iter().find(|l| l.api_name == name)
+    }
+    pub fn event_type(&self, name: &str) -> Option<&EventType> {
+        self.event_types.iter().find(|e| e.api_name == name)
     }
     pub fn shared_property(&self, name: &str) -> Option<&PropertyDef> {
         self.shared_properties.iter().find(|p| p.api_name == name)

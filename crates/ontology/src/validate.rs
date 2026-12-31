@@ -72,6 +72,14 @@ pub fn validate_definition(d: &OntologyDefinition) -> Vec<Issue> {
     unique("link_type", d.link_types.iter().map(|l| &l.api_name), &mut out);
     unique("action_type", d.action_types.iter().map(|a| &a.api_name), &mut out);
     unique("function", d.functions.iter().map(|f| &f.api_name), &mut out);
+    unique("event_type", d.event_types.iter().map(|e| &e.api_name), &mut out);
+    for e in &d.event_types {
+        let path = format!("event_type:{}", e.api_name);
+        if d.object_type(&e.subject).is_none() {
+            out.push(issue(&path, format!("unknown subject object type {}", e.subject)));
+        }
+        check_props(&path, &e.payload, &mut out);
+    }
     check_props("shared_properties", &d.shared_properties, &mut out);
 
     for i in &d.interfaces {
@@ -198,6 +206,30 @@ pub fn validate_instance(d: &OntologyDefinition, object_type: &str, props: &Map<
             None | Some(Value::Null) => {}
             Some(v) if !value_matches(&p.data_type, v) => {
                 out.push(issue(format!("{object_type}.{}", p.api_name), format!("value does not match {:?}", p.data_type)))
+            }
+            Some(_) => {}
+        }
+    }
+    out
+}
+
+/// Validate an event payload against its event type (the subject's type is checked by the store).
+pub fn validate_event(d: &OntologyDefinition, event_type: &str, payload: &Map<String, Value>) -> Vec<Issue> {
+    let Some(e) = d.event_type(event_type) else {
+        return vec![issue(event_type, "unknown event type")];
+    };
+    let mut out = Vec::new();
+    for k in payload.keys() {
+        if !e.payload.iter().any(|p| &p.api_name == k) {
+            out.push(issue(format!("{event_type}.{k}"), "unknown payload field"));
+        }
+    }
+    for p in &e.payload {
+        match payload.get(&p.api_name) {
+            None | Some(Value::Null) if p.required => out.push(issue(format!("{event_type}.{}", p.api_name), "required payload field missing")),
+            None | Some(Value::Null) => {}
+            Some(v) if !value_matches(&p.data_type, v) => {
+                out.push(issue(format!("{event_type}.{}", p.api_name), format!("value does not match {:?}", p.data_type)))
             }
             Some(_) => {}
         }

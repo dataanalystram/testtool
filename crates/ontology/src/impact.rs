@@ -33,6 +33,9 @@ pub fn elements(d: &OntologyDefinition) -> BTreeMap<String, Value> {
     for f in &d.functions {
         m.insert(format!("function:{}", f.api_name), j(f));
     }
+    for ev in &d.event_types {
+        m.insert(format!("event_type:{}", ev.api_name), j(ev));
+    }
     m
 }
 
@@ -80,6 +83,9 @@ pub fn dependencies(d: &OntologyDefinition) -> Vec<(String, String)> {
         for l in &f.traverses {
             e.push((me.clone(), format!("link_type:{l}")));
         }
+    }
+    for ev in &d.event_types {
+        e.push((format!("event_type:{}", ev.api_name), format!("object_type:{}", ev.subject)));
     }
     e
 }
