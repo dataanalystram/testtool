@@ -6,7 +6,7 @@
 
 use axiom_assurance::ingest::{Ingested, ingest_text};
 use axiom_assurance::ledger::SignatureCheck;
-use axiom_assurance::mapping::{Declared, EvidenceMap, Overlay};
+use axiom_assurance::mapping::{Coverage, Declared, EvidenceMap, Overlay};
 use axiom_assurance::matrix::Matrix;
 use axiom_assurance::report::{Inputs, Report};
 use axiom_assurance::{ControlStatus, DISCLAIMER, REPORT_TITLE, SigningKey};
@@ -135,4 +135,89 @@ fn unsigned_reports_say_so() {
     assert_eq!(report.ledger.seal, "unsigned");
     assert!(report.ledger.key_id.is_none());
     assert!(report.ledger.note.contains("Hash chain only"));
+}
+
+/// M9 m1: a report is accepted only when it is the exact report its ledger sealed.
+#[test]
+fn edited_reports_are_refused_at_load() {
+    let key = SigningKey::new(b"ci-test-ledger-key-0123456789abcdef-not-a-secret").unwrap();
+    let (ledger, report) = Report::generate(inputs(Some(&key))).unwrap();
+    let jsonl = ledger.to_jsonl().unwrap();
+    assert_eq!(ledger.seal.report_sha256.as_deref(), Some(report.digest().unwrap().as_str()));
+    // pretty and compact forms of the same report both verify
+    assert!(Report::load_verified(&serde_json::to_string_pretty(&report).unwrap(), &jsonl, Some(&key)).is_ok());
+    let load = |r: &Report, k: Option<&SigningKey>| Report::load_verified(&serde_json::to_string(r).unwrap(), &jsonl, k);
+
+    // a reworded disclaimer
+    let mut r = report.clone();
+    r.disclaimer = "Certified compliant.".into();
+    assert!(load(&r, Some(&key)).is_err());
+    // a counsel decision promoted, with the summary edited to stay consistent
+    let mut r = report.clone();
+    let i = r.controls.iter().position(|c| c.control_id == "AX-AIG-008").unwrap();
+    r.controls[i].status = ControlStatus::ImplementedTested;
+    *r.status_summary.get_mut("counsel_decision").unwrap() -= 1;
+    *r.status_summary.get_mut("implemented_tested").unwrap() += 1;
+    assert!(load(&r, Some(&key)).is_err());
+    assert!(load(&r, None).is_err(), "the digest binding holds without a key too");
+    assert!(r.check_against(&ledger).is_err(), "the body check alone also refuses a promoted counsel decision");
+    // a planned control promoted without evidence fails the body check even before the digest
+    let mut r = report.clone();
+    let i = r.controls.iter().position(|c| c.control_id == "AX-PHY-001").unwrap();
+    r.controls[i].status = ControlStatus::ImplementedTested;
+    *r.status_summary.get_mut("planned").unwrap() -= 1;
+    *r.status_summary.get_mut("implemented_tested").unwrap() += 1;
+    assert!(r.check_against(&ledger).is_err());
+    assert!(load(&r, Some(&key)).is_err());
+    // inconsistent counts
+    let mut r = report.clone();
+    r.tests.pass += 1;
+    assert!(r.check_against(&ledger).is_err());
+    assert!(load(&r, Some(&key)).is_err());
+    // the honest report passes the body check
+    assert!(report.check_against(&ledger).is_ok());
+
+    // a ledger whose seal carries no report digest cannot vouch for any report
+    let mut unbound = ledger.clone();
+    unbound.seal.report_sha256 = None;
+    assert!(Report::load_verified(&serde_json::to_string(&report).unwrap(), &unbound.to_jsonl().unwrap(), None).is_err());
+    // re-pointing the sealed digest at an edited report breaks the MAC
+    let mut r = report.clone();
+    r.disclaimer = "Certified compliant.".into();
+    let mut forged = ledger.clone();
+    forged.seal.report_sha256 = Some(r.digest().unwrap());
+    assert!(forged.verify(Some(&key)).is_err());
+}
+
+/// M9 m2: narrow tests of broad controls are marked partial and never reported as tested.
+#[test]
+fn partial_coverage_rows_keep_controls_untested() {
+    let m = Matrix::parse(MATRIX).unwrap();
+    let map = EvidenceMap::parse(MAP, &m).unwrap();
+    for id in [
+        "AX-AUTHZ-006",
+        "AX-SDLC-003",
+        "AX-GOV-003",
+        "AX-GOV-011",
+        "AX-EVAL-001",
+        "AX-CLD-007",
+        "AX-SEC-004",
+        "AX-NET-004",
+        "AX-TEN-005",
+        "AX-AUTHZ-002",
+        "AX-AUTHZ-003",
+        "AX-SDLC-009",
+    ] {
+        assert_eq!(map.control_coverage(id), Some(Coverage::Partial), "{id} must be mapped only through partial rows");
+    }
+    assert_eq!(map.control_coverage("AX-TEN-002"), Some(Coverage::Full));
+    let key = SigningKey::new(b"ci-test-ledger-key-0123456789abcdef-not-a-secret").unwrap();
+    let (_, report) = Report::generate(inputs(Some(&key))).unwrap();
+    // AG-PG-001 passed: AX-EVAL-001 is mapped only partially, so it stays untested
+    let eval = report.control("AX-EVAL-001").unwrap();
+    assert_eq!(eval.status, ControlStatus::ImplementedUntested);
+    assert_eq!(eval.counts.partial, 1);
+    assert_eq!(eval.coverage, Some(Coverage::Partial));
+    assert!(report.to_markdown().contains("| AX-EVAL-001 | implemented_untested | partial |"));
+    assert!(report.controls.iter().filter(|c| c.coverage == Some(Coverage::Partial)).all(|c| c.status != ControlStatus::ImplementedTested));
 }

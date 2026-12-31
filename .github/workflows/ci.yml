@@ -129,6 +129,7 @@ jobs:
     secrets:
       AXIOM_ASSURANCE_LEDGER_KEY: ${{ secrets.AXIOM_ASSURANCE_LEDGER_KEY }}
       AXIOM_FORBIDDEN_NAMES: ${{ secrets.AXIOM_FORBIDDEN_NAMES }}
+      AXIOM_FORBIDDEN_NAMES_KEY: ${{ secrets.AXIOM_FORBIDDEN_NAMES_KEY }}
 
   supply-chain:
     runs-on: ubuntu-24.04

@@ -1,8 +1,12 @@
 //! Reviewed inputs that connect evidence to controls:
 //!
 //! * the **evidence map** (`compliance/assurance/evidence_map.csv`): `suite,test_id_prefix,
-//!   controls,rationale`. A record maps to the union of the controls of every row whose suite
-//!   equals the record's suite and whose (possibly empty) prefix starts its test id. Framework tags
+//!   controls,rationale[,coverage]`. A record maps to the union of the controls of every row whose
+//!   suite equals the record's suite and whose (possibly empty) prefix starts its test id.
+//!   `coverage` is `full` (default when empty or absent) or `partial`: a row whose test exercises
+//!   only part of a control. A passing record mapped to a control only through `partial` rows
+//!   never makes it `implemented_tested` (it stays `implemented_untested`); a failure through any
+//!   row still makes it `test_failing`. Framework tags
 //!   inside records (`SOC2-CC6.1`) never map to AX controls by themselves: one test touching CC6.1
 //!   does not exercise every control that cites CC6.1;
 //! * the **declaration overlay** (`compliance/assurance/control_overlay.csv`):
@@ -126,12 +130,39 @@ impl Overlay {
     }
 }
 
+/// How much of a control a mapped test exercises. `Full` sorts first, so the strongest coverage
+/// of several rows is their minimum.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Coverage {
+    #[default]
+    Full,
+    Partial,
+}
+
+impl Coverage {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "" | "full" => Self::Full,
+            "partial" => Self::Partial,
+            _ => return None,
+        })
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Partial => "partial",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapRow {
     pub suite: String,
     pub test_id_prefix: String,
     pub controls: Vec<String>,
     pub rationale: String,
+    pub coverage: Coverage,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -169,7 +200,10 @@ impl EvidenceMap {
             if rationale.is_empty() {
                 return Err(AssuranceError::invalid(FILE, format!("line {line}: a mapping needs a rationale")));
             }
-            rows.push(MapRow { suite, test_id_prefix: r["test_id_prefix"].trim().to_string(), controls, rationale });
+            let cov = if t.has_column("coverage") { r["coverage"].trim() } else { "" };
+            let coverage = Coverage::parse(cov)
+                .ok_or_else(|| AssuranceError::invalid(FILE, format!("line {line}: coverage must be full or partial, not {cov:?}")))?;
+            rows.push(MapRow { suite, test_id_prefix: r["test_id_prefix"].trim().to_string(), controls, rationale, coverage });
         }
         Ok(Self { rows })
     }
@@ -181,6 +215,23 @@ impl EvidenceMap {
             .filter(|r| r.suite == suite && test_id.starts_with(r.test_id_prefix.as_str()))
             .flat_map(|r| r.controls.iter().cloned())
             .collect()
+    }
+
+    /// Controls a record maps to, each with the strongest coverage of the rows that map it.
+    pub fn coverage_for(&self, suite: &str, test_id: &str) -> BTreeMap<String, Coverage> {
+        let mut out: BTreeMap<String, Coverage> = BTreeMap::new();
+        for r in self.rows.iter().filter(|r| r.suite == suite && test_id.starts_with(r.test_id_prefix.as_str())) {
+            for c in &r.controls {
+                let e = out.entry(c.clone()).or_insert(r.coverage);
+                *e = (*e).min(r.coverage);
+            }
+        }
+        out
+    }
+
+    /// The strongest coverage any row gives `control` (`None` when no row maps it).
+    pub fn control_coverage(&self, control: &str) -> Option<Coverage> {
+        self.rows.iter().filter(|r| r.controls.iter().any(|c| c == control)).map(|r| r.coverage).min()
     }
 
     pub fn suites(&self) -> BTreeSet<String> {
@@ -212,6 +263,25 @@ mod tests {
         assert!(map.controls_for("other", "TI-007").is_empty());
         assert!(EvidenceMap::parse("suite,test_id_prefix,controls,rationale\ns,,AX-NOPE-001,x\n", &m).is_err());
         assert!(EvidenceMap::parse("suite,test_id_prefix,controls,rationale\ns,,AX-TEN-002,\n", &m).is_err());
+        assert!(map.rows.iter().all(|r| r.coverage == Coverage::Full), "no coverage column means full");
+    }
+
+    #[test]
+    fn coverage_column_full_wins_over_partial() {
+        let m = matrix();
+        let map = EvidenceMap::parse(
+            "suite,test_id_prefix,controls,rationale,coverage\ns,,AX-TEN-002;AX-VUL-001,broad,partial\ns,X-,AX-TEN-002,narrow but complete,\n",
+            &m,
+        )
+        .unwrap();
+        let c = map.coverage_for("s", "X-1");
+        assert_eq!(c.get("AX-TEN-002"), Some(&Coverage::Full));
+        assert_eq!(c.get("AX-VUL-001"), Some(&Coverage::Partial));
+        assert_eq!(map.coverage_for("s", "Y-1").get("AX-TEN-002"), Some(&Coverage::Partial));
+        assert_eq!(map.control_coverage("AX-TEN-002"), Some(Coverage::Full));
+        assert_eq!(map.control_coverage("AX-VUL-001"), Some(Coverage::Partial));
+        assert_eq!(map.control_coverage("AX-AIG-008"), None);
+        assert!(EvidenceMap::parse("suite,test_id_prefix,controls,rationale,coverage\ns,,AX-TEN-002,x,most\n", &m).is_err());
     }
 
     #[test]

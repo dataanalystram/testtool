@@ -37,6 +37,7 @@ mod catalog;
 mod intelligence;
 mod ontology;
 mod outcomes;
+mod principals;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -254,6 +255,7 @@ pub fn router(state: AppState) -> Router {
         .merge(agents::routes())
         .merge(assurance::routes())
         .merge(automation::routes())
+        .merge(principals::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
     // Merged AFTER the authentication layer was applied, so that layer does not wrap it.
@@ -442,6 +444,14 @@ async fn authenticate(State(st): State<AppState>, mut req: Request, next: Next) 
             return ApiError::new(StatusCode::UNAUTHORIZED, "unauthenticated", "a valid bearer token is required", &rid).into_response();
         }
     };
+    // M0.4: a principal disabled or offboarded in its tenant is refused (durable status, shared
+    // by every instance through the revocation hub).
+    if let Some(hub) = &st.revocation
+        && hub.is_disabled(principal.tenant_id.as_uuid(), &principal.subject)
+    {
+        tracing::warn!(correlation_id = %rid.0, "unauthenticated: principal disabled");
+        return ApiError::new(StatusCode::UNAUTHORIZED, "unauthenticated", "a valid bearer token is required", &rid).into_response();
+    }
     if !st.inner.limiter.allow(&format!("sub:{}:{}", principal.tenant_id, principal.subject)) {
         return ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "too many requests", &rid).into_response();
     }
