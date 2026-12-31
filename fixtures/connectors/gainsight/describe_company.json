@@ -1,0 +1,9 @@
+{"requestId": "00000000-0000-4000-8000-000000000002", "result": true, "data": [{
+ "objectName": "company", "label": "Company", "objectType": "STANDARD", "labelPlural": "Companies", "keyPrefix": "1P0SYNTHETIC",
+ "fields": [
+  {"fieldName": "Gsid", "label": "GSID", "dataType": "GSID", "objectName": "company", "meta": {"nillable": true, "readOnly": true, "fieldGroupType": "SYSTEM", "properties": {"sourceType": "GSID"}}},
+  {"fieldName": "Name", "label": "Name", "dataType": "STRING", "objectName": "company", "meta": {"nillable": false, "fieldGroupType": "STANDARD", "properties": {"sourceType": "STRING"}}},
+  {"fieldName": "ModifiedDate", "label": "GS Modified Date", "dataType": "DATETIME", "objectName": "company", "meta": {"nillable": true, "readOnly": true, "fieldGroupType": "SYSTEM", "properties": {"sourceType": "DATETIME"}}},
+  {"fieldName": "Synthetic_Score__gc", "label": "Synthetic Score", "dataType": "NUMBER", "objectName": "company", "meta": {"nillable": true, "fieldGroupType": "CUSTOM", "properties": {"sourceType": "NUMBER"}}},
+  {"fieldName": "Csm", "label": "CSM", "dataType": "LOOKUP", "objectName": "company", "meta": {"nillable": true, "fieldGroupType": "STANDARD", "hasLookup": true, "properties": {"sourceType": "GSID"}, "lookupDetail": {"lookupName": "Csm__gr", "fieldName": "Gsid", "lookupObjects": [{"objectName": "gsuser", "label": "User"}]}}}
+ ]}]}
