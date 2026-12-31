@@ -128,10 +128,6 @@ pub fn insights(a: &Analysis, action: Option<&str>) -> Vec<Insight> {
             if has_overdue { money_text(&e.overdue.value) } else { "none visible".into() },
             if has_cvar { money_text(&e.contract_value_at_risk.value) } else { "none".into() },
         );
-        for (c, v) in e.overdue.value.iter().chain(e.contract_value_at_risk.value.iter()) {
-            let x = i.amounts.entry(c.clone()).or_insert(0);
-            *x = x.saturating_add(*v).max(*x);
-        }
         // Amounts are reported per measure in the analysis; the feed shows the larger of the two
         // per currency so it never double counts overdue invoices on an at-risk contract.
         i.amounts = e
@@ -168,7 +164,7 @@ pub fn insights(a: &Analysis, action: Option<&str>) -> Vec<Insight> {
             SubjectRef { object_id: r.customer_id, object_type: formulas::bind::CUSTOMER.into(), name: r.customer.clone() },
             formulas::RENEWAL_RISK,
         );
-        i.title = format!("Renewal risk {:?}: {}", r.band, r.customer).replace("High", "high").replace("Medium", "medium");
+        i.title = format!("Renewal risk {}: {}", if r.band == Band::High { "high" } else { "medium" }, r.customer);
         i.summary = r.signals.iter().map(|s| s.statement.clone()).collect::<Vec<_>>().join("; ");
         i.score = Some(r.score);
         i.evidence = r.explanation.evidence.clone();
