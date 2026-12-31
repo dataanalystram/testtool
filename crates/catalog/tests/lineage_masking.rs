@@ -50,6 +50,7 @@ fn asset(id: Uuid, ai: bool) -> AssetSec {
         effective_classification: Classification::Internal,
         domain: None,
         status: AssetStatus::Active,
+        markings: BTreeSet::new(),
     }
 }
 

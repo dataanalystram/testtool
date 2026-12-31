@@ -15,16 +15,29 @@ use uuid::Uuid;
 
 use crate::model::{AssetStatus, AssetType};
 
-/// Authorization resource type of catalog assets (metadata, not the data itself).
+/// Authorization resource type of catalog assets (metadata, not the data itself). Shared
+/// name of the central policy (`axiom_authorization::resource_types::CATALOG_ASSET`); every
+/// catalog curation operation (glossary, tag policies, lineage, quality, sources, discovery)
+/// is authorised as an operation on catalog assets.
 pub const ASSET_RESOURCE: &str = "catalog_asset";
-/// Governed-vocabulary resources.
+/// Shared name of access requests (`axiom_authorization::resource_types::ACCESS_REQUEST`).
+pub const ACCESS_REQUEST_RESOURCE: &str = "access_request";
+/// Resource attribute carrying the record's markings (`axiom_authorization::MARKINGS_ATTR`).
+pub const MARKINGS_ATTR: &str = "axiom.markings";
+
+/// Audit subjects (resource_type of audit events) for catalog areas. These label audit
+/// records only; authorisation always uses [`ASSET_RESOURCE`] / [`ACCESS_REQUEST_RESOURCE`].
 pub const GLOSSARY_RESOURCE: &str = "catalog_glossary";
 pub const TAG_POLICY_RESOURCE: &str = "catalog_tag_policy";
 pub const LINEAGE_RESOURCE: &str = "catalog_lineage";
 pub const QUALITY_RESOURCE: &str = "catalog_quality";
-pub const ACCESS_REQUEST_RESOURCE: &str = "catalog_access_request";
 pub const SOURCE_RESOURCE: &str = "catalog_source";
 pub const DISCOVERY_RESOURCE: &str = "catalog_discovery";
+
+/// Valid marking label: lowercase `[a-z0-9_-]`, 1..=64 (same rule as the central policy).
+pub fn valid_marking(m: &str) -> bool {
+    (1..=64).contains(&m.len()) && m.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
 
 /// Metadata fields of an asset that a field rule may redact. Identity fields (id, type,
 /// qualified name, name, certification, status) are always shown with a visible asset.
@@ -40,6 +53,8 @@ pub struct AssetSec {
     pub effective_classification: Classification,
     pub domain: Option<String>,
     pub status: AssetStatus,
+    /// Effective markings: the asset's own plus every marking of the data it derives from.
+    pub markings: BTreeSet<String>,
 }
 
 /// Decides visibility for one caller.
@@ -77,6 +92,9 @@ impl Viewer {
         attributes.insert("asset_type".to_string(), a.asset_type.as_str().to_string());
         if let Some(d) = &a.domain {
             attributes.insert("domain".to_string(), d.clone());
+        }
+        if !a.markings.is_empty() {
+            attributes.insert(MARKINGS_ATTR.to_string(), a.markings.iter().cloned().collect::<Vec<_>>().join(","));
         }
         Resource {
             tenant_id: self.subject.tenant_id,
@@ -174,6 +192,7 @@ mod tests {
             effective_classification: c,
             domain: None,
             status: AssetStatus::Active,
+            markings: BTreeSet::new(),
         }
     }
 
@@ -201,9 +220,19 @@ mod tests {
         let s = viewer(&["data_steward"], Classification::Confidential);
         assert!(!a.allowed(Verb::Update, &asset(Classification::Internal)));
         assert!(s.allowed(Verb::Update, &asset(Classification::Internal)));
-        assert!(s.may(Verb::Create, GLOSSARY_RESOURCE));
-        assert!(!a.may(Verb::Create, GLOSSARY_RESOURCE));
-        assert!(a.may(Verb::Create, ACCESS_REQUEST_RESOURCE));
+        assert!(s.may(Verb::Create, ASSET_RESOURCE));
+        assert!(!a.may(Verb::Create, ASSET_RESOURCE));
+        assert!(s.may(Verb::Approve, ACCESS_REQUEST_RESOURCE));
+        assert!(!a.may(Verb::Approve, ACCESS_REQUEST_RESOURCE));
+    }
+
+    #[test]
+    fn markings_travel_as_the_reserved_attribute() {
+        assert!(valid_marking("finance") && valid_marking("eu-pii_2") && !valid_marking("Finance") && !valid_marking("a,b"));
+        let v = viewer(&["analyst"], Classification::Confidential);
+        let mut a = asset(Classification::Internal);
+        a.markings = ["finance".to_string(), "hr".to_string()].into_iter().collect();
+        assert_eq!(v.resource(&a, &[]).attributes.get(MARKINGS_ATTR).map(String::as_str), Some("finance,hr"));
     }
 
     #[test]

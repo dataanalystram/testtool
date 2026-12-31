@@ -1,7 +1,7 @@
 //! Sources, assets (business data and AI infrastructure), certification, ownership and the
 //! canonical snapshot used for asset versioning.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axiom_authorization::Classification;
 use serde::{Deserialize, Serialize};
@@ -254,6 +254,10 @@ pub struct NewAsset {
     pub classification: Classification,
     #[serde(default)]
     pub domain: Option<String>,
+    /// Markings (e.g. `finance`): only principals holding every marking may see the asset or
+    /// anything derived from it.
+    #[serde(default)]
+    pub markings: BTreeSet<String>,
 }
 
 fn empty_object() -> Value {
@@ -278,8 +282,16 @@ impl NewAsset {
         if self.parent_id.is_some() && self.asset_type.allowed_parents().is_empty() {
             return Err(invalid(format!("a {} cannot have a parent", self.asset_type.as_str())));
         }
+        validate_markings(&self.markings)?;
         validate_attributes(self.asset_type, &self.attributes)
     }
+}
+
+pub fn validate_markings(m: &BTreeSet<String>) -> Result<(), CatalogError> {
+    if m.len() > 32 || !m.iter().all(|x| crate::security::valid_marking(x)) {
+        return Err(invalid("markings: at most 32, each lowercase [a-z0-9_-] 1..=64"));
+    }
+    Ok(())
 }
 
 /// Changes to an existing asset (each one creates a new version).
@@ -298,6 +310,8 @@ pub struct AssetPatch {
     pub domain: Option<String>,
     #[serde(default)]
     pub status: Option<AssetStatus>,
+    #[serde(default)]
+    pub markings: Option<BTreeSet<String>>,
 }
 
 impl AssetPatch {
@@ -315,6 +329,9 @@ impl AssetPatch {
         }
         if let Some(a) = &self.attributes {
             validate_attributes(asset_type, a)?;
+        }
+        if let Some(m) = &self.markings {
+            validate_markings(m)?;
         }
         Ok(())
     }
@@ -446,6 +463,8 @@ pub struct AssetSnapshot {
     pub classification: Classification,
     pub domain: Option<String>,
     pub status: AssetStatus,
+    #[serde(default)]
+    pub markings: BTreeSet<String>,
 }
 
 impl AssetSnapshot {
@@ -461,6 +480,7 @@ impl AssetSnapshot {
             classification: a.classification,
             domain: a.domain.clone(),
             status: AssetStatus::Active,
+            markings: a.markings.clone(),
         }
     }
 
@@ -484,6 +504,9 @@ impl AssetSnapshot {
         }
         if let Some(v) = p.status {
             s.status = v;
+        }
+        if let Some(v) = &p.markings {
+            s.markings = v.clone();
         }
         s
     }
@@ -526,6 +549,7 @@ mod tests {
             attributes: attrs,
             classification: Classification::Internal,
             domain: Some("sales".into()),
+            markings: BTreeSet::new(),
         }
     }
 
