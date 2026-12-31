@@ -346,6 +346,7 @@ pub struct DraftLabels<'a> {
 /// Requester edit: new parameters / rationale / diff / touched objects and the labels
 /// recomputed from them; version + 1; back to pending approval with any approval state reset.
 /// The `agent_draft_guard` trigger refuses labels lower than the stored ones.
+#[allow(clippy::too_many_arguments)]
 pub async fn edit_draft(
     tx: &mut TenantTx,
     id: Uuid,
