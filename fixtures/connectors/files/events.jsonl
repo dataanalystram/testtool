@@ -1,0 +1,2 @@
+{"event_id": "e-1", "kind": "login", "count": 1}
+{"event_id": "e-2", "kind": "export", "count": 2, "extra": {"synthetic": true}}

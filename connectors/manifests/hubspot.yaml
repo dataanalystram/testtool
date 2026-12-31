@@ -1,0 +1,53 @@
+# HubSpot CRM v3 capability manifest (read-only). Every fact cites the official page it was read on.
+manifest_version: 1.0.0
+connector: hubspot
+vendor: HubSpot
+reviewed: 2026-12-31
+default_mode: read_only
+api_versions:
+  - {version: "CRM v3", status: current, verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/crm-objects-v3/basic/get-crm-v3-objects-objectType", reviewed: 2026-12-31}}
+auth:
+  - {method: private_app_token, verification: excerpt_only, security_notes: "Bearer token held in the tenant secret store; grant read scopes only (e.g. crm.objects.*.read, crm.schemas.*.read).", source: {url: "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/overview", reviewed: 2026-12-31}}
+  - {method: oauth2_authorization_code, verification: excerpt_only, source: {url: "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/overview", reviewed: 2026-12-31}}
+required_permissions:
+  - {permission: "crm.objects.<object>.read for each object read (documented 403 MISSING_SCOPES example names crm.objects.deals.read)", mode: read, verification: verified}
+  - {permission: "crm.schemas.<object>.read for property and custom object schema discovery", mode: read, verification: excerpt_only}
+schema_discovery:
+  objects: {supported: true, method: GET, path: "/crm-object-schemas/v3/schemas", verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/objects/schemas/get-schemas", reviewed: 2026-12-31}, notes: "custom objects; standard objects are a fixed documented list"}
+  properties: {supported: true, method: GET, path: "/crm/v3/properties/{objectType}", verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/properties/get-properties", reviewed: 2026-12-31}}
+  associations: {supported: true, verification: verified, notes: "custom object schemas list associations (fromObjectTypeId, toObjectTypeId, name)", source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/objects/schemas/get-schemas", reviewed: 2026-12-31}}
+objects:
+  - api_name: companies
+    display_name: Company
+    kind: standard
+    primary_id: hs_object_id
+    read: {supported: true, method: GET, path: "/crm/v3/objects/{objectType}", max_records_per_call: 100, verification: verified}
+    query: {supported: true, method: POST, path: "/crm/v3/objects/{objectType}/search", max_records_per_call: 200, verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}, notes: "read-only search"}
+    verification: verified
+    source: {url: "https://developers.hubspot.com/docs/api-reference/crm-objects-v3/basic/get-crm-v3-objects-objectType", reviewed: 2026-12-31}
+  - {api_name: contacts, display_name: Contact, kind: standard, primary_id: hs_object_id, verification: verified, notes: "modified-since property is lastmodifieddate", source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
+  - {api_name: deals, display_name: Deal, kind: standard, primary_id: hs_object_id, verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/crm-objects-v3/basic/get-crm-v3-objects-objectType", reviewed: 2026-12-31}}
+  - {api_name: tickets, display_name: Ticket, kind: standard, primary_id: hs_object_id, verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/crm-objects-v3/basic/get-crm-v3-objects-objectType", reviewed: 2026-12-31}}
+  - {api_name: "2-*", display_name: "Custom objects (objectTypeId 2-XXX)", kind: custom, primary_id: hs_object_id, verification: verified, notes: "discovered per portal from the schemas API", source: {url: "https://developers.hubspot.com/docs/api-reference/crm-objects-v3/basic/get-crm-v3-objects-objectType", reviewed: 2026-12-31}}
+pagination:
+  - {style: cursor, max_page_size: 100, applies_to: "objects list (paging.next.after)", verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/crm-objects-v3/basic/get-crm-v3-objects-objectType", reviewed: 2026-12-31}}
+  - {style: cursor, max_page_size: 200, applies_to: "search (paging.next.after, 10,000 results per query)", verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
+rate_limits:
+  - {scope: "search endpoints, per account", limit: 5, window: second, algorithm: unknown, verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
+webhooks:
+  supported: true
+  signature: "X-HubSpot-Signature-v3: base64 HMAC-SHA256(app secret, method + decoded URI + body + X-HubSpot-Request-Timestamp); reject timestamps older than 5 minutes"
+  verification: verified
+  source: {url: "https://developers.hubspot.com/docs/apps/legacy-apps/authentication/validating-requests", reviewed: 2026-12-31}
+incremental_sync: {strategy: modified_since_filter, cursor_field: hs_lastmodifieddate, verification: verified, notes: "search with GTE on hs_lastmodifieddate (lastmodifieddate for contacts), sorted ascending; value as epoch milliseconds", source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
+deletion_handling: {strategy: reconcile_full_scan, verification: verified, source: {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}}
+retry_policy: {retry_on: ["429", "5xx", "timeout"], max_attempts: 5, backoff: exponential_jitter, respect_retry_after: true}
+idempotency: {native: false, strategy: "client-side: outbox idempotency key from tenant, connection, object, record id and content hash; webhook events keyed by portalId + eventId", verification: verified}
+known_limitations:
+  - "Search returns at most 10,000 results per query; an incremental run stops there and the next run resumes from the advanced watermark."
+  - "Newly created or updated records may take a few moments to appear in search results; archived records do not appear in search results, so deletes are found by a full reconcile run."
+  - "List requests pass every discovered property name in the query string; extremely wide objects can exceed URL length limits."
+tenant_variation: "Properties and custom objects are discovered per portal (properties API, schemas API); nothing is assumed."
+sources:
+  - {url: "https://developers.hubspot.com/docs/api-reference/crm-objects-v3/basic/get-crm-v3-objects-objectType", reviewed: 2026-12-31}
+  - {url: "https://developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm", reviewed: 2026-12-31}

@@ -1,0 +1,4 @@
+{"requestId": "00000000-0000-4000-8000-000000000001", "result": true, "data": [
+ {"objectName": "company", "label": "Company", "objectType": "STANDARD", "keyPrefix": "1P0SYNTHETIC", "transactional": false, "multiCurrencySupported": false, "readable": true, "createable": true, "schemaUpdateable": true},
+ {"objectName": "synthetic_health__gc", "label": "Synthetic Health", "objectType": "CUSTOM", "keyPrefix": "1Z0SYNTHETIC", "transactional": true, "multiCurrencySupported": false, "readable": true, "createable": true, "schemaUpdateable": true}
+]}

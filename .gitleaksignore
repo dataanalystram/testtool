@@ -1,0 +1,4 @@
+# False positive: a synthetic test literal in a unit test of TokenResponse redaction (connector
+# SDK, PR #9). The literal was replaced by a runtime-built placeholder in the next commit; this
+# fingerprint covers the historical commit only (no force-push on shared branches).
+90bf3ac3fa6cf3fcd62dcba9b1a9e3c534447f7e:crates/connector-sdk/src/auth.rs:generic-api-key:342

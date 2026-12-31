@@ -1,0 +1,40 @@
+# Gainsight (NXT) capability manifest (read-only). Every fact cites the official page it was read on.
+manifest_version: 1.0.0
+connector: gainsight
+vendor: Gainsight
+reviewed: 2026-12-31
+default_mode: read_only
+api_versions:
+  - {version: "v1", status: current, verification: verified, source: {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}}
+auth:
+  - {method: api_key_header, header: Accesskey, expires: false, verification: verified, security_notes: "Access key held in the tenant secret store; it does not expire, so rotate it on a schedule.", source: {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}}
+schema_discovery:
+  objects: {supported: true, method: GET, path: "/v1/meta/services/objects/list", verification: verified, source: {url: "https://support.gainsight.com/docs/data-management-apis-2", reviewed: 2026-12-31}}
+  properties: {supported: true, method: GET, path: "/v1/meta/services/objects/{objectName}/describe", verification: verified, source: {url: "https://support.gainsight.com/docs/data-management-apis-2", reviewed: 2026-12-31}}
+  associations: {supported: true, verification: verified, notes: "lookup fields: meta.lookupDetail.lookupObjects[].objectName", source: {url: "https://support.gainsight.com/docs/data-management-apis-2", reviewed: 2026-12-31}}
+objects:
+  - api_name: Company
+    display_name: Company
+    kind: standard
+    primary_id: Gsid
+    query: {supported: true, method: POST, path: "/v1/data/objects/query/{objectName}", max_records_per_call: 5000, verification: verified, source: {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}, notes: "read-only query"}
+    verification: verified
+    source: {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}
+  - {api_name: "*__gc", display_name: "Custom objects", kind: custom, primary_id: Gsid, verification: verified, notes: "discovered per tenant (objectType CUSTOM)", source: {url: "https://support.gainsight.com/docs/gainsight-custom-object-api-documentation", reviewed: 2026-12-31}}
+pagination:
+  - {style: offset_limit, max_page_size: 5000, applies_to: "Read API (limit, offset)", verification: verified, source: {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}}
+rate_limits:
+  - {scope: "synchronous API calls", limit: 100, window: minute, algorithm: fixed_window, verification: verified, source: {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}}
+  - {scope: "synchronous API calls", limit: 100000, window: day, algorithm: fixed_window, verification: verified, source: {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}}
+incremental_sync: {strategy: full_refresh_only, cursor_field: ModifiedDate, verification: verified, notes: "Server-side datetime filter format is not documented, so pages are read in full and records older than the watermark (ModifiedDate, epoch ms) are skipped client-side."}
+deletion_handling: {strategy: reconcile_full_scan, verification: verified}
+retry_policy: {retry_on: ["429", "5xx", "timeout"], max_attempts: 5, backoff: exponential_jitter, respect_retry_after: true}
+idempotency: {native: false, strategy: "client-side: outbox idempotency key from tenant, connection, object, Gsid and content hash", verification: verified}
+known_limitations:
+  - "Errors can arrive as HTTP 200 with result=false and an errorCode; the connector fails the run on them."
+  - "Offset paging over data that changes during the run can shift rows; ordering by Gsid keeps it stable and a full reconcile run catches the rest."
+  - "Exact API limits can vary by package."
+tenant_variation: "Objects and fields (custom fields end in __gc) are discovered per tenant with the Data Management APIs."
+sources:
+  - {url: "https://support.gainsight.com/docs/company-api-documentation", reviewed: 2026-12-31}
+  - {url: "https://support.gainsight.com/docs/data-management-apis-2", reviewed: 2026-12-31}

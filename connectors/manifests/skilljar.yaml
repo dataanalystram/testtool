@@ -1,0 +1,33 @@
+# Skilljar capability manifest (read-only), an OpenAPI preset. Facts from Skilljar's published OpenAPI 3 document.
+manifest_version: 1.0.0
+connector: skilljar
+vendor: Skilljar
+reviewed: 2026-12-31
+default_mode: read_only
+api_versions:
+  - {version: "v1 (OpenAPI document version 1.0.0)", status: current, verification: verified, source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+auth:
+  - {method: basic, verification: verified, security_notes: "Organisation API key as the Basic user name with an empty password (OrganizationApiKey scheme); key held in the tenant secret store.", source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+schema_discovery:
+  objects: {supported: true, verification: verified, notes: "GET list operations without path parameters in the OpenAPI document", source: {url: "https://api.skilljar.com/docs/", reviewed: 2026-12-31}}
+  properties: {supported: true, verification: verified, notes: "component schemas of each list operation's items", source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+objects:
+  - {api_name: "/v1/courses", display_name: Courses, kind: standard, primary_id: id, read: {supported: true, method: GET, path: "/v1/courses", verification: verified}, verification: verified, source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+  - {api_name: "/v1/groups", display_name: Groups, kind: standard, primary_id: id, read: {supported: true, method: GET, path: "/v1/groups", verification: verified}, verification: verified, source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+  - {api_name: "/v1/paths", display_name: Paths, kind: standard, primary_id: id, read: {supported: true, method: GET, path: "/v1/paths", verification: verified}, verification: verified, source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+pagination:
+  - {style: next_url, applies_to: "list envelopes {count, next, previous, results}", verification: verified, source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+  - {style: page_number, applies_to: "page / page_size query parameters", verification: verified, source: {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}}
+rate_limits: []
+webhooks: {supported: true, verification: excerpt_only, notes: "Skilljar documents a webhooks API; not consumed by this connector yet", source: {url: "https://api.skilljar.com/docs/", reviewed: 2026-12-31}}
+incremental_sync: {strategy: full_refresh_only, verification: verified, notes: "list operations used here declare no modified-since filter"}
+deletion_handling: {strategy: reconcile_full_scan, verification: verified}
+retry_policy: {retry_on: ["429", "5xx", "timeout"], max_attempts: 5, backoff: exponential_jitter, respect_retry_after: true}
+idempotency: {native: false, strategy: "client-side: outbox idempotency key from record id and content hash", verification: verified}
+known_limitations:
+  - "The OpenAPI document declares /v1/users as a bare array without page parameters; it is read as a single response."
+  - "Rate limits are not stated in the OpenAPI document."
+tenant_variation: "The operator supplies the current OpenAPI document; objects and fields come from it."
+sources:
+  - {url: "https://api.skilljar.com/docs/", reviewed: 2026-12-31}
+  - {url: "https://api.skilljar.com/docs/schema.yml", reviewed: 2026-12-31}
