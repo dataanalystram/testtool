@@ -12,6 +12,8 @@ axiom-connector-sdk = { path = "../connector-sdk" }
 axiom-contracts = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
+# O_NOFOLLOW for the files connector (already in the lockfile via tokio/mio).
+libc = "0.2"
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

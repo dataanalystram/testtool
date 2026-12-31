@@ -8,9 +8,13 @@
 //! * JSON Lines / NDJSON (<https://jsonlines.org/>): one JSON object per line.
 //!
 //! Objects are the files directly inside the configured directory; names are checked against
-//! the directory listing, so no path outside it can be read.
+//! the directory listing, so no path outside it can be read. Files are opened with `O_NOFOLLOW`
+//! and the opened handle is re-checked (regular file, same inode as the listed entry, size
+//! cap), so a file swapped for a symlink or another file after listing is refused.
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -25,6 +29,35 @@ use crate::common::{field, id_string};
 
 /// Default cap on a single file (bytes).
 pub const DEFAULT_MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Open `path` without following a symlink in its last component (`O_NOFOLLOW`), then check
+/// the handle: a regular file, the same inode the directory entry had just before the open
+/// (`lstat`), and no larger than `max_bytes`. Reads at most `max_bytes + 1` bytes.
+pub fn read_regular_file(path: &Path, max_bytes: u64) -> Result<String, ConnectorError> {
+    let io = |what: &str, e: std::io::Error| ConnectorError::Source(format!("{what}: {}", e.kind()));
+    let before = std::fs::symlink_metadata(path).map_err(|e| io("stat", e))?;
+    if !before.file_type().is_file() {
+        return Err(ConnectorError::Source("not a regular file".into()));
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .map_err(|e| io("open (symlinks are refused)", e))?;
+    let meta = file.metadata().map_err(|e| io("fstat", e))?;
+    if !meta.file_type().is_file() || meta.dev() != before.dev() || meta.ino() != before.ino() {
+        return Err(ConnectorError::Source("file changed between listing and open".into()));
+    }
+    if meta.len() > max_bytes {
+        return Err(ConnectorError::Source(format!("larger than the {max_bytes} byte limit")));
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1)).read_to_end(&mut buf).map_err(|e| io("read", e))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(ConnectorError::Source(format!("larger than the {max_bytes} byte limit")));
+    }
+    String::from_utf8(buf).map_err(|_| ConnectorError::Decode("file is not UTF-8".into()))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -226,11 +259,10 @@ impl FilesConnector {
     /// Every row of `object` as a JSON object (CSV values stay strings).
     pub fn rows(&self, object: &str) -> Result<Vec<Value>, ConnectorError> {
         let (path, fmt) = self.path_of(object)?;
-        let meta = std::fs::metadata(&path).map_err(|e| ConnectorError::Source(format!("stat: {}", e.kind())))?;
-        if meta.len() > self.max_bytes {
-            return Err(ConnectorError::Source(format!("{object} is larger than the {} byte limit", self.max_bytes)));
-        }
-        let text = std::fs::read_to_string(&path).map_err(|e| ConnectorError::Source(format!("read {object}: {}", e.kind())))?;
+        let text = read_regular_file(&path, self.max_bytes).map_err(|e| match e {
+            ConnectorError::Source(m) => ConnectorError::Source(format!("{object}: {m}")),
+            other => other,
+        })?;
         match fmt {
             Format::Csv => {
                 let mut rows = parse_csv(&text)?.into_iter();
@@ -366,6 +398,31 @@ impl Connector for FilesConnector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_refuses_symlinks_and_enforces_the_cap() {
+        let dir = std::env::temp_dir().join(format!("axiom-files-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir(&dir).unwrap();
+        let outside = std::env::temp_dir().join(format!("axiom-outside-{}.csv", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&outside, "id\n1\n").unwrap();
+        let real = dir.join("real.csv");
+        std::fs::write(&real, "id\n1\n").unwrap();
+        let link = dir.join("link.csv");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+        assert_eq!(read_regular_file(&real, 1024).unwrap(), "id\n1\n");
+        assert!(read_regular_file(&link, 1024).is_err(), "a symlink is never followed");
+        assert!(read_regular_file(&real, 3).is_err(), "size cap");
+        assert!(read_regular_file(&dir, 1024).is_err(), "directories are refused");
+
+        // The connector never reads through a symlink, even one named like a data file.
+        let fc = FilesConnector::new(&dir).unwrap();
+        assert!(fc.rows("link.csv").is_err());
+        assert_eq!(fc.rows("real.csv").unwrap().len(), 1);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_file(&outside).unwrap();
+    }
 
     #[test]
     fn rfc4180_quoting() {
