@@ -91,9 +91,11 @@ docker run --rm -e AXIOM_PROFILE=production-gcp -e AXIOM_DATABASE_URL="postgres:
   -e STORAGE_EMULATOR_HOST=floci-gcp:4588 -e AXIOM_BINDING_KEY_FILE=/nonexistent -e AXIOM_DEPLOYMENT_ID=prod \
   axiom-server:local check-config >/tmp/refuse.log 2>&1; rc=$?
 check M8-SMOKE-22-prod-refuses-emulators "$([ "$rc" = 2 ] && grep -q emulator_endpoint /tmp/refuse.log && grep -q insecure_transport /tmp/refuse.log; echo $?)" "production-gcp with emulator/http settings -> exit $rc"
+# A long-lived IAM user key id shape (AKIA + 16), assembled at run time so no key-like literal is committed.
+fake_key_id="AKIA$(printf 'Q%.0s' $(seq 1 16))"
 docker run --rm -e AXIOM_PROFILE=byoc-aws -e AXIOM_DATABASE_URL="postgres://axiom_app:Rnd-8fz@db.example.com:5432/axiom?sslmode=verify-full" \
   -e AXIOM_OIDC_ISSUER=https://id.example.com/realms/axiom -e AXIOM_OIDC_AUDIENCE=axiom-api \
-  -e AWS_ACCESS_KEY_ID=AKIAEXAMPLEEXAMPLE00 -e AXIOM_TELEMETRY_MODE=full -e AXIOM_BINDING_KEY_FILE=/nonexistent -e AXIOM_DEPLOYMENT_ID=byoc \
+  -e AWS_ACCESS_KEY_ID="$fake_key_id" -e AXIOM_TELEMETRY_MODE=full -e AXIOM_BINDING_KEY_FILE=/nonexistent -e AXIOM_DEPLOYMENT_ID=byoc \
   axiom-worker:local >/tmp/refuse2.log 2>&1; rc=$?
 check M8-SMOKE-23-byoc-refuses-static-creds "$([ "$rc" = 2 ] && grep -q static_credential /tmp/refuse2.log && grep -q byoc_telemetry /tmp/refuse2.log; echo $?)" "byoc-aws worker with static key + full telemetry -> exit $rc"
 
