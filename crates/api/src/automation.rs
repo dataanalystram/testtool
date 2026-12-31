@@ -19,7 +19,7 @@ use axiom_authorization::{Action, Classification, Denied, Enforcer, Resource, Su
 use axiom_automation::definition::{InputType, Trigger, WorkflowDefinition};
 use axiom_automation::policy::{ADMINISTER_CAPABILITY, APPROVE_CAPABILITY, CERTIFY_CAPABILITY, WORKFLOW, WORKFLOW_APPROVAL, WORKFLOW_RUN};
 use axiom_automation::runtime::{RunStatus, TriggerOccurrence, trigger_key};
-use axiom_automation_store_pg::context::{RunContext, validation_context};
+use axiom_automation_store_pg::context::{OWNER_ATTESTATION_MAX_AGE_HOURS, RunContext, attestation, validation_context};
 use axiom_automation_store_pg::definitions::{self, StoredVersion};
 use axiom_automation_store_pg::runs::{self, ApprovalRow, RunRow};
 use axiom_automation_store_pg::triggers::{self, Occurrence, StartOutcome};
@@ -62,6 +62,24 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/v1/automation/workflows/{id}/simulate", post(simulate_workflow))
         .route("/v1/automation/workflows/{id}/runs", post(start_run))
         .route("/v1/automation/workflows/{id}/kill-switch", put(workflow_kill_switch))
+        .route("/v1/automation/workflows/{id}/attest", post(attest_owner))
+}
+
+/// Whether `principal` is excluded from deciding M5 draft `draft` because a workflow run proposed
+/// it and `principal` is that run's starter or the workflow's owner (separation of duties on the
+/// write path; the M5 decision route calls this, and the M7 database guard enforces the same).
+pub(crate) async fn draft_decision_excluded(tx: &mut TenantTx, draft: Uuid, principal: &str) -> Result<bool, String> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM axiom.automation_run_steps s
+                JOIN axiom.automation_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id
+                JOIN axiom.automation_workflows w ON w.tenant_id = r.tenant_id AND w.workflow_id = r.workflow_id
+                WHERE s.draft_id = $1 AND $2 IN (r.started_by, w.owner_id))",
+    )
+    .bind(draft)
+    .bind(principal)
+    .fetch_one(tx.conn())
+    .await
+    .map_err(|e| e.to_string())
 }
 
 pub(crate) struct Cx {
@@ -331,8 +349,11 @@ async fn get_workflow(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, Api
     let v = visible_workflow(&cx, &mut tx, &id).await?;
     let published = definitions::published(&mut tx, &id).await.map_err(|e| cx.internal(&e.to_string()))?;
     let stopped = kill::engaged(&mut tx, &id).await.map_err(|e| cx.internal(&e.to_string()))?;
+    let att = attestation(&mut tx, &id).await.map_err(|e| cx.internal(&e.to_string()))?.map(|(_, at)| at);
     let _ = tx.rollback().await;
-    Ok(Json(json!({"latest": version_json(&v), "published": published.as_ref().map(version_json), "kill_switch_engaged": stopped})))
+    let expires = att.map(|at| at + chrono::Duration::hours(OWNER_ATTESTATION_MAX_AGE_HOURS));
+    Ok(Json(json!({"latest": version_json(&v), "published": published.as_ref().map(version_json), "kill_switch_engaged": stopped,
+        "owner_attestation": {"attested_at": att, "expires_at": expires, "fresh": expires.is_some_and(|e| e > Utc::now())}})))
 }
 
 async fn list_versions(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
@@ -520,6 +541,24 @@ async fn simulate_workflow(cx: Cx, Path(id): Path<String>, body: Bytes) -> Resul
         None => definitions::published(&mut tx, &id).await.map_err(|e| cx.internal(&e.to_string()))?.unwrap_or(latest),
     };
     cx.permit(Verb::Read, &wf_resource(&cx, &ver), "simulate").await?;
+    // Every simulation is logged and audited (committed even though the simulation itself is
+    // rolled back), and limited per principal per hour.
+    let _ = tx.rollback().await;
+    let mut log = cx.tx().await?;
+    let recent = simulate::recent(&mut log, &cx.p.subject).await.map_err(|e| cx.internal(&e.to_string()))?;
+    if recent >= simulate::SIMULATIONS_PER_HOUR {
+        let _ = log.rollback().await;
+        audit_denial(&cx.st, &cx.p.tenant_context(&cx.rid.0), WORKFLOW, Some(id.clone()), "simulate", "automation:simulation_rate".into())
+            .await;
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "too many simulations; try again later", &cx.rid));
+    }
+    if let Err(e) = simulate::record(&mut log, &id, &cx.p.subject).await {
+        let _ = log.rollback().await;
+        return Err(cx.store_err(e, WORKFLOW, Some(id), "simulate").await);
+    }
+    cx.audit(&mut log, WORKFLOW, &id, "simulate", "automation:simulate".into(), None).await?;
+    log.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
+    let mut tx = cx.tx().await?;
     // An unpublished version is simulated with the executor agent's current registry version.
     let mut ver2 = ver.clone();
     if ver2.agent_version.is_none() {
@@ -607,23 +646,42 @@ async fn start_run(cx: Cx, Path(id): Path<String>, headers: HeaderMap, body: Byt
         trigger_ref: json!({"inputs": b.inputs}),
         started_by: cx.p.subject.clone(),
     };
-    let outcome = match triggers::start(&mut tx, cx.enforcer().policy_for(cx.tenant()), &ctx, &occ, Utc::now()).await {
+    // Gating and the condition are evaluated by the worker: the answer is 202 whatever the data
+    // says (the outcome is visible later only to readers whose view covers the principal's).
+    let outcome = match triggers::start_manual(&mut tx, cx.enforcer().policy_for(cx.tenant()), &ctx, &occ, &sec, Utc::now()).await {
         Ok(o) => o,
         Err(e) => {
             let _ = tx.rollback().await;
             return Err(cx.store_err(e, WORKFLOW_RUN, Some(id), "start_run").await);
         }
     };
-    let (status, body) = match outcome {
+    let body = match outcome {
         StartOutcome::Created(r) => {
             cx.audit(&mut tx, WORKFLOW_RUN, &r.to_string(), "start", policy, None).await?;
-            (StatusCode::ACCEPTED, json!({"run_id": r, "status": "pending"}))
+            json!({"run_id": r, "status": "accepted"})
         }
-        StartOutcome::Duplicate(r) => (StatusCode::OK, json!({"run_id": r, "duplicate": true})),
-        StartOutcome::ConditionFalse => (StatusCode::OK, json!({"started": false, "reason": "condition_false"})),
-        StartOutcome::Hidden => {
+        StartOutcome::Duplicate(r) => json!({"run_id": r, "status": "accepted"}),
+        StartOutcome::KeyReused(_) => {
             let _ = tx.rollback().await;
-            return Err(cx.not_found());
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "idempotency_key_reused",
+                "this Idempotency-Key was used with a different request body",
+                &cx.rid,
+            ));
+        }
+        StartOutcome::OwnerStale(st) => {
+            tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "owner_attestation_required",
+                format!("the workflow's owner must re-attest before it runs ({})", st.reason()),
+                &cx.rid,
+            ));
+        }
+        StartOutcome::Hidden | StartOutcome::ConditionFalse => {
+            let _ = tx.rollback().await;
+            return Err(cx.internal("unexpected start outcome"));
         }
         StartOutcome::Killed => {
             tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
@@ -635,7 +693,34 @@ async fn start_run(cx: Cx, Path(id): Path<String>, headers: HeaderMap, body: Byt
         }
     };
     tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
-    Ok((status, Json(body)))
+    Ok((StatusCode::ACCEPTED, Json(body)))
+}
+
+/// The owner re-attests their authority (fresh token, MFA): runs and triggers use the owner's
+/// rights only while the attestation is younger than the maximum age.
+async fn attest_owner(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    cx.human_only()?;
+    let mut tx = cx.tx().await?;
+    let v = visible_workflow(&cx, &mut tx, &id).await?;
+    if v.owner_id != cx.p.subject {
+        let _ = tx.rollback().await;
+        return Err(cx.deny(WORKFLOW, Some(id), "attest", "not_owner".into()).await);
+    }
+    if !cx.p.mfa {
+        let _ = tx.rollback().await;
+        return Err(cx.deny(WORKFLOW, Some(id), "attest", "mfa_required".into()).await);
+    }
+    let policy = cx.permit_durable(Verb::Update, &wf_resource(&cx, &v), "attest", &mut tx).await?;
+    let at = match definitions::attest(&mut tx, &id, &cx.snapshot()).await {
+        Ok(at) => at,
+        Err(e) => {
+            let _ = tx.rollback().await;
+            return Err(cx.store_err(e, WORKFLOW, Some(id), "attest").await);
+        }
+    };
+    cx.audit(&mut tx, WORKFLOW, &id, "owner_attest", policy, None).await?;
+    tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
+    Ok(Json(json!({"workflow_id": id, "attested_at": at, "expires_at": at + chrono::Duration::hours(OWNER_ATTESTATION_MAX_AGE_HOURS)})))
 }
 
 // ---------------------------------------------------------------- runs
@@ -652,7 +737,22 @@ async fn run_visible(cx: &Cx, tx: &mut TenantTx, r: &RunRow) -> Result<Option<St
     Ok(ok.then_some(v))
 }
 
-fn run_json(r: &RunRow, steps: &[runs::StepRow]) -> Value {
+/// Whether the caller sees a run only as its starter, with a view that did not cover the workflow
+/// principal's when the run started: then its outcome (status, steps, errors) is withheld, since
+/// it could reveal data the caller cannot see.
+fn outcome_withheld(cx: &Cx, v: &StoredVersion, r: &RunRow) -> bool {
+    !r.starter_view_covers && v.owner_id != cx.p.subject && !cx.allowed(Verb::Approve, &run_resource(cx, r))
+}
+
+fn run_json(r: &RunRow, steps: &[runs::StepRow], withheld: bool) -> Value {
+    if withheld {
+        return json!({
+            "id": r.id, "workflow": r.workflow_id, "workflow_version": r.version.to_string(), "status": "accepted",
+            "trigger_kind": r.trigger_kind, "started_by": r.started_by, "created_at": r.created_at, "correlation_id": r.correlation_id,
+            "classification": r.classification, "markings": r.markings, "steps": [],
+            "outcome_withheld": "the run's outcome depends on data you cannot see"
+        });
+    }
     json!({
         "id": r.id, "workflow": r.workflow_id, "workflow_version": r.version.to_string(), "status": r.status.as_str(),
         "trigger_kind": r.trigger_kind, "started_by": r.started_by, "started_at": r.started_at, "created_at": r.created_at,
@@ -680,8 +780,13 @@ async fn list_runs(cx: Cx, Query(q): Query<RunQuery>) -> Result<Json<Value>, Api
     let rows = runs::list(&mut tx, q.workflow.as_deref(), status, 500).await.map_err(|e| cx.internal(&e.to_string()))?;
     let mut items = vec![];
     for r in &rows {
-        if run_visible(&cx, &mut tx, r).await?.is_some() {
-            items.push(run_json(r, &[]));
+        if let Some(v) = run_visible(&cx, &mut tx, r).await? {
+            let withheld = outcome_withheld(&cx, &v, r);
+            // A status filter must not select withheld runs by their hidden status.
+            if withheld && status.is_some() {
+                continue;
+            }
+            items.push(run_json(r, &[], withheld));
         }
     }
     let _ = tx.rollback().await;
@@ -692,28 +797,34 @@ async fn get_run(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiError
     let id = cx.uuid(&id)?;
     let mut tx = cx.tx().await?;
     let r = runs::get(&mut tx, id, false).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
-    if run_visible(&cx, &mut tx, &r).await?.is_none() {
+    let Some(v) = run_visible(&cx, &mut tx, &r).await? else {
         let _ = tx.rollback().await;
         return Err(cx.not_found());
-    }
+    };
     let steps = runs::steps(&mut tx, id).await.map_err(|e| cx.internal(&e.to_string()))?;
     let _ = tx.rollback().await;
-    Ok(Json(run_json(&r, &steps)))
+    Ok(Json(run_json(&r, &steps, outcome_withheld(&cx, &v, &r))))
 }
 
 async fn cancel_run(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
     cx.human_only()?;
     let id = cx.uuid(&id)?;
-    let mut tx = cx.tx().await?;
-    let r = runs::get(&mut tx, id, true).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
-    let Some(v) = run_visible(&cx, &mut tx, &r).await? else {
-        let _ = tx.rollback().await;
+    let mut pre = cx.tx().await?;
+    let r = runs::get(&mut pre, id, false).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
+    let Some(v) = run_visible(&cx, &mut pre, &r).await? else {
+        let _ = pre.rollback().await;
         return Err(cx.not_found());
     };
-    if v.owner_id != cx.p.subject && r.started_by != cx.p.subject && !cx.allowed(Verb::Administer, &wf_resource(&cx, &v)) {
-        let _ = tx.rollback().await;
+    let _ = pre.rollback().await;
+    let party = v.owner_id == cx.p.subject || r.started_by == cx.p.subject;
+    let admin = cx.p.mfa && cx.allowed(Verb::Administer, &wf_resource(&cx, &v));
+    if !party && !admin {
         return Err(cx.deny(WORKFLOW_RUN, Some(id.to_string()), "cancel", "not_owner_or_initiator".into()).await);
     }
+    // An administrator (Administer decided above, MFA) cancels with automation.administer bound:
+    // the approval guard lets only the system, the owner, the starter or such an admin cancel.
+    let mut tx = if party { cx.tx().await? } else { cx.tx_with(&[ADMINISTER_CAPABILITY]).await? };
+    let r = runs::get(&mut tx, id, true).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
     let policy = cx.permit_durable(Verb::Update, &run_resource(&cx, &r), "cancel", &mut tx).await?;
     if r.status.is_terminal() || r.status == RunStatus::Compensating {
         let _ = tx.rollback().await;
@@ -735,8 +846,8 @@ async fn cancel_run(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiEr
     tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
     let open: Vec<Value> =
         steps.iter().filter(|s| s.draft_id.is_some() && s.status.as_str() == "waiting_for_approval").map(|s| json!(s.draft_id)).collect();
-    let mut out = run_json(&r2, &steps);
-    out["open_drafts"] = json!(open);
+    let mut out = run_json(&r2, &steps, outcome_withheld(&cx, &v, &r2));
+    out["open_drafts"] = json!(if outcome_withheld(&cx, &v, &r2) { vec![] } else { open });
     Ok(Json(out))
 }
 
