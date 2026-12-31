@@ -30,6 +30,7 @@ use axiom_authorization::{
 };
 use axiom_events::{NewEvent, enqueue};
 use axiom_ontology::model::{Assertion, OntologyDefinition};
+use axiom_ontology::validate::validate_instance;
 use axiom_ontology::security::{ObjectRecord, SecurityContext};
 use axiom_ontology_store_pg::store::{self as ostore, LinkInput, ObjectInput};
 use axiom_tenancy::TenantTx;
@@ -557,61 +558,267 @@ pub async fn execute(
     Ok(Executed { created, compensation: comp, policy_ref })
 }
 
-/// Apply a draft's compensation record (inverse edits, reverse order). The caller authorises
-/// it (an MFA human with Approve on the action) and marks the draft compensated.
-pub async fn apply_compensation(tx: &mut TenantTx, draft_id: Uuid, comps: &[Compensation]) -> Result<(), StoreError> {
-    let provenance = json!({"method": "compensation", "draft_id": draft_id});
+fn stale(what: &str) -> StoreError {
+    StoreError::Conflict(format!("stale: {what} changed after the action was executed; nothing was rolled back"))
+}
+
+fn check_props(def: &OntologyDefinition, object_type: &str, props: &BTreeMap<String, Value>) -> Result<(), StoreError> {
+    let m: Map<String, Value> = props.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let issues = validate_instance(def, object_type, &m);
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(StoreError::Conflict(format!(
+            "the rollback would violate the current ontology: {}",
+            issues.iter().map(|i| format!("{}: {}", i.path, i.message)).collect::<Vec<_>>().join("; ")
+        )))
+    }
+}
+
+/// Apply a draft's compensation record (inverse edits, reverse order) in `tx`, bound to the
+/// compensating HUMAN `human`. All or nothing: any refusal returns an error and the caller rolls
+/// the transaction back (a partial rollback is never reported as compensated). For every edit:
+///
+/// * every object (and both endpoints of every link) is loaded through `human`'s security
+///   context with its CURRENT classification and markings; one `human` cannot see refuses;
+/// * the write is authorised for `human` per edit (entity Update / Create / Delete; relationship
+///   Create / Delete labelled with both endpoints' labels), with the current labels;
+/// * object writes are version-checked against the version recorded right after the execution
+///   (a later edit refuses with `stale`, no lost update); restored or revived values are
+///   validated against the CURRENT published ontology and stamped with its version;
+/// * every statement must affect exactly the expected rows (a no-op is a refusal).
+pub async fn apply_compensation(
+    tx: &mut TenantTx,
+    policy: &Arc<PolicySet>,
+    human: &Subject,
+    draft_id: Uuid,
+    comps: &[Compensation],
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let (ont_version, def) = published(tx).await?;
+    let tenant = human.tenant_id;
+    let sec = SecurityContext { now, ..SecurityContext::new(human.clone(), policy.clone(), human.markings()) };
+    let ctx = RequestContext { now, channel: Channel::Rest, approval_ref: None };
+    let provenance = json!({"method": "compensation", "draft_id": draft_id, "by": human.id});
+
+    // Links ended together with a deleted object (to re-create on Revive).
+    let link_ids: Vec<Uuid> = comps
+        .iter()
+        .flat_map(|c| match c {
+            Compensation::Revive { links, .. } => links.clone(),
+            _ => vec![],
+        })
+        .collect();
+    let mut relinks: BTreeMap<Uuid, (String, Uuid, Uuid)> = BTreeMap::new();
+    if !link_ids.is_empty() {
+        let rows: Vec<(Uuid, String, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT r.id, rt.api_name, r.source_entity_id, r.target_entity_id FROM axiom.relationships r
+             JOIN axiom.relationship_types rt ON rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id WHERE r.id = ANY($1)",
+        )
+        .bind(&link_ids)
+        .fetch_all(tx.conn())
+        .await?;
+        relinks = rows.into_iter().map(|(id, lt, s, t)| (id, (lt, s, t))).collect();
+    }
+    let mut ids: BTreeSet<Uuid> = BTreeSet::new();
     for c in comps {
         match c {
-            Compensation::Restore { object, properties } => {
+            Compensation::Restore { object, .. } | Compensation::Retire { object, .. } | Compensation::Revive { object, .. } => {
+                ids.insert(*object);
+            }
+            Compensation::Unlink { source, target, .. } | Compensation::Relink { source, target, .. } => {
+                ids.insert(*source);
+                ids.insert(*target);
+            }
+        }
+    }
+    for (_, s, t) in relinks.values() {
+        ids.insert(*s);
+        ids.insert(*t);
+    }
+    let idv: Vec<Uuid> = ids.into_iter().collect();
+    // Visible to the compensating human (current labels); retired objects are kept (Revive).
+    let mut recs: BTreeMap<Uuid, ObjectRecord> =
+        fetch_records(tx, &idv, true).await?.into_iter().filter(|o| sec.can_see(o)).map(|o| (o.id, o)).collect();
+    let mut live: BTreeMap<Uuid, bool> = recs.iter().map(|(id, o)| (*id, sec.is_current(o.valid_from, o.valid_to, now))).collect();
+    // Version each object must have before its next compensating write.
+    let mut expect: BTreeMap<Uuid, i32> = BTreeMap::new();
+
+    let allow = |verb: Verb, res: &Resource| -> Result<(), StoreError> {
+        let d = authorize(policy, human, &Action::new(verb, &res.resource_type), res, &ctx);
+        if d.allowed { Ok(()) } else { Err(StoreError::Forbidden(format!("{}:{}:{:?}", res.resource_type, verb.as_str(), d.reason))) }
+    };
+    let hidden = || StoreError::Forbidden("compensation target not visible to the compensating user".into());
+
+    for c in comps {
+        match c {
+            Compensation::Restore { object, properties, version } => {
+                let o = recs.get(object).ok_or_else(hidden)?;
+                if !live.get(object).copied().unwrap_or(false) {
+                    return Err(stale("the object"));
+                }
+                allow(Verb::Update, &entity_resource(tenant, o, properties.keys().cloned().collect()))?;
+                let mut full = o.properties.clone();
+                for (k, v) in properties {
+                    if v.is_null() {
+                        full.remove(k);
+                    } else {
+                        full.insert(k.clone(), v.clone());
+                    }
+                }
+                check_props(&def, &o.object_type, &full)?;
+                let want = expect.get(object).copied().unwrap_or(*version);
                 let set: Map<String, Value> =
                     properties.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
                 let unset: Vec<String> = properties.iter().filter(|(_, v)| v.is_null()).map(|(k, _)| k.clone()).collect();
-                sqlx::query(
-                    "UPDATE axiom.entities SET properties = (properties || $2::jsonb) - $3::text[], provenance = $4, version = version + 1, updated_at = now()
-                     WHERE id = $1 AND valid_to IS NULL",
+                let n = sqlx::query(
+                    "UPDATE axiom.entities SET properties = (properties || $2::jsonb) - $3::text[], provenance = $4, version = version + 1,
+                            updated_at = now(), ontology_version = $5
+                     WHERE id = $1 AND version = $6 AND valid_to IS NULL",
                 )
                 .bind(object)
                 .bind(Value::Object(set))
                 .bind(&unset)
                 .bind(&provenance)
+                .bind(ont_version)
+                .bind(want)
                 .execute(tx.conn())
-                .await?;
+                .await?
+                .rows_affected();
+                if n != 1 {
+                    return Err(stale("the object"));
+                }
+                expect.insert(*object, want + 1);
+                if let Some(o) = recs.get_mut(object) {
+                    o.properties = full;
+                }
             }
-            Compensation::Retire { object } => {
-                sqlx::query(
-                    "UPDATE axiom.entities SET valid_to = now(), version = version + 1, provenance = $2 WHERE id = $1 AND valid_to IS NULL",
+            Compensation::Retire { object, version } => {
+                let o = recs.get(object).ok_or_else(hidden)?;
+                if !live.get(object).copied().unwrap_or(false) {
+                    return Err(stale("the object"));
+                }
+                allow(Verb::Delete, &entity_resource(tenant, o, BTreeSet::new()))?;
+                let want = expect.get(object).copied().unwrap_or(*version);
+                let n = sqlx::query(
+                    "UPDATE axiom.entities SET valid_to = now(), version = version + 1, provenance = $2, updated_at = now()
+                     WHERE id = $1 AND version = $3 AND valid_to IS NULL",
                 )
                 .bind(object)
                 .bind(&provenance)
+                .bind(want)
+                .execute(tx.conn())
+                .await?
+                .rows_affected();
+                if n != 1 {
+                    return Err(stale("the object"));
+                }
+                // A retired object keeps no current links.
+                sqlx::query(
+                    "UPDATE axiom.relationships SET valid_to = now() WHERE (source_entity_id = $1 OR target_entity_id = $1) AND valid_to IS NULL",
+                )
+                .bind(object)
                 .execute(tx.conn())
                 .await?;
+                expect.insert(*object, want + 1);
+                live.insert(*object, false);
             }
-            Compensation::Revive { object } => {
-                sqlx::query("UPDATE axiom.entities SET valid_to = NULL, version = version + 1, provenance = $2 WHERE id = $1")
-                    .bind(object)
-                    .bind(&provenance)
-                    .execute(tx.conn())
-                    .await?;
+            Compensation::Revive { object, version, links } => {
+                let o = recs.get(object).ok_or_else(hidden)?;
+                if live.get(object).copied().unwrap_or(false) {
+                    return Err(stale("the object"));
+                }
+                allow(Verb::Create, &entity_resource(tenant, o, o.properties.keys().cloned().collect()))?;
+                check_props(&def, &o.object_type, &o.properties)?;
+                let want = expect.get(object).copied().unwrap_or(*version);
+                let n = sqlx::query(
+                    "UPDATE axiom.entities SET valid_to = NULL, version = version + 1, provenance = $2, updated_at = now(), ontology_version = $4
+                     WHERE id = $1 AND version = $3 AND valid_to IS NOT NULL",
+                )
+                .bind(object)
+                .bind(&provenance)
+                .bind(want)
+                .bind(ont_version)
+                .execute(tx.conn())
+                .await?
+                .rows_affected();
+                if n != 1 {
+                    return Err(stale("the object"));
+                }
+                expect.insert(*object, want + 1);
+                live.insert(*object, true);
+                for l in links {
+                    let (lt, s, t) = relinks.get(l).cloned().ok_or_else(|| stale("a link"))?;
+                    relink(tx, &def, &recs, &live, tenant, &allow, draft_id, &lt, s, t).await?;
+                }
             }
-            Compensation::Unlink { link_type, source, target } | Compensation::Relink { link_type, source, target } => {
-                let revive = matches!(c, Compensation::Relink { .. });
-                sqlx::query(
-                    "UPDATE axiom.relationships r SET valid_to = CASE WHEN $4 THEN NULL ELSE now() END
-                     FROM axiom.relationship_types rt
+            Compensation::Unlink { link_type, source, target } => {
+                let (so, to) = (recs.get(source).ok_or_else(hidden)?, recs.get(target).ok_or_else(hidden)?);
+                allow(Verb::Delete, &link_labels(tenant, so, to))?;
+                let n = sqlx::query(
+                    "UPDATE axiom.relationships r SET valid_to = now() FROM axiom.relationship_types rt
                      WHERE rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id AND rt.api_name = $1
-                       AND r.source_entity_id = $2 AND r.target_entity_id = $3
-                       AND r.id = (SELECT r2.id FROM axiom.relationships r2 WHERE r2.relationship_type_id = rt.id
-                                     AND r2.source_entity_id = $2 AND r2.target_entity_id = $3 ORDER BY r2.valid_from DESC LIMIT 1)",
+                       AND r.source_entity_id = $2 AND r.target_entity_id = $3 AND r.valid_to IS NULL",
                 )
                 .bind(link_type)
                 .bind(source)
                 .bind(target)
-                .bind(revive)
                 .execute(tx.conn())
-                .await?;
+                .await?
+                .rows_affected();
+                if n == 0 {
+                    return Err(stale("the link"));
+                }
+            }
+            Compensation::Relink { link_type, source, target } => {
+                relink(tx, &def, &recs, &live, tenant, &allow, draft_id, link_type, *source, *target).await?;
             }
         }
     }
+    Ok(())
+}
+
+fn link_labels(tenant: Uuid, s: &ObjectRecord, t: &ObjectRecord) -> Resource {
+    let class = |o: &ObjectRecord| Classification::parse(&o.classification).unwrap_or(Classification::Restricted);
+    link_resource(tenant, class(s).max(class(t)), s.markings.iter().chain(t.markings.iter()).cloned())
+}
+
+/// Re-create a link for a compensation: both endpoints visible to the human and current,
+/// authorised with their labels, and created through the ontology store (link type, endpoint
+/// types and cardinality checked against the current ontology).
+#[allow(clippy::too_many_arguments)]
+async fn relink(
+    tx: &mut TenantTx,
+    def: &OntologyDefinition,
+    recs: &BTreeMap<Uuid, ObjectRecord>,
+    live: &BTreeMap<Uuid, bool>,
+    tenant: Uuid,
+    allow: &dyn Fn(Verb, &Resource) -> Result<(), StoreError>,
+    draft_id: Uuid,
+    link_type: &str,
+    source: Uuid,
+    target: Uuid,
+) -> Result<(), StoreError> {
+    let hidden = || StoreError::Forbidden("compensation target not visible to the compensating user".into());
+    let (so, to) = (recs.get(&source).ok_or_else(hidden)?, recs.get(&target).ok_or_else(hidden)?);
+    if !live.get(&source).copied().unwrap_or(false) || !live.get(&target).copied().unwrap_or(false) {
+        return Err(stale("a link endpoint"));
+    }
+    allow(Verb::Create, &link_labels(tenant, so, to))?;
+    let l = LinkInput {
+        link_type: link_type.to_string(),
+        source,
+        target,
+        assertion: Assertion::Fact,
+        confidence: None,
+        evidence_ids: vec![],
+        rule: Some(format!("compensation:{draft_id}")),
+        synthetic: false,
+    };
+    ostore::link(tx.conn(), def, &l).await.map_err(|e| match e {
+        axiom_ontology::OntologyError::Cardinality(m) => StoreError::Conflict(format!("the rollback cannot re-create a link: {m}")),
+        axiom_ontology::OntologyError::Invalid(_) => StoreError::Conflict("the rollback cannot re-create a link under the current ontology".into()),
+        other => StoreError::from(other),
+    })?;
     Ok(())
 }
