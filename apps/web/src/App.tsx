@@ -8,6 +8,9 @@ import { useAuth } from "@/auth/AuthContext";
 import { MODULES } from "@/modules/registry";
 import { LoginPage } from "@/pages/LoginPage";
 import { ModulePage } from "@/pages/ModulePage";
+import { AccessRequestsView } from "@/catalog/AccessRequestsView";
+import { EvidenceView } from "@/ontology/EvidenceView";
+import { PathView } from "@/ontology/PathView";
 import { NotFound } from "@/pages/NotFound";
 import { AppShell } from "@/shell/AppShell";
 import { HomePage } from "@/triage/HomePage";
@@ -19,6 +22,9 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <HomePage /> },
       ...MODULES.map((m) => ({ path: m.path.slice(1), element: <ModulePage module={m} /> })),
+      { path: "ontology/path", element: <PathView /> },
+      { path: "ontology/evidence/:id", element: <EvidenceView /> },
+      { path: "data/access-requests", element: <AccessRequestsView /> },
       { path: "*", element: <NotFound /> },
     ],
   },

@@ -1,0 +1,3 @@
+/* Cytoscape.js container rule, served as a file: cytoscape injects this rule as an inline <style> unless an element with
+   id "__________cytoscape_stylesheet" already exists, and inline styles are blocked by CSP style-src 'self'. */
+.__________cytoscape_container { position: relative; }

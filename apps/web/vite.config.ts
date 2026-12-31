@@ -30,11 +30,10 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     server: { fs: { allow: ["../.."] } },
-    // Same-origin API in e2e: `vite preview` forwards /api/* to the real axiom-api on loopback
-    // (AXIOM_E2E_API_PROXY, CI only). /api/v1/me -> /v1/me. No CORS needed; CSP stays connect-src 'self'.
-    preview: process.env.AXIOM_E2E_API_PROXY
-      ? { proxy: { "/api": { target: process.env.AXIOM_E2E_API_PROXY, changeOrigin: false, rewrite: (p: string) => p.replace(/^\/api/, "") } } }
-      : {},
+    // Same-origin API in e2e: `vite preview` forwards /api/* unchanged to the real axiom-api on loopback
+    // (AXIOM_E2E_API_PROXY, CI only); axiom-api serves /api/v1 itself since M0.2. No CORS needed;
+    // CSP stays connect-src 'self'.
+    preview: process.env.AXIOM_E2E_API_PROXY ? { proxy: { "/api": { target: process.env.AXIOM_E2E_API_PROXY, changeOrigin: false } } } : {},
     build: {
       sourcemap: true,
       // Avoid the inline modulepreload polyfill so the CSP needs no 'unsafe-inline'.

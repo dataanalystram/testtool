@@ -4,12 +4,20 @@
 //!   AXIOM_E2E_ISSUER       Keycloak issuer, e.g. http://127.0.0.1:8080/realms/axiom
 //!   AXIOM_E2E_TENANT       synthetic tenant UUID carried by the e2e user's token (provisioned here)
 //!   AXIOM_E2E_API_ADDR     loopback listen address (default 127.0.0.1:8901)
+//!
+//! The host declares the LOCAL deployment profile (`Profile::LocalCore`) so the local-only synthetic
+//! demo seed route is mounted for the e2e suite; staging, production and BYOC never mount it.
+//! At start-up it also writes a small synthetic catalog (catalog_seed.rs) through the public
+//! catalog-store-pg API as a synthetic data-steward principal (no route, no product code change).
 use std::sync::Arc;
 
 use axiom_api::{AppState, RateLimits, serve};
 use axiom_authorization::Enforcer;
+use axiom_config::Profile;
 use axiom_identity::{InMemoryRevocations, RemoteJwks, TokenValidator, ValidatorConfig};
 use axiom_testkit::TestDb;
+
+mod catalog_seed;
 
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| {
@@ -40,6 +48,22 @@ async fn main() {
         std::process::exit(1);
     }
 
+    // Synthetic catalog (sources, assets, lineage, glossary) through the public store API.
+    let tenant_uuid = match tenant.parse::<uuid::Uuid>() {
+        Ok(u) => u,
+        Err(e) => {
+            eprintln!("api-host: AXIOM_E2E_TENANT is not a UUID: {e}");
+            std::process::exit(2)
+        }
+    };
+    match catalog_seed::seed(&db.tdb, tenant_uuid).await {
+        Ok(summary) => println!("api-host: {summary}"),
+        Err(e) => {
+            eprintln!("api-host: catalog seed failed: {e}");
+            std::process::exit(1)
+        }
+    }
+
     let jwks = match RemoteJwks::new(&format!("{issuer}/protocol/openid-connect/certs")) {
         Ok(j) => j,
         Err(e) => {
@@ -48,7 +72,7 @@ async fn main() {
         }
     };
     let validator = TokenValidator::new(ValidatorConfig::new(&issuer, "axiom-api"), Arc::new(jwks), Arc::new(InMemoryRevocations::default()));
-    let state = AppState::new(validator, Enforcer::new(), db.tdb.clone(), RateLimits::default());
+    let state = AppState::new(validator, Enforcer::new(), db.tdb.clone(), RateLimits::default()).with_profile(Profile::LocalCore);
     let listener = match tokio::net::TcpListener::bind(&addr).await {
         Ok(l) => l,
         Err(e) => {

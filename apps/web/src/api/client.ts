@@ -39,6 +39,20 @@ export interface ApiClient {
   post<T>(path: string, body: unknown, init?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<T>;
 }
 
+/**
+ * crates/api on main (before the problem+json migration) answers `{"error": {code, message, correlation_id}}`.
+ * Map it to the same ErrorResponse shape so views show one error format either way.
+ */
+export function legacyProblem(v: unknown, status: number): ErrorResponse | null {
+  if (!v || typeof v !== "object") return null;
+  const e = (v as { error?: unknown }).error;
+  if (!e || typeof e !== "object") return null;
+  const o = e as Record<string, unknown>;
+  if (typeof o.code !== "string") return null;
+  const message = typeof o.message === "string" ? o.message : o.code;
+  return { code: o.code, title: message, detail: message, status, correlation_id: typeof o.correlation_id === "string" ? o.correlation_id : null };
+}
+
 function defaultId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
@@ -81,7 +95,7 @@ export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = de
       let problem: ErrorResponse | null = null;
       try {
         const parsed: unknown = await res.json();
-        problem = isProblem(parsed) ? parsed : null;
+        problem = isProblem(parsed) ? parsed : legacyProblem(parsed, res.status);
       } catch {
         problem = null;
       }
