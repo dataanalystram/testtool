@@ -37,7 +37,7 @@ fn app() -> (TestIssuer, Router) {
         TokenValidator::new(ValidatorConfig::new(ISS, AUD), Arc::new(StaticJwks(issuer.jwks())), Arc::new(InMemoryRevocations::default()));
     let scope = BindingScope::new("surface-test", Isolation::Pooled, "axiom_surface", "axiom_app").unwrap();
     let binder = TenantBinder::new("surface-key", vec![7u8; 32], scope).unwrap();
-    let pool = sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://axiom_app@127.0.0.1:1/axiom_surface").unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new().acquire_timeout(std::time::Duration::from_secs(1)).connect_lazy("postgres://axiom_app@127.0.0.1:1/axiom_surface").unwrap();
     let st = AppState::new(validator, Enforcer::new(), TenantDb::pooled(pool, binder), RateLimits::default());
     (issuer, router(st))
 }
