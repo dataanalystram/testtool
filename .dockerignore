@@ -1,0 +1,14 @@
+# Build context for deployment/docker/*.Dockerfile. Keep secrets, VCS data and build outputs out.
+.git
+.github
+**/target
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
+deployment/compose/.env
+**/.env
+**/.env.*
+!apps/web/.env.example
+**/*.pem
+**/*.key

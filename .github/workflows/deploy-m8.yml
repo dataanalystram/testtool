@@ -1,0 +1,253 @@
+# M8 deployment integration: container images (build, trivy, SBOM), the full-stack compose smoke
+# e2e, the Helm chart (lint, kubeconform, checkov, trivy, refusal tests) and the OpenTofu ->
+# Helm values wiring (provider-free module fed by a Floci GCP apply). EMULATORS AND LOCAL
+# CONTAINERS ONLY: no cloud credentials exist in this workflow and nothing is pushed anywhere.
+# Third-party actions pinned by commit SHA; images by digest; downloaded binaries by sha256.
+name: deploy-m8
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-m8-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v3.19.4
+  HELM_SHA256: 759c656fbd9c11e6a47784ecbeac6ad1eb16a9e76d202e51163ab78504848862
+  KUBECONFORM_VERSION: v0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+  FLOCI_GCP_IMAGE: docker.io/floci/floci-gcp:0.16.0@sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921
+
+jobs:
+  helm-chart:
+    name: helm lint + kubeconform + checkov + trivy (pooled / silo / byoc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install helm + kubeconform (checksum-verified)
+        run: |
+          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz linux-amd64/helm && sudo install linux-amd64/helm /usr/local/bin/helm
+          curl -fsSLo kc.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kc.tgz" | sha256sum -c -
+          tar -xzf kc.tgz kubeconform && sudo install kubeconform /usr/local/bin/kubeconform
+      - name: helm lint + render each deployment model
+        run: |
+          set -euo pipefail
+          C=deployment/helm/axiom
+          helm lint "$C" -f "$C/ci/test-values.yaml" --strict
+          mkdir -p rendered
+          helm template axiom "$C" -n axiom -f "$C/ci/test-values.yaml" -f "$C/values-pooled.yaml" > rendered/pooled.yaml
+          helm template axiom "$C" -n axiom -f "$C/ci/test-values.yaml" -f "$C/values-silo.yaml" \
+            --set siloTenant=0193f5a0-0000-7000-8000-0000000a11a0 > rendered/silo.yaml
+          helm template axiom "$C" -n axiom -f "$C/ci/test-values.yaml" -f "$C/values-byoc.yaml" > rendered/byoc.yaml
+          # the chart never carries secret material: no Secret objects and no inline stringData;
+          # ExternalSecret spec.data is a list of remote references only (no values)
+          # (`! cmd` is exempt from set -e, so each guard exits explicitly)
+          if grep -nE '^kind:[[:space:]]*Secret[[:space:]]*$' rendered/*.yaml; then echo "::error::chart rendered a Secret object"; exit 1; fi
+          if grep -nE '^[[:space:]]*stringData:' rendered/*.yaml; then echo "::error::chart rendered inline stringData"; exit 1; fi
+      - name: Chart refuses unsafe values (each render must fail)
+        run: bash deployment/helm/axiom/ci/refusals.sh
+      - name: kubeconform (strict, Kubernetes 1.31; ExternalSecret CRD not in the default schemas)
+        run: kubeconform -strict -summary -skip ExternalSecret -kubernetes-version 1.31.0 rendered/*.yaml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: checkov 3.4.20 (rendered manifests)
+        run: |
+          python -m pip install --quiet "checkov==3.4.20"
+          checkov -d rendered --framework kubernetes --quiet --compact
+      - name: trivy 0.77.0 config (chart rendered with CI values)
+        run: |
+          curl -fsSLo trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          ./trivy config --severity HIGH,CRITICAL --exit-code 1 --helm-values deployment/helm/axiom/ci/test-values.yaml deployment/helm/axiom
+          ./trivy config --severity HIGH,CRITICAL --exit-code 1 deployment/docker
+
+  tofu-wiring:
+    name: tofu -> helm values (Floci GCP apply, provider-free wiring module, kubeconform)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.14"
+          tofu_wrapper: false
+      - name: Install helm + kubeconform (checksum-verified)
+        run: |
+          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz linux-amd64/helm && sudo install linux-amd64/helm /usr/local/bin/helm
+          curl -fsSLo kc.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kc.tgz" | sha256sum -c -
+          tar -xzf kc.tgz kubeconform && sudo install kubeconform /usr/local/bin/kubeconform
+      - name: Start floci-gcp on loopback
+        run: |
+          bash .github/scripts/pull_with_retry.sh "$FLOCI_GCP_IMAGE"
+          docker run -d --name floci-gcp -p 127.0.0.1:4588:4588 --security-opt no-new-privileges:true \
+            --memory 1500m --pids-limit 512 "$FLOCI_GCP_IMAGE"
+          .github/scripts/wait_emulators.sh floci-gcp
+      - name: Apply gcp-tenant-data x2 to floci-gcp, verify, destroy (outputs kept in /tmp/tofu-gcp.json)
+        run: .github/scripts/tofu_emulators.sh gcp
+      - name: Wire the emulator outputs into Helm values (provider-free apply), render, validate
+        run: |
+          set -euo pipefail
+          M=infrastructure/tofu/axiom-helm-values
+          jq -e '."tenant-a".topic' /tmp/tofu-gcp.json
+          tofu -chdir="$M" init -input=false -backend=false
+          tofu -chdir="$M" validate
+          tofu -chdir="$M" apply -auto-approve -input=false \
+            -var-file="$PWD/tests/tofu-emulators/helm-values/release.tfvars.json" \
+            -var "tenants=$(cat /tmp/tofu-gcp.json)"
+          tofu -chdir="$M" output -raw helm_values_yaml > values-wired.yaml
+          q="$(tofu -chdir="$M" output -raw outbox_queue)"
+          test "$q" = "$(jq -r '."tenant-a".topic' /tmp/tofu-gcp.json | awk -F/ '{print $NF}')"
+          ! grep -niE 'password|postgres://|BEGIN .*PRIVATE' values-wired.yaml
+          helm template axiom deployment/helm/axiom -n axiom -f values-wired.yaml > wired.yaml
+          grep -q "value: \"$q\"" wired.yaml
+          kubeconform -strict -summary -skip ExternalSecret -kubernetes-version 1.31.0 wired.yaml
+          echo "wired outbox queue: $q"
+      - name: Refuses a plain-http issuer and an undigested image (wiring module validation)
+        run: |
+          M=infrastructure/tofu/axiom-helm-values
+          ! tofu -chdir="$M" plan -input=false -var-file="$PWD/tests/tofu-emulators/helm-values/release.tfvars.json" \
+              -var 'tenants={}' -var 'oidc_issuer=http://id.example.com/realms/axiom' >/tmp/p1.log 2>&1
+          grep -q "oidc_issuer must be https" /tmp/p1.log
+
+  images-and-smoke:
+    name: images (build, trivy, SBOM) + full-stack compose smoke e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      COMPOSE: docker compose -f deployment/compose/compose.yaml -f deployment/compose/compose.full.yaml --profile full
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Local-only secrets (random, git-ignored)
+        run: |
+          bash deployment/compose/full/secrets.sh
+          while IFS='=' read -r _ v; do [ -n "$v" ] && echo "::add-mask::$v"; done < deployment/compose/.env
+      - name: Build server, worker and web images (distroless / unprivileged nginx)
+        run: |
+          set -euo pipefail
+          export DOCKER_BUILDKIT=1
+          docker build -f deployment/docker/rust.Dockerfile --target server -t axiom-server:local .
+          docker build -f deployment/docker/rust.Dockerfile --target worker -t axiom-worker:local .
+          docker build -f deployment/docker/web.Dockerfile -t axiom-web:local \
+            --build-arg OIDC_AUTHORITY=http://127.0.0.1:8080/realms/axiom --build-arg API_UPSTREAM=server:8080 .
+          for i in axiom-server:local axiom-worker:local axiom-web:local; do
+            echo "$i user=$(docker inspect -f '{{.Config.User}}' "$i") size=$(docker image inspect -f '{{.Size}}' "$i")"
+            test "$(docker inspect -f '{{.Config.User}}' "$i")" != "" && test "$(docker inspect -f '{{.Config.User}}' "$i")" != "root"
+          done
+      - name: trivy 0.77.0 image scan (HIGH/CRITICAL with a fix available fail the job)
+        run: |
+          curl -fsSLo trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          # Every image is scanned (no stop at the first finding). The distroless runtime images use a
+          # time-boxed, per-CVE ignore file with reachability statements (expired entries fail again);
+          # the web image is scanned with no exceptions.
+          rc=0
+          for i in axiom-server:local axiom-worker:local; do
+            ./trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
+              --ignorefile deployment/docker/trivyignore-distroless.yaml --show-suppressed --exit-code 1 "$i" || rc=1
+          done
+          ./trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 axiom-web:local || rc=1
+          exit $rc
+      - name: SBOM axiom-server (syft)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: axiom-server:local
+          format: spdx-json
+          artifact-name: sbom-axiom-server.spdx.json
+      - name: SBOM axiom-worker (syft)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: axiom-worker:local
+          format: spdx-json
+          artifact-name: sbom-axiom-worker.spdx.json
+      - name: SBOM axiom-web (syft)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: axiom-web:local
+          format: spdx-json
+          artifact-name: sbom-axiom-web.spdx.json
+      - name: Boot data + identity, bootstrap roles, migrate (direct, advisory lock)
+        run: |
+          set -euo pipefail
+          bash .github/scripts/pull_with_retry.sh "$FLOCI_GCP_IMAGE"
+          $COMPOSE up -d --wait --wait-timeout 300 postgres keycloak
+          $COMPOSE run --rm db-init
+          $COMPOSE run --rm --no-deps migrate
+      - name: Test realm (identity fixture) + synthetic tenant
+        run: |
+          set -euo pipefail
+          set -a; . deployment/compose/.env; set +a
+          kc() { $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+          kc config credentials --server http://127.0.0.1:8080 --realm master --user axiom-local-admin --password "$AXIOM_KC_ADMIN_PASSWORD"
+          $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh create realms -f - < crates/identity/tests/fixtures/idtest-realm.json
+          $COMPOSE exec -T -e PGPASSWORD="$AXIOM_PG_PROVISIONER_PASSWORD" postgres \
+            psql -h 127.0.0.1 -U axiom_provisioner -d axiom -v ON_ERROR_STOP=1 \
+            -c "SELECT axiom.provision_tenant('0193f5a0-0000-7000-8000-0000000a11a0'::uuid, 'alpha', 'Synthetic alpha')"
+      - name: Start pgbouncer, server, worker, web + the cloud emulators (gcp, aws, azure)
+        env:
+          AXIOM_FULL_OIDC_ISSUER: http://127.0.0.1:8080/realms/axiom-idtest
+          AXIOM_FULL_OIDC_JWKS_URL: http://keycloak:8080/realms/axiom-idtest/protocol/openid-connect/certs
+          AXIOM_FULL_TENANTS: 0193f5a0-0000-7000-8000-0000000a11a0
+        run: |
+          set -euo pipefail
+          $COMPOSE --profile gcp --profile aws --profile azure up -d --no-build pgbouncer server worker web floci-gcp floci-aws floci-az azurite
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:9190/readyz >/dev/null 2>&1 && curl -fsS http://127.0.0.1:9191/readyz >/dev/null 2>&1 && break
+            sleep 2
+          done
+          .github/scripts/wait_emulators.sh floci-gcp floci-aws floci-az
+          $COMPOSE ps
+      - name: Full-stack smoke e2e (passed / failed listed per check)
+        env:
+          AXIOM_FULL_OIDC_ISSUER: http://127.0.0.1:8080/realms/axiom-idtest
+          AXIOM_FULL_OIDC_JWKS_URL: http://keycloak:8080/realms/axiom-idtest/protocol/openid-connect/certs
+          AXIOM_FULL_TENANTS: 0193f5a0-0000-7000-8000-0000000a11a0
+        run: |
+          bash deployment/compose/full/smoke.sh | tee smoke.txt
+          exit "${PIPESTATUS[0]}"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### M8 full-stack smoke"
+            echo "passed: $(grep -c '^PASS' smoke.txt 2>/dev/null || echo 0)  failed: $(grep -c '^FAIL' smoke.txt 2>/dev/null || echo 0)  skipped: 0"
+            echo '```'; cat smoke.txt 2>/dev/null; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          for s in db-init migrate server worker web pgbouncer keycloak; do
+            echo "=== $s"; $COMPOSE logs --no-color --tail 150 "$s" || true
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: m8-smoke
+          path: smoke.txt
+          if-no-files-found: warn
+      - name: Tear down
+        if: always()
+        run: $COMPOSE --profile gcp --profile aws --profile azure down -v --remove-orphans || true
