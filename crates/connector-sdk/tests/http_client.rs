@@ -62,7 +62,11 @@ async fn retry_after_is_honoured_and_long_waits_abort() {
         .mount(&server)
         .await;
     Mock::given(method("GET")).and(path("/short")).respond_with(ResponseTemplate::new(200).set_body_json(json!([]))).mount(&server).await;
-    Mock::given(method("GET")).and(path("/long")).respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "3600")).mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/long"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "3600"))
+        .mount(&server)
+        .await;
     let c = client(&server, AuthConfig::None, secrets(&[]).await, 3).await;
     assert_eq!(c.send_json(&HttpRequest::get(c.url("/short").unwrap())).await.unwrap(), json!([]));
     let err = c.send_json(&HttpRequest::get(c.url("/long").unwrap())).await.unwrap_err();
@@ -75,7 +79,10 @@ async fn quota_marker_stops_without_retrying() {
     // Salesforce answers 403 + REQUEST_LIMIT_EXCEEDED when the org's API allocation is used up.
     Mock::given(method("GET"))
         .and(path("/q"))
-        .respond_with(ResponseTemplate::new(403).set_body_json(json!([{"message": "TotalRequests Limit exceeded.", "errorCode": "REQUEST_LIMIT_EXCEEDED"}])))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_json(json!([{"message": "TotalRequests Limit exceeded.", "errorCode": "REQUEST_LIMIT_EXCEEDED"}])),
+        )
         .expect(1)
         .mount(&server)
         .await;
@@ -92,7 +99,10 @@ async fn client_credentials_token_is_cached_and_refreshed_once_on_401() {
         .and(path("/services/oauth2/token"))
         .and(body_string_contains("grant_type=client_credentials"))
         .and(body_string_contains("client_id=cid"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "tok-1", "instance_url": "https://example.invalid", "token_type": "Bearer"})))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"access_token": "tok-1", "instance_url": "https://example.invalid", "token_type": "Bearer"})),
+        )
         .expect(2)
         .mount(&server)
         .await;
@@ -120,8 +130,12 @@ async fn client_credentials_token_is_cached_and_refreshed_once_on_401() {
 struct TestSigner;
 impl JwtSigner for TestSigner {
     fn sign(&self, claims: &JwtClaims, key: &[u8]) -> Result<String, ConnectorError> {
-        jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), claims, &jsonwebtoken::EncodingKey::from_secret(key))
-            .map_err(|e| ConnectorError::Auth(e.to_string()))
+        jsonwebtoken::encode(
+            &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
+            claims,
+            &jsonwebtoken::EncodingKey::from_secret(key),
+        )
+        .map_err(|e| ConnectorError::Auth(e.to_string()))
     }
 }
 
@@ -132,7 +146,9 @@ async fn jwt_bearer_exchange_posts_rfc7523_assertion() {
         .and(path("/services/oauth2/token"))
         .and(body_string_contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer"))
         .and(body_string_contains("assertion="))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "jwt-tok", "instance_url": "https://acme.example.invalid"})))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"access_token": "jwt-tok", "instance_url": "https://acme.example.invalid"})),
+        )
         .expect(1)
         .mount(&server)
         .await;
@@ -162,7 +178,9 @@ async fn jwt_bearer_exchange_posts_rfc7523_assertion() {
     let assertion = url::form_urlencoded::parse(&token_req.body).find(|(k, _)| k == "assertion").map(|(_, v)| v.into_owned()).unwrap();
     let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
     validation.set_audience(&["https://login.salesforce.com"]);
-    let data = jsonwebtoken::decode::<JwtClaims>(&assertion, &jsonwebtoken::DecodingKey::from_secret(b"hs256-test-key-not-rsa"), &validation).unwrap();
+    let data =
+        jsonwebtoken::decode::<JwtClaims>(&assertion, &jsonwebtoken::DecodingKey::from_secret(b"hs256-test-key-not-rsa"), &validation)
+            .unwrap();
     assert_eq!(data.claims.iss, "consumer-key");
     assert_eq!(data.claims.sub, "integration@example.invalid");
     let ttl = data.claims.exp - chrono::Utc::now().timestamp();

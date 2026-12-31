@@ -62,8 +62,8 @@ impl ManifestValidator {
         }
         // Second, independent check: the shared contract type (unknown fields rejected,
         // default_mode read_only only) and its own structural rules.
-        let manifest: ConnectorManifest =
-            serde_json::from_value(doc.clone()).map_err(|e| ConnectorError::Manifest(format!("does not match axiom-contracts ConnectorManifest: {e}")))?;
+        let manifest: ConnectorManifest = serde_json::from_value(doc.clone())
+            .map_err(|e| ConnectorError::Manifest(format!("does not match axiom-contracts ConnectorManifest: {e}")))?;
         manifest.validate().map_err(|errs| ConnectorError::Manifest(errs.join("; ")))?;
         Ok(ValidatedManifest { manifest, document: doc, warnings })
     }

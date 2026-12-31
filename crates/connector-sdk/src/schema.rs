@@ -109,7 +109,11 @@ pub struct SchemaDrift {
 
 impl SchemaDrift {
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.type_changed.is_empty() && self.nullability_changed.is_empty() && !self.primary_key_changed
+        self.added.is_empty()
+            && self.removed.is_empty()
+            && self.type_changed.is_empty()
+            && self.nullability_changed.is_empty()
+            && !self.primary_key_changed
     }
 
     /// Removed fields, changed types or keys break downstream mappings; additions do not.
@@ -154,7 +158,14 @@ mod tests {
     use super::*;
 
     fn f(name: &str, t: &str) -> FieldSchema {
-        FieldSchema { name: name.into(), label: None, data_type: t.into(), nullable: true, custom: name.ends_with("__c"), references: vec![] }
+        FieldSchema {
+            name: name.into(),
+            label: None,
+            data_type: t.into(),
+            nullable: true,
+            custom: name.ends_with("__c"),
+            references: vec![],
+        }
     }
 
     fn obj(fields: Vec<FieldSchema>) -> ObjectSchema {

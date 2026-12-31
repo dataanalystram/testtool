@@ -158,7 +158,10 @@ mod memory {
 
     impl MemoryReplayGuard {
         pub fn new(retention: Duration) -> Self {
-            Self { retention: chrono::Duration::from_std(retention).unwrap_or(chrono::Duration::minutes(10)), seen: Mutex::new(HashMap::new()) }
+            Self {
+                retention: chrono::Duration::from_std(retention).unwrap_or(chrono::Duration::minutes(10)),
+                seen: Mutex::new(HashMap::new()),
+            }
         }
     }
 

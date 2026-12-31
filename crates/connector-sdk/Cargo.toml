@@ -14,9 +14,10 @@ default = []
 write-capability = []
 # Exposes in-memory test doubles (state store, replay guard, event sink). The config crate must
 # refuse these in staging/production (AGENT_RULES "Contracts").
-test-impls = []
+test-impls = ["axiom-config/test-impls"]
 
 [dependencies]
+axiom-config = { workspace = true }
 axiom-tenancy = { workspace = true }
 axiom-events = { workspace = true }
 axiom-contracts = { workspace = true }
@@ -47,6 +48,8 @@ wiremock = "0.6"
 axiom-testkit = { workspace = true }
 axiom-cloud-local = { workspace = true }
 sqlx = { workspace = true }
+# Integration tests use the in-memory doubles (dev only; never in the production graph).
+axiom-connector-sdk = { path = ".", features = ["test-impls"] }
 
 [lints]
 workspace = true

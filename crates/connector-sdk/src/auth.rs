@@ -55,10 +55,23 @@ impl fmt::Debug for SecretString {
 pub enum AuthConfig {
     /// Local sources (files) and test servers.
     None,
-    ApiKeyHeader { header: String, secret: String },
-    Basic { username_secret: String, password_secret: Option<String> },
-    Bearer { token_secret: String },
-    Oauth2ClientCredentials { token_url: String, client_id_secret: String, client_secret_secret: String, scope: Option<String> },
+    ApiKeyHeader {
+        header: String,
+        secret: String,
+    },
+    Basic {
+        username_secret: String,
+        password_secret: Option<String>,
+    },
+    Bearer {
+        token_secret: String,
+    },
+    Oauth2ClientCredentials {
+        token_url: String,
+        client_id_secret: String,
+        client_secret_secret: String,
+        scope: Option<String>,
+    },
     Oauth2JwtBearer {
         token_url: String,
         /// `iss`: the connected app's consumer key (not a secret).
@@ -90,7 +103,8 @@ pub struct Rs256Signer;
 
 impl JwtSigner for Rs256Signer {
     fn sign(&self, claims: &JwtClaims, key: &[u8]) -> Result<String, ConnectorError> {
-        let key = jsonwebtoken::EncodingKey::from_rsa_pem(key).map_err(|_| ConnectorError::Auth("private key is not a valid RSA PEM".into()))?;
+        let key =
+            jsonwebtoken::EncodingKey::from_rsa_pem(key).map_err(|_| ConnectorError::Auth("private key is not a valid RSA PEM".into()))?;
         jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256), claims, &key)
             .map_err(|e| ConnectorError::Auth(format!("could not sign assertion: {e}")))
     }
@@ -105,8 +119,12 @@ pub struct Hs256TestSigner;
 #[cfg(any(test, feature = "test-impls"))]
 impl JwtSigner for Hs256TestSigner {
     fn sign(&self, claims: &JwtClaims, key: &[u8]) -> Result<String, ConnectorError> {
-        jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), claims, &jsonwebtoken::EncodingKey::from_secret(key))
-            .map_err(|e| ConnectorError::Auth(e.to_string()))
+        jsonwebtoken::encode(
+            &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
+            claims,
+            &jsonwebtoken::EncodingKey::from_secret(key),
+        )
+        .map_err(|e| ConnectorError::Auth(e.to_string()))
     }
 }
 
@@ -179,7 +197,8 @@ impl Authenticator {
         match &self.config {
             AuthConfig::None => Ok(rb),
             AuthConfig::ApiKeyHeader { header, secret } => {
-                let name = HeaderName::from_bytes(header.as_bytes()).map_err(|_| ConnectorError::Config(format!("invalid header name {header}")))?;
+                let name = HeaderName::from_bytes(header.as_bytes())
+                    .map_err(|_| ConnectorError::Config(format!("invalid header name {header}")))?;
                 let mut value = HeaderValue::from_str(self.secret(secret).await?.expose())
                     .map_err(|_| ConnectorError::Secret(format!("secret {secret} is not a valid header value")))?;
                 value.set_sensitive(true);
@@ -238,7 +257,9 @@ impl Authenticator {
                 let id = self.secret(client_id_secret).await?;
                 let secret = self.secret(client_secret_secret).await?;
                 let mut ser = url::form_urlencoded::Serializer::new(String::new());
-                ser.append_pair("grant_type", "client_credentials").append_pair("client_id", id.expose()).append_pair("client_secret", secret.expose());
+                ser.append_pair("grant_type", "client_credentials")
+                    .append_pair("client_id", id.expose())
+                    .append_pair("client_secret", secret.expose());
                 if let Some(s) = scope {
                     ser.append_pair("scope", s);
                 }
@@ -294,9 +315,13 @@ mod tests {
 
     #[test]
     fn config_holds_names_not_values_and_rejects_unknown_fields() {
-        let c: AuthConfig = serde_json::from_value(serde_json::json!({"method": "api_key_header", "header": "Accesskey", "secret": "tenants/t1/gainsight/accesskey"})).unwrap();
+        let c: AuthConfig = serde_json::from_value(
+            serde_json::json!({"method": "api_key_header", "header": "Accesskey", "secret": "tenants/t1/gainsight/accesskey"}),
+        )
+        .unwrap();
         assert_eq!(c, AuthConfig::ApiKeyHeader { header: "Accesskey".into(), secret: "tenants/t1/gainsight/accesskey".into() });
-        let bad = serde_json::from_value::<AuthConfig>(serde_json::json!({"method": "bearer", "token_secret": "n", "token": "inline-secret"}));
+        let bad =
+            serde_json::from_value::<AuthConfig>(serde_json::json!({"method": "bearer", "token_secret": "n", "token": "inline-secret"}));
         assert!(bad.is_err(), "inline secret values must be rejected");
     }
 

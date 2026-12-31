@@ -96,7 +96,12 @@ mod tests {
 
     #[test]
     fn jitter_stays_within_ceiling_and_ceiling_is_capped() {
-        let p = RetryPolicy { max_attempts: 10, base_delay: Duration::from_millis(100), max_delay: Duration::from_secs(2), ..Default::default() };
+        let p = RetryPolicy {
+            max_attempts: 10,
+            base_delay: Duration::from_millis(100),
+            max_delay: Duration::from_secs(2),
+            ..Default::default()
+        };
         let mut rng = StdRng::seed_from_u64(7);
         for attempt in 1..12 {
             let ceil = p.ceiling(attempt);

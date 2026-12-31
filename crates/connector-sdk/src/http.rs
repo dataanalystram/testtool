@@ -52,7 +52,13 @@ pub struct HttpClientConfig {
 
 impl HttpClientConfig {
     pub fn new(base_url: Url) -> Self {
-        Self { base_url, retry: RetryPolicy::default(), allow_insecure_http: false, quota_markers: Vec::new(), timeout: Duration::from_secs(60) }
+        Self {
+            base_url,
+            retry: RetryPolicy::default(),
+            allow_insecure_http: false,
+            quota_markers: Vec::new(),
+            timeout: Duration::from_secs(60),
+        }
     }
 }
 
@@ -76,7 +82,12 @@ pub fn build_reqwest(timeout: Duration) -> Result<reqwest::Client, ConnectorErro
 }
 
 impl HttpClient {
-    pub fn new(cfg: HttpClientConfig, client: reqwest::Client, auth: Arc<Authenticator>, limiter: Arc<TokenBucket>) -> Result<Self, ConnectorError> {
+    pub fn new(
+        cfg: HttpClientConfig,
+        client: reqwest::Client,
+        auth: Arc<Authenticator>,
+        limiter: Arc<TokenBucket>,
+    ) -> Result<Self, ConnectorError> {
         match cfg.base_url.scheme() {
             "https" => {}
             "http" if cfg.allow_insecure_http => {}
@@ -108,7 +119,10 @@ impl HttpClient {
     pub fn follow(&self, link: &str) -> Result<Url, ConnectorError> {
         let next = self.cfg.base_url.join(link).map_err(|_| ConnectorError::Pagination("next link is not a URL".into()))?;
         if next.origin() != self.cfg.base_url.origin() {
-            return Err(ConnectorError::Pagination(format!("next link leaves the configured origin ({})", next.origin().ascii_serialization())));
+            return Err(ConnectorError::Pagination(format!(
+                "next link leaves the configured origin ({})",
+                next.origin().ascii_serialization()
+            )));
         }
         Ok(next)
     }
@@ -212,7 +226,10 @@ mod tests {
     #[test]
     fn join_keeps_base_prefix() {
         let b = Url::parse("https://acme.my.salesforce.com/").unwrap();
-        assert_eq!(join_url(&b, "/services/data/v66.0/sobjects/").unwrap().as_str(), "https://acme.my.salesforce.com/services/data/v66.0/sobjects/");
+        assert_eq!(
+            join_url(&b, "/services/data/v66.0/sobjects/").unwrap().as_str(),
+            "https://acme.my.salesforce.com/services/data/v66.0/sobjects/"
+        );
         let b = Url::parse("http://127.0.0.1:9999/prefix").unwrap();
         assert_eq!(join_url(&b, "/v1/x").unwrap().as_str(), "http://127.0.0.1:9999/prefix/v1/x");
         assert!(join_url(&b, "v1/x").is_err());

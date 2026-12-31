@@ -5,10 +5,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::ConnectorError;
-use axiom_contracts::ConnectorManifest;
 use crate::incremental::Watermark;
 use crate::pagination::{Page, PageToken};
 use crate::schema::{ObjectKind, ObjectSchema};
+use axiom_contracts::ConnectorManifest;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectRef {

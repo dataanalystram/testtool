@@ -69,8 +69,7 @@ impl WriteGate {
         if !documents_operation(manifest, object, operation) {
             return Err(ConnectorError::WriteDisabled(format!("manifest does not document {operation} on {object}")));
         }
-        let wanted =
-            WriteGrant { connector: manifest.connector.clone(), object: object.to_owned(), operation: operation.to_owned() };
+        let wanted = WriteGrant { connector: manifest.connector.clone(), object: object.to_owned(), operation: operation.to_owned() };
         if self.grants.contains(&wanted) {
             Ok(())
         } else {

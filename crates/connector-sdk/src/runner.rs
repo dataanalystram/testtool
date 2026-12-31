@@ -16,8 +16,8 @@ use serde_json::json;
 
 use crate::ConnectorError;
 use crate::connector::{Connector, ReadRequest};
-use crate::ids::ConnectionId;
 use crate::idempotency::{RecordKey, content_hash, run_event_key};
+use crate::ids::ConnectionId;
 use crate::incremental::{SyncState, SyncStateStore, Watermark};
 use crate::pagination::PageGuard;
 use crate::reconcile::{Checksum, ReconciliationReport};
@@ -118,7 +118,14 @@ pub struct SyncOptions {
 
 impl SyncOptions {
     pub fn new(connection: ConnectionId, run_id: impl Into<String>) -> Self {
-        Self { connection, run_id: run_id.into(), page_size: 200, max_pages: 100_000, drift_policy: DriftPolicy::HaltOnBreaking, reconcile: true }
+        Self {
+            connection,
+            run_id: run_id.into(),
+            page_size: 200,
+            max_pages: 100_000,
+            drift_policy: DriftPolicy::HaltOnBreaking,
+            reconcile: true,
+        }
     }
 }
 
@@ -189,7 +196,8 @@ pub async fn sync_object(
     let (mut records, mut deleted, mut oversize) = (0u64, 0u64, 0u64);
     let mut watermark = state.watermark.clone();
     loop {
-        let req = ReadRequest { object: object.to_owned(), watermark: state.watermark.clone(), page: page.take(), page_size: opts.page_size };
+        let req =
+            ReadRequest { object: object.to_owned(), watermark: state.watermark.clone(), page: page.take(), page_size: opts.page_size };
         let result = connector.read_page(&req).await?;
         let mut batch = Vec::with_capacity(result.items.len());
         for rec in &result.items {
