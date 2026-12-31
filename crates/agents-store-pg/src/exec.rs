@@ -1,0 +1,501 @@
+//! The governed action-rule executor. One tenant transaction, bound to the AGENT principal,
+//! does all of this or none of it:
+//!
+//! 1. kill switch and session validity (the session subject = agent ∩ purpose ∩ human);
+//! 2. a single-use permit for `Execute` on the draft's `ontology_action`, issued only when the
+//!    recorded human approval (`approval_ref`, PostgreSQL) covers exactly this agent, draft and
+//!    verb, and redeemed in the durable ledger (re-validated against the CURRENT policy);
+//! 3. re-planning against the locked current objects: any object whose version moved since the
+//!    reviewed diff refuses the execution (the human approved a specific diff);
+//! 4. per-edit authorisation of every object write for the session subject;
+//! 5. the edits, the notify outbox events, the `agent.action.executed` outbox event, the audit
+//!    event (state hashes only, approval reference), the compensation record and the draft
+//!    status.
+//!
+//! A refusal is final for the draft (`failed`, recorded by the caller in a new transaction); a
+//! storage error rolls everything back and the job is retried.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use axiom_agents::definition::{HumanSnapshot, session};
+use axiom_agents::drafts::DraftStatus;
+use axiom_agents::executor::{ActionPlan, ActorInfo, Compensation, Edit, ObjRef, ObjectState, compensation, plan_action, referenced_objects};
+use axiom_agents::policy::ONTOLOGY_ACTION;
+use axiom_audit::{AuditEvent, Decision as AuditDecision, Outcome, append};
+use axiom_authorization::{Action, Channel, Classification, Denied, Enforcer, PolicySet, RequestContext, Resource, Subject, Verb, authorize};
+use axiom_events::{NewEvent, enqueue};
+use axiom_ontology::model::{Assertion, OntologyDefinition};
+use axiom_ontology::security::{ObjectRecord, SecurityContext};
+use axiom_ontology_store_pg::store::{self as ostore, LinkInput, ObjectInput};
+use axiom_tenancy::TenantTx;
+use chrono::{DateTime, Utc};
+use serde_json::{Map, Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::StoreError;
+use crate::registry::StoredAgent;
+use crate::store::{DraftRow, RunRow, touched_from};
+
+/// Why an execution was refused (final for the draft) or failed (retryable).
+#[derive(Debug, thiserror::Error)]
+pub enum ExecError {
+    #[error("refused: {0}")]
+    Refused(String),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+/// The ontology the executor runs against (the published version).
+pub async fn published(tx: &mut TenantTx) -> Result<(i32, OntologyDefinition), StoreError> {
+    ostore::published(tx.conn()).await?.ok_or_else(|| StoreError::Invalid("no published ontology".into()))
+}
+
+/// Load the objects an action's object parameters reference, visible to `sec`, current at `now`
+/// (`lock`: `FOR UPDATE`). Hidden and missing objects are simply absent.
+pub async fn load_objects(
+    tx: &mut TenantTx,
+    sec: &SecurityContext,
+    ids: &[Uuid],
+    lock: bool,
+) -> Result<(BTreeMap<Uuid, ObjectState>, BTreeMap<Uuid, ObjectRecord>), StoreError> {
+    if ids.is_empty() {
+        return Ok((BTreeMap::new(), BTreeMap::new()));
+    }
+    let sql = format!(
+        "SELECT e.id, t.api_name, e.classification, e.markings, e.owner_id, e.properties, e.provenance, e.valid_from, e.valid_to,
+                e.synthetic, e.version
+         FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
+         WHERE e.id = ANY($1) ORDER BY e.id{}",
+        if lock { " FOR UPDATE OF e" } else { "" }
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(ids.to_vec()).fetch_all(tx.conn()).await?;
+    let mut states = BTreeMap::new();
+    let mut records = BTreeMap::new();
+    for r in rows {
+        let props: Value = r.try_get("properties")?;
+        let o = ObjectRecord {
+            id: r.try_get("id")?,
+            object_type: r.try_get("api_name")?,
+            classification: r.try_get("classification")?,
+            markings: r.try_get("markings")?,
+            owner: r.try_get("owner_id")?,
+            properties: props.as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
+            provenance: r.try_get("provenance")?,
+            valid_from: r.try_get("valid_from")?,
+            valid_to: r.try_get("valid_to")?,
+            synthetic: r.try_get("synthetic")?,
+            version: r.try_get("version")?,
+        };
+        if !sec.is_current(o.valid_from, o.valid_to, sec.now) || !sec.can_see(&o) {
+            continue;
+        }
+        states.insert(o.id, ObjectState { id: o.id, object_type: o.object_type.clone(), properties: o.properties.clone(), version: o.version });
+        records.insert(o.id, o);
+    }
+    Ok((states, records))
+}
+
+/// The authorization resource of a draft's action.
+pub fn action_resource(tenant: Uuid, draft_id: Option<Uuid>, requested_by: &str, class: Classification, markings: &BTreeSet<String>) -> Resource {
+    Resource {
+        tenant_id: tenant,
+        resource_type: ONTOLOGY_ACTION.into(),
+        id: draft_id.map(|d| d.to_string()),
+        owner: Some(requested_by.to_string()),
+        classification: class,
+        attributes: BTreeMap::new(),
+        fields: BTreeSet::new(),
+    }
+    .with_markings(markings.iter().cloned())
+}
+
+/// A dry run: the plan, its labels and the touched versions. Also checks that the session
+/// would be authorised to execute it once a human approves (no approval is implied).
+#[derive(Debug, Clone)]
+pub struct DryRun {
+    pub plan: ActionPlan,
+    pub classification: Classification,
+    pub markings: BTreeSet<String>,
+    pub touched: BTreeMap<Uuid, i32>,
+    pub risk_class: &'static str,
+}
+
+fn actor(human: &HumanSnapshot) -> ActorInfo {
+    ActorInfo { id: human.id.clone(), groups: human.groups.clone(), markings: human.markings.clone() }
+}
+
+fn labels(def: &OntologyDefinition, plan: &ActionPlan, records: &BTreeMap<Uuid, ObjectRecord>) -> (Classification, BTreeSet<String>) {
+    let mut class = Classification::Internal;
+    let mut marks = BTreeSet::new();
+    for o in records.values() {
+        class = class.max(Classification::parse(&o.classification).unwrap_or(Classification::Restricted));
+        marks.extend(o.markings.iter().cloned());
+    }
+    for e in &plan.edits {
+        if let Edit::Create { object_type, .. } = e
+            && let Some(t) = def.object_type(object_type)
+        {
+            class = class.max(Classification::parse(&t.classification).unwrap_or(Classification::Restricted));
+            marks.extend(t.markings.iter().cloned());
+        }
+    }
+    (class, marks)
+}
+
+fn risk(plan: &ActionPlan, class: Classification) -> &'static str {
+    let destructive = plan.edits.iter().any(|e| matches!(e, Edit::Delete { .. } | Edit::DeleteLink { .. }));
+    if destructive || class >= Classification::Confidential {
+        "high"
+    } else if plan.edits.iter().any(|e| !matches!(e, Edit::Notify { .. })) {
+        "medium"
+    } else {
+        "low"
+    }
+}
+
+/// Authorise every object write of `plan` for `subject` (pure; same function as everything else).
+pub fn authorize_edits(
+    policy: &PolicySet,
+    subject: &Subject,
+    def: &OntologyDefinition,
+    plan: &ActionPlan,
+    records: &BTreeMap<Uuid, ObjectRecord>,
+    ctx: &RequestContext,
+) -> Result<(), String> {
+    let tenant = subject.tenant_id;
+    let entity = |id: Option<Uuid>, owner: Option<String>, class: &str, marks: &[String], fields: BTreeSet<String>| {
+        Resource {
+            tenant_id: tenant,
+            resource_type: "entity".into(),
+            id: id.map(|i| i.to_string()),
+            owner,
+            classification: Classification::parse(class).unwrap_or(Classification::Restricted),
+            attributes: BTreeMap::new(),
+            fields,
+        }
+        .with_markings(marks.iter().cloned())
+    };
+    let link = || Resource {
+        tenant_id: tenant,
+        resource_type: "relationship".into(),
+        id: None,
+        owner: None,
+        classification: Classification::Internal,
+        attributes: BTreeMap::new(),
+        fields: BTreeSet::new(),
+    };
+    for e in &plan.edits {
+        let (verb, res) = match e {
+            Edit::Modify { object, after, .. } => {
+                let o = records.get(object).ok_or("not_found")?;
+                (Verb::Update, entity(Some(*object), o.owner.clone(), &o.classification, &o.markings, after.keys().cloned().collect()))
+            }
+            Edit::Delete { object, .. } => {
+                let o = records.get(object).ok_or("not_found")?;
+                (Verb::Delete, entity(Some(*object), o.owner.clone(), &o.classification, &o.markings, BTreeSet::new()))
+            }
+            Edit::Create { object_type, properties, .. } => {
+                let t = def.object_type(object_type).ok_or("unknown_object_type")?;
+                (Verb::Create, entity(None, None, &t.classification, &t.markings, properties.keys().cloned().collect()))
+            }
+            Edit::CreateLink { .. } => (Verb::Create, link()),
+            Edit::DeleteLink { .. } => (Verb::Delete, link()),
+            Edit::Notify { .. } => continue,
+        };
+        let d = authorize(policy, subject, &Action::new(verb, &res.resource_type), &res, ctx);
+        if !d.allowed {
+            return Err(format!("{}:{}:{:?}", res.resource_type, verb.as_str(), d.reason));
+        }
+    }
+    Ok(())
+}
+
+/// Dry-run a proposal for the agent session `subject` acting for `human`.
+pub async fn dry_run(
+    tx: &mut TenantTx,
+    policy: &Arc<PolicySet>,
+    subject: &Subject,
+    human: &HumanSnapshot,
+    action: &str,
+    params: &Map<String, Value>,
+    now: DateTime<Utc>,
+) -> Result<DryRun, StoreError> {
+    let (_, def) = published(tx).await?;
+    let refs = referenced_objects(&def, action, params)?;
+    let ids: Vec<Uuid> = refs.values().map(|(id, _)| *id).collect();
+    let sec = SecurityContext { now, ..SecurityContext::new(subject.clone(), policy.clone(), subject.markings()) };
+    let (states, records) = load_objects(tx, &sec, &ids, false).await?;
+    let plan = plan_action(&def, action, params, &states, &actor(human), now)?;
+    let (classification, markings) = labels(&def, &plan, &records);
+    // Would the session be allowed once a human approves? (A placeholder reference only satisfies
+    // the "approval present" shape check of the pure decision; no permit is issued here.)
+    let ctx = RequestContext { now, channel: Channel::Job, approval_ref: Some("pending-human-approval".into()) };
+    let res = action_resource(subject.tenant_id, None, &human.id, classification, &markings);
+    let d = authorize(policy, subject, &Action::new(Verb::Execute, ONTOLOGY_ACTION), &res, &ctx);
+    if !d.allowed {
+        return Err(StoreError::Forbidden(format!("ontology_action:execute:{:?}", d.reason)));
+    }
+    authorize_edits(policy, subject, &def, &plan, &records, &ctx).map_err(StoreError::Forbidden)?;
+    let risk_class = risk(&plan, classification);
+    Ok(DryRun { touched: plan.touched(), plan, classification, markings, risk_class })
+}
+
+/// The executed result recorded on the draft.
+#[derive(Debug, Clone)]
+pub struct Executed {
+    pub created: BTreeMap<String, Uuid>,
+    pub compensation: Vec<Compensation>,
+    pub policy_ref: String,
+}
+
+fn obj_id(r: &ObjRef, created: &BTreeMap<String, Uuid>) -> Result<Uuid, ExecError> {
+    match r {
+        ObjRef::Existing(u) => Ok(*u),
+        ObjRef::Created(a) => created.get(a).copied().ok_or_else(|| ExecError::Refused(format!("alias {a} not created"))),
+    }
+}
+
+/// Execute an APPROVED draft inside `tx`, which must be bound to the agent principal
+/// (`BoundPrincipal::new(agent_id, ActorType::Agent, false)`). The caller locked the draft row
+/// (`store::draft(.., true)`) and commits `tx` only on `Ok`.
+pub async fn execute(
+    tx: &mut TenantTx,
+    enforcer: &Enforcer,
+    agent: &StoredAgent,
+    run: &RunRow,
+    draft: &DraftRow,
+    now: DateTime<Utc>,
+) -> Result<Executed, ExecError> {
+    if draft.status != DraftStatus::Approved {
+        return Err(ExecError::Refused(format!("draft is {}", draft.status.as_str())));
+    }
+    if crate::kill::engaged(tx, &agent.def.agent_id).await? {
+        return Err(ExecError::Refused("kill switch engaged".into()));
+    }
+    let tenant = tx.context().tenant_id().as_uuid();
+    let subject = session(&agent.def, &agent.action_needs, tenant, run.id, &run.human, run.created_at)
+        .subject(now)
+        .map_err(|e| ExecError::Refused(e.to_string()))?;
+    let class = Classification::parse(&draft.classification).unwrap_or(Classification::Restricted);
+    let markings: BTreeSet<String> = draft.markings.iter().cloned().collect();
+    let resource = action_resource(tenant, Some(draft.id), &draft.requested_by, class, &markings);
+    let action = Action::new(Verb::Execute, ONTOLOGY_ACTION);
+    let ctx = RequestContext { now, channel: Channel::Job, approval_ref: draft.approval_ref.clone() };
+    let permit = match enforcer.check_durable(&subject, &action, &resource, &ctx, tx).await {
+        Ok(p) => p,
+        Err(Denied(d)) => return Err(ExecError::Refused(format!("not authorised: {:?}", d.reason))),
+    };
+    let policy_ref = permit.decision().policy_ref();
+    let auth = enforcer.redeem_durable(permit, &subject, &action, &resource, &ctx, tx).await.map_err(|e| ExecError::Refused(e.to_string()))?;
+    auth.ensure_may_commit().map_err(|e| ExecError::Refused(e.to_string()))?;
+
+    // Re-plan against the locked current state; the reviewed versions must still hold.
+    let policy = enforcer.policy_for(tenant);
+    let (version, def) = published(tx).await?;
+    let params = draft.parameters.as_object().cloned().unwrap_or_default();
+    let refs = referenced_objects(&def, &draft.action_type, &params).map_err(|e| ExecError::Refused(e.to_string()))?;
+    let ids: Vec<Uuid> = refs.values().map(|(id, _)| *id).collect();
+    let sec = SecurityContext { now, ..SecurityContext::new(subject.clone(), policy.clone(), subject.markings()) };
+    let (states, records) = load_objects(tx, &sec, &ids, true).await?;
+    let plan = plan_action(&def, &draft.action_type, &params, &states, &actor(&run.human), now).map_err(|e| ExecError::Refused(e.to_string()))?;
+    if plan.touched() != touched_from(&draft.touched) {
+        return Err(ExecError::Refused("stale: a target object changed after the draft was reviewed".into()));
+    }
+    authorize_edits(&policy, &subject, &def, &plan, &records, &ctx).map_err(|e| ExecError::Refused(format!("not authorised: {e}")))?;
+
+    let provenance = json!({"method": "action", "action_type": draft.action_type, "draft_id": draft.id, "agent_id": agent.def.agent_id,
+        "approval_ref": draft.approval_ref, "executed_at": now});
+    let mut created: BTreeMap<String, Uuid> = BTreeMap::new();
+    for (i, e) in plan.edits.iter().enumerate() {
+        match e {
+            Edit::Modify { object, after, expected_version, .. } => {
+                let set: Map<String, Value> = after.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let unset: Vec<String> = after.iter().filter(|(_, v)| v.is_null()).map(|(k, _)| k.clone()).collect();
+                let n = sqlx::query(
+                    "UPDATE axiom.entities SET properties = (properties || $2::jsonb) - $3::text[], provenance = $4, version = version + 1,
+                            updated_at = now(), ontology_version = $5
+                     WHERE id = $1 AND version = $6 AND valid_to IS NULL",
+                )
+                .bind(object)
+                .bind(Value::Object(set))
+                .bind(&unset)
+                .bind(&provenance)
+                .bind(version)
+                .bind(expected_version)
+                .execute(tx.conn())
+                .await
+                .map_err(StoreError::from)?
+                .rows_affected();
+                if n != 1 {
+                    return Err(ExecError::Refused("stale: object changed during execution".into()));
+                }
+            }
+            Edit::Create { alias, object_type, properties } => {
+                let input = ObjectInput {
+                    object_type: object_type.clone(),
+                    source_system: "axiom_action".into(),
+                    source_object: draft.action_type.clone(),
+                    source_id: format!("{}:{alias}", draft.id),
+                    properties: properties.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect(),
+                    classification: None,
+                    extra_markings: vec![],
+                    owner: Some(draft.requested_by.clone()),
+                    valid_from: None,
+                    valid_to: None,
+                    evidence_id: None,
+                    synthetic: false,
+                };
+                let id = ostore::upsert_object(tx.conn(), &def, version, &input).await.map_err(StoreError::from)?;
+                created.insert(alias.clone(), id);
+            }
+            Edit::Delete { object, expected_version, .. } => {
+                let n = sqlx::query(
+                    "UPDATE axiom.entities SET valid_to = now(), version = version + 1, provenance = $2, updated_at = now()
+                     WHERE id = $1 AND version = $3 AND valid_to IS NULL",
+                )
+                .bind(object)
+                .bind(&provenance)
+                .bind(expected_version)
+                .execute(tx.conn())
+                .await
+                .map_err(StoreError::from)?
+                .rows_affected();
+                if n != 1 {
+                    return Err(ExecError::Refused("stale: object changed during execution".into()));
+                }
+            }
+            Edit::CreateLink { link_type, source, target } => {
+                let l = LinkInput {
+                    link_type: link_type.clone(),
+                    source: obj_id(source, &created)?,
+                    target: obj_id(target, &created)?,
+                    assertion: Assertion::Fact,
+                    confidence: None,
+                    evidence_ids: vec![],
+                    rule: Some(format!("action:{}", draft.action_type)),
+                    synthetic: false,
+                };
+                ostore::link(tx.conn(), &def, &l).await.map_err(|e| match e {
+                    axiom_ontology::OntologyError::Cardinality(m) | axiom_ontology::OntologyError::Invalid(_) if !m_is_empty(&m) => {
+                        ExecError::Refused(format!("link refused: {m}"))
+                    }
+                    other => ExecError::Store(StoreError::from(other)),
+                })?;
+            }
+            Edit::DeleteLink { link_type, source, target } => {
+                sqlx::query(
+                    "UPDATE axiom.relationships r SET valid_to = now() FROM axiom.relationship_types rt
+                     WHERE rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id AND rt.api_name = $1
+                       AND r.source_entity_id = $2 AND r.target_entity_id = $3 AND r.valid_to IS NULL",
+                )
+                .bind(link_type)
+                .bind(source)
+                .bind(target)
+                .execute(tx.conn())
+                .await
+                .map_err(StoreError::from)?;
+            }
+            Edit::Notify { recipients, template } => {
+                enqueue(
+                    tx,
+                    &NewEvent {
+                        aggregate_type: "agent_draft".into(),
+                        aggregate_id: draft.id,
+                        event_type: "agent.action.notify".into(),
+                        payload: json!({"draft_id": draft.id, "action_type": draft.action_type, "template": template, "recipients": recipients}),
+                        idempotency_key: format!("agent-notify-{}-{i}", draft.id),
+                    },
+                )
+                .await
+                .map_err(StoreError::from)?;
+            }
+        }
+    }
+    let comp = compensation(&plan, &created);
+    enqueue(
+        tx,
+        &NewEvent {
+            aggregate_type: "agent_draft".into(),
+            aggregate_id: draft.id,
+            event_type: "agent.action.executed".into(),
+            payload: json!({"draft_id": draft.id, "run_id": run.id, "agent_id": agent.def.agent_id, "action_type": draft.action_type,
+                "edits": plan.edits.len(), "created": created}),
+            idempotency_key: format!("agent-exec-{}", draft.id),
+        },
+    )
+    .await
+    .map_err(StoreError::from)?;
+    let before = json!(plan.edits.iter().filter_map(|e| match e { Edit::Modify { object, before, .. } => Some(json!({"object": object, "before": before})), _ => None }).collect::<Vec<_>>());
+    let ev = AuditEvent::new(ONTOLOGY_ACTION, Some(draft.id.to_string()), "execute", AuditDecision::Allow, Outcome::Success)
+        .policy(policy_ref.clone())
+        .approval(draft.approval_ref.clone().unwrap_or_default())
+        .prev_state(before.to_string().as_bytes())
+        .result_state(plan.diff().to_string().as_bytes());
+    append(tx, &ev).await.map_err(StoreError::from)?;
+    let execution = json!({"created": created, "executed_at": now, "ontology_version": version, "policy_ref": policy_ref});
+    let comp_json = serde_json::to_value(&comp).map_err(StoreError::from)?;
+    crate::store::finish(tx, draft.id, DraftStatus::Executed, Some(&execution), Some(&comp_json), None).await?;
+    Ok(Executed { created, compensation: comp, policy_ref })
+}
+
+fn m_is_empty(m: &str) -> bool {
+    m.is_empty()
+}
+
+/// Apply a draft's compensation record (inverse edits, reverse order). The caller authorises
+/// it (an MFA human with Approve on the action) and marks the draft compensated.
+pub async fn apply_compensation(tx: &mut TenantTx, draft_id: Uuid, comps: &[Compensation]) -> Result<(), StoreError> {
+    let provenance = json!({"method": "compensation", "draft_id": draft_id});
+    for c in comps {
+        match c {
+            Compensation::Restore { object, properties } => {
+                let set: Map<String, Value> = properties.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let unset: Vec<String> = properties.iter().filter(|(_, v)| v.is_null()).map(|(k, _)| k.clone()).collect();
+                sqlx::query(
+                    "UPDATE axiom.entities SET properties = (properties || $2::jsonb) - $3::text[], provenance = $4, version = version + 1, updated_at = now()
+                     WHERE id = $1 AND valid_to IS NULL",
+                )
+                .bind(object)
+                .bind(Value::Object(set))
+                .bind(&unset)
+                .bind(&provenance)
+                .execute(tx.conn())
+                .await?;
+            }
+            Compensation::Retire { object } => {
+                sqlx::query("UPDATE axiom.entities SET valid_to = now(), version = version + 1, provenance = $2 WHERE id = $1 AND valid_to IS NULL")
+                    .bind(object)
+                    .bind(&provenance)
+                    .execute(tx.conn())
+                    .await?;
+            }
+            Compensation::Revive { object } => {
+                sqlx::query("UPDATE axiom.entities SET valid_to = NULL, version = version + 1, provenance = $2 WHERE id = $1")
+                    .bind(object)
+                    .bind(&provenance)
+                    .execute(tx.conn())
+                    .await?;
+            }
+            Compensation::Unlink { link_type, source, target } | Compensation::Relink { link_type, source, target } => {
+                let revive = matches!(c, Compensation::Relink { .. });
+                sqlx::query(
+                    "UPDATE axiom.relationships r SET valid_to = CASE WHEN $4 THEN NULL ELSE now() END
+                     FROM axiom.relationship_types rt
+                     WHERE rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id AND rt.api_name = $1
+                       AND r.source_entity_id = $2 AND r.target_entity_id = $3
+                       AND r.id = (SELECT r2.id FROM axiom.relationships r2 WHERE r2.relationship_type_id = rt.id
+                                     AND r2.source_entity_id = $2 AND r2.target_entity_id = $3 ORDER BY r2.valid_from DESC LIMIT 1)",
+                )
+                .bind(link_type)
+                .bind(source)
+                .bind(target)
+                .bind(revive)
+                .execute(tx.conn())
+                .await?;
+            }
+        }
+    }
+    Ok(())
+}
