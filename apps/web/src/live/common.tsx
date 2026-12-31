@@ -1,4 +1,5 @@
 import { Badge, type BadgeTone } from "@axiom/ui";
+import { Fragment } from "react";
 import { ApiError } from "@/api/client";
 import type { Explanation, Label, LinkAnnotation } from "@/api/live";
 import { compactJson, LABEL_TEXT, moneyList } from "./format";
@@ -67,12 +68,12 @@ export function ExplanationBlock({ e, summary = "How this was calculated" }: { e
       {e.parameters && Object.keys(e.parameters).length > 0 && (
         <dl className="ax-dl ax-small">
           {Object.entries(e.parameters).map(([k, v]) => (
-            <div key={k} className="ax-dl__row">
+            <Fragment key={k}>
               <dt>{k}</dt>
               <dd>
                 <code>{typeof v === "string" ? v : JSON.stringify(v)}</code>
               </dd>
-            </div>
+            </Fragment>
           ))}
         </dl>
       )}
