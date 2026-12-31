@@ -1,0 +1,4 @@
+{"totalSize": 3, "done": true,
+ "records": [
+  {"attributes": {"type": "Account", "url": "/services/data/v62.0/sobjects/Account/001SYNTHETIC0003AAA"}, "Id": "001SYNTHETIC0003AAA", "Name": "Example Gamma Ltd", "ParentId": null, "Synthetic_Tier__c": "Silver", "SystemModstamp": "2026-11-03T10:00:00.000+0000"}
+ ]}

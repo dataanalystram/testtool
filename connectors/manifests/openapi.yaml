@@ -1,0 +1,32 @@
+# Generic REST / OpenAPI 3 capability manifest (read-only). Behaviour is driven by the vendor's own document.
+manifest_version: 1.0.0
+connector: openapi
+vendor: Generic (OpenAPI 3.x)
+reviewed: 2026-12-31
+default_mode: read_only
+api_versions:
+  - {version: "OpenAPI 3.0 / 3.1 documents", status: supported, verification: verified, source: {url: "https://spec.openapis.org/oas/v3.1.0", reviewed: 2026-12-31}}
+auth:
+  - {method: api_key_header, verification: verified, security_notes: "Configured per connection from the document's securitySchemes; secrets by name only."}
+  - {method: basic, verification: verified}
+  - {method: oauth2_client_credentials, verification: verified}
+  - {method: other, verification: verified, security_notes: "bearer token from the secret store"}
+schema_discovery:
+  objects: {supported: true, verification: verified, notes: "GET operations without path parameters whose 200 JSON response is an array or has an array 'results'"}
+  properties: {supported: true, verification: verified, notes: "item schema resolved through local $ref and allOf"}
+objects: []
+pagination:
+  - {style: next_url, applies_to: "response object with a 'next' link (same origin only)", verification: verified}
+  - {style: page_number, applies_to: "'page' + 'page_size' query parameters; stops on a short page", verification: verified}
+rate_limits: []
+incremental_sync: {strategy: full_refresh_only, verification: verified}
+deletion_handling: {strategy: reconcile_full_scan, verification: verified}
+retry_policy: {retry_on: ["429", "5xx", "timeout"], max_attempts: 5, backoff: exponential_jitter, respect_retry_after: true}
+idempotency: {native: false, strategy: "client-side: record id (or content hash) + content hash", verification: verified}
+known_limitations:
+  - "Only local $ref pointers are resolved."
+  - "Operations with path parameters are not enumerated."
+  - "Array responses without page parameters are read as one response."
+tenant_variation: "Everything comes from the supplied document."
+sources:
+  - {url: "https://spec.openapis.org/oas/v3.1.0", reviewed: 2026-12-31}

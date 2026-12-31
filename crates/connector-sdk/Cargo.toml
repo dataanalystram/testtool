@@ -1,0 +1,54 @@
+[package]
+name = "axiom-connector-sdk"
+description = "Connector SDK (M2): auth, discovery, pagination, rate limits, retries, incremental sync, webhooks, drift, idempotency, reconciliation, capability manifests. Read-only by default."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Compiles the write path. Even when compiled, writes still need an explicit runtime grant per
+# connector/object/operation AND a manifest operation with `supported: true`. Never enabled in CI.
+write-capability = []
+# Exposes in-memory test doubles (state store, replay guard, event sink). The config crate must
+# refuse these in staging/production (AGENT_RULES "Contracts").
+test-impls = ["axiom-config/test-impls"]
+
+[dependencies]
+axiom-config = { workspace = true }
+axiom-tenancy = { workspace = true }
+axiom-events = { workspace = true }
+axiom-contracts = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+http = { workspace = true }
+url = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+rand = { workspace = true }
+jsonwebtoken = { workspace = true }
+tracing = { workspace = true }
+sqlx = { workspace = true }
+hmac = "0.12"
+serde_norway = "0.9.42"
+regex = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+proptest = { workspace = true }
+wiremock = "0.6"
+axiom-testkit = { workspace = true }
+axiom-cloud-local = { workspace = true }
+sqlx = { workspace = true }
+
+[lints]
+workspace = true
