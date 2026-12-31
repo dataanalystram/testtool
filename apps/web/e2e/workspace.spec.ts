@@ -172,19 +172,17 @@ test("analyst: Home triage feed on GET /api/v1/feed — server Signal/Noise rule
     })
     .toBe("done");
 
-  // A failing write is rolled back: the row comes back and the server's problem is shown.
-  const back = page.getByTestId("feed-detail").getByRole("button", { name: "← Back to feed" });
-  if (await back.isVisible()) await back.click(); // phones: back to the list first
-  const remaining = await rows.count();
-  if (remaining > 0) {
+  // A failing write is rolled back: the row comes back and the server's problem is shown. The reading pane
+  // already shows the next item (selection moved on), on phones too.
+  const next = (await page.getByTestId("feed-detail").getAttribute("data-id").catch(() => null)) ?? "";
+  if (next) {
     await page.route("**/api/v1/feed/*/done", (r) =>
       r.fulfill({ status: 503, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Service Unavailable", status: 503, code: "unavailable", detail: "injected by the e2e test" }) }),
     );
-    await rows.first().locator(".ax-row__main").click();
-    const next = (await page.getByTestId("feed-detail").getAttribute("data-id")) ?? "";
     await page.getByTestId("feed-detail").getByRole("button", { name: /^Done/ }).click();
     await expect(page.getByTestId("api-problem")).toContainText("injected by the e2e test");
     await expect(page.locator(`[data-testid="feed-row"][data-id="${next}"]`)).toHaveCount(1);
+    await expect(page.getByTestId("feed-status")).toContainText("failed and was undone");
     await page.unroute("**/api/v1/feed/*/done");
   }
   expect(problems).toEqual([]);
@@ -209,6 +207,8 @@ test("admin: remind me later sets remind_at via POST /feed/{id}/remind; agent pa
   await expect(panel.getByTestId("approval-rule")).toContainText("second human");
   await expectAccessible(page, "home agent panel");
   await shot(page, info, "j5-03-home-agent-panel-light", panel);
+  await panel.getByRole("button", { name: /Close/ }).click();
+  await expect(panel).toHaveCount(0);
   await detail.getByRole("button", { name: /^Remind/ }).click();
   await expect(page.locator(`[data-testid="feed-row"][data-id="${id}"]`)).toHaveCount(0);
   await expect

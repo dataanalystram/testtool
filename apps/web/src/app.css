@@ -263,7 +263,11 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
 .ax-draft__head { display: flex; flex-direction: column; gap: 6px; }
 .ax-draft__title { font-size: 15px; margin: 0; text-transform: capitalize; }
 .ax-draft__why { margin: 0; font-size: 13px; }
-.ax-agent .ax-table-wrap { max-width: 100%; }
+.ax-agent .ax-table-wrap { max-width: 100%; overflow-x: auto; }
+/* Reading pane + agent panel: wrap the panel below the item when the pane is too narrow for both. */
+.ax-reading.has-agent { flex-wrap: wrap; align-content: flex-start; }
+.ax-reading.has-agent .ax-detail { flex: 1 1 360px; }
+.ax-reading.has-agent .ax-agent { flex: 1 1 320px; min-width: 0; max-width: 100%; }
 @media (max-width: 760px) {
   .ax-progress meter { width: 80px; }
 }
