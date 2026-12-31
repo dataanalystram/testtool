@@ -9,13 +9,12 @@ publish.workspace = true
 
 [features]
 # Test/fake implementations (forwards to axiom-config, which then refuses non-local profiles).
-test-impls = ["axiom-config/test-impls", "axiom-ontology/test-impls"]
+test-impls = ["dep:axiom-config", "axiom-config/test-impls", "axiom-ontology/test-impls"]
 
 [dependencies]
-axiom-config = { workspace = true }
+axiom-config = { workspace = true, optional = true }
 axiom-ontology = { workspace = true, features = ["sqlx"] }
 axiom-contracts = { workspace = true }
-axiom-tenancy = { workspace = true }
 axiom-authorization = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
