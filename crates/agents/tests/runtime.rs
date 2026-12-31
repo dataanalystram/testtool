@@ -15,7 +15,8 @@ use axiom_authorization::{
     SubjectKind, Verb, default_policy,
 };
 use axiom_ontology::model::{
-    ActionRule, ActionType, Condition, DataType, ObjectType, OntologyDefinition, PropertyDef, SubmissionCriterion, ValueSource,
+    ActionRule, ActionType, Cardinality, Condition, DataType, LinkType, ObjectType, OntologyDefinition, PropertyDef, SubmissionCriterion,
+    ValueSource,
 };
 use chrono::Utc;
 use proptest::prelude::*;
@@ -319,11 +320,18 @@ fn action_plans_carry_a_diff_and_an_inverse() {
     }
     assert!(matches!(&plan.edits[1], Edit::Notify { recipients, .. } if recipients == &json!("olga")));
     assert_eq!(plan.touched(), [(id, 3)].into_iter().collect());
-    let comp = compensation(&plan, &BTreeMap::new());
+    // The compensation carries the post-execution version (a later edit makes it stale).
+    let comp = compensation(&plan, &BTreeMap::new(), &[(id, 4)].into_iter().collect());
     assert_eq!(
         comp,
-        vec![Compensation::Restore { object: id, properties: [("health_score".to_string(), json!(42))].into_iter().collect() }]
+        vec![Compensation::Restore {
+            object: id,
+            properties: [("health_score".to_string(), json!(42))].into_iter().collect(),
+            version: 4
+        }]
     );
+    // Unknown post-execution version: 0, which never matches a stored version (refused, not guessed).
+    assert!(matches!(compensation(&plan, &BTreeMap::new(), &BTreeMap::new())[0], Compensation::Restore { version: 0, .. }));
 
     // Wrong type, unknown parameter, missing parameter, hidden object, criteria, webhooks.
     let bad = |v: Value| plan_action(&ontology(), "set_customer_health", v.as_object().unwrap(), &objs, &actor(), Utc::now());
@@ -340,6 +348,76 @@ fn action_plans_carry_a_diff_and_an_inverse() {
     mgr.groups.insert("account_managers".into());
     assert!(plan_action(&ontology(), "managers_only", &p2, &objs, &mgr, Utc::now()).is_ok());
     assert!(matches!(plan_action(&ontology(), "call_out", &Map::new(), &objs, &mgr, Utc::now()), Err(AgentError::NotExecutable(_))));
+}
+
+/// Customer + account types, a customer -> account link type and create/delete link actions.
+fn link_ontology() -> OntologyDefinition {
+    let mut def = ontology();
+    let mut acct = def.object_types[0].clone();
+    acct.api_name = "account".into();
+    acct.display_name = "Account".into();
+    def.object_types.push(acct);
+    def.link_types.push(LinkType {
+        api_name: "owns".into(),
+        source: "customer".into(),
+        target: "account".into(),
+        cardinality: Cardinality::OneToMany,
+        ..Default::default()
+    });
+    let rules = [
+        ("link_owns", ActionRule::CreateLink { link_type: "owns".into(), source: "customer".into(), target: "account".into() }),
+        ("unlink_owns", ActionRule::DeleteLink { link_type: "owns".into(), source: "customer".into(), target: "account".into() }),
+    ];
+    for (name, rule) in rules {
+        def.action_types.push(ActionType {
+            api_name: name.into(),
+            display_name: name.into(),
+            target: "customer".into(),
+            parameters: vec![
+                prop("customer", DataType::ObjectRef { object_type: "customer".into() }, true),
+                prop("account", DataType::ObjectRef { object_type: "account".into() }, true),
+            ],
+            requires_approval: true,
+            rules: vec![rule],
+            ..ActionType::default()
+        });
+    }
+    def
+}
+
+#[test]
+fn link_endpoints_resolve_only_through_visible_objects() {
+    let def = link_ontology();
+    let (c, mut objs) = customer(10);
+    let a = Uuid::new_v4();
+    let mut acct = objs[&c].clone();
+    acct.id = a;
+    acct.object_type = "account".into();
+    objs.insert(a, acct);
+    // A hidden account is simply absent from the visible set the store hands the planner.
+    let hidden = Uuid::new_v4();
+    let p = |action: &str, cust: Uuid, account: Uuid| {
+        let params: Map<String, Value> =
+            json!({"customer": cust.to_string(), "account": account.to_string()}).as_object().cloned().unwrap();
+        plan_action(&def, action, &params, &objs, &actor(), Utc::now())
+    };
+    for action in ["link_owns", "unlink_owns"] {
+        let hidden_err = p(action, c, hidden).unwrap_err();
+        let missing_err = p(action, c, Uuid::new_v4()).unwrap_err();
+        // Hidden == missing, byte for byte; a hidden object never reaches the type check.
+        assert_eq!(hidden_err, AgentError::NotFound, "{action}");
+        assert_eq!(format!("{hidden_err:?}"), format!("{missing_err:?}"), "{action}");
+        assert_eq!(p(action, hidden, a).unwrap_err(), AgentError::NotFound, "{action} hidden source");
+        // A VISIBLE object of the wrong type is a validation error (the caller can see it anyway).
+        assert!(matches!(p(action, c, c), Err(AgentError::Invalid(_))), "{action} visible wrong type");
+    }
+    let created = p("link_owns", c, a).unwrap();
+    assert!(matches!(&created.edits[0], Edit::CreateLink { source: axiom_agents::executor::ObjRef::Existing(s),
+        target: axiom_agents::executor::ObjRef::Existing(t), .. } if *s == c && *t == a));
+    assert!(matches!(&compensation(&created, &BTreeMap::new(), &BTreeMap::new())[0], Compensation::Unlink { .. }));
+    let deleted = p("unlink_owns", c, a).unwrap();
+    assert_eq!(deleted.edits[0], Edit::DeleteLink { link_type: "owns".into(), source: c, target: a });
+    assert!(matches!(&compensation(&deleted, &BTreeMap::new(), &BTreeMap::new())[0], Compensation::Relink { .. }));
 }
 
 #[test]
