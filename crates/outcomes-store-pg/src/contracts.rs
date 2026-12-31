@@ -73,9 +73,8 @@ pub async fn save(conn: &mut PgConnection, sec: &SecurityContext, body: &[u8]) -
     if definitions::get(conn, sec, &spec.outcome, Some(spec.outcome_version)).await?.is_none() {
         return Err(Error::Invalid(vec![Issue::new("outcome", "no such outcome version")]));
     }
-    if let Some(latest) = get(conn, sec, &spec.name, None).await? {
-        let _ = latest;
-    } else {
+    // A name whose newest version is hidden from the caller cannot be extended.
+    if get(conn, sec, &spec.name, None).await?.is_none() {
         let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.outcome_contracts WHERE name = $1)")
             .bind(&spec.name)
             .fetch_one(&mut *conn)
