@@ -132,9 +132,9 @@ pub fn contracted(
     if contract.outcome != spec.name || contract.outcome_version != outcome_version {
         return Err(LedgerError::ContractMismatch);
     }
-    contract.check_outcome(spec, outcome_version).map_err(|is| {
-        LedgerError::Terms(is.iter().map(|i| format!("{}: {}", i.path, i.message)).collect::<Vec<_>>().join("; "))
-    })?;
+    contract
+        .check_outcome(spec, outcome_version)
+        .map_err(|is| LedgerError::Terms(is.iter().map(|i| format!("{}: {}", i.path, i.message)).collect::<Vec<_>>().join("; ")))?;
     let (Some(m), Some(label)) = (a.measured_improvement, a.measured_label) else {
         return Err(LedgerError::NothingToRecord("no measured before/after pair is visible inside the billing period".into()));
     };

@@ -184,7 +184,10 @@ pub enum UnitCurrency {
     None,
     /// Looks like a currency code (`XXX` / `XXX_minor`) that this milestone does not support.
     Unsupported,
-    Currency { code: String, minor: bool },
+    Currency {
+        code: String,
+        minor: bool,
+    },
 }
 
 /// Read the currency a KPI unit declares: `EUR` (major units) or `EUR_minor` (minor units).

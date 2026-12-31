@@ -159,9 +159,8 @@ pub async fn record_contracted(
 ) -> Result<Recorded, Error> {
     valid_key(key)?;
     let c = contracts::get(conn, sec, contract, Some(version)).await?.ok_or(Error::NotFound)?;
-    let same = |e: &LedgerEntry| {
-        e.kind == EntryKind::Contracted && e.contract.as_deref() == Some(contract) && e.contract_version == Some(version)
-    };
+    let same =
+        |e: &LedgerEntry| e.kind == EntryKind::Contracted && e.contract.as_deref() == Some(contract) && e.contract_version == Some(version);
     if let Some(r) = replay(conn, sec, key, same).await? {
         return Ok(r);
     }

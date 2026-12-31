@@ -122,11 +122,8 @@ fn fact_based(p: &Observation) -> bool {
 /// `obs`, `actions` and `recs` MUST already be filtered to what the reader may see.
 pub fn attribute(spec: &OutcomeSpec, obs: &[&Observation], actions: &[&ActionTaken], recs: &[&Recommendation]) -> Attribution {
     let obs: Vec<&Observation> = obs.iter().copied().filter(|o| o.outcome == spec.name).collect();
-    let mut completed: Vec<&ActionTaken> = actions
-        .iter()
-        .copied()
-        .filter(|a| a.event.status == ActionStatus::Completed && attested(a, &spec.name, &spec.markings))
-        .collect();
+    let mut completed: Vec<&ActionTaken> =
+        actions.iter().copied().filter(|a| a.event.status == ActionStatus::Completed && attested(a, &spec.name, &spec.markings)).collect();
     completed.sort_by(|a, b| a.event.occurred_at.cmp(&b.event.occurred_at).then(a.id.cmp(&b.id)));
     let window = Duration::days(i64::from(spec.attribution.window_days));
     let mut out = Attribution {
