@@ -924,10 +924,10 @@ async fn demo_e2e_18_business_scenario() {
     let by_bob = post(&http, decide, &tk.bob, json!({"decision": "approve", "version": 1})).await;
     record(
         "DEMO-18-09-approval-sod-and-mfa",
-        "the requester (workflow owner) is refused (403 problem+json); an administrator without MFA is refused (403, or 404 hidden == missing when no grant applies) as problem+json; nothing is written; a different MFA human approves (200, approved, execution job queued)",
+        "the requester (workflow owner) is refused (403 problem+json); an administrator without MFA is refused with 404 problem+json (the administrator grant requires MFA, so without it no grant applies: hidden == missing); nothing is written; a different MFA human approves (200, approved, execution job queued)",
         by_owner.status == StatusCode::FORBIDDEN
             && by_owner.problem
-            && (by_nomfa.status == StatusCode::FORBIDDEN || by_nomfa.status == StatusCode::NOT_FOUND)
+            && by_nomfa.status == StatusCode::NOT_FOUND
             && by_nomfa.problem
             && paid_mid == Some(false)
             && by_bob.status == StatusCode::OK
@@ -1100,13 +1100,13 @@ async fn demo_e2e_18_business_scenario() {
     let net = s(&totals_f.body["totals"]["EUR"]["fact_uncertified"]).parse::<f64>().unwrap_or(-1.0);
     record(
         "DEMO-18-14-compensation",
-        "a succeeded run cannot be compensated as a run (409); the requester cannot compensate the draft; a second MFA human applies the recorded compensation (200, compensated) and the invoice is unpaid again; the fee entry cannot be reversed by its author but is reversed by another human (201, reversal -960.000000); the KPI re-measures 4800000.000000 and the finance reader's EUR fact total nets to 0",
+        "a succeeded run cannot be compensated as a run (409); the requester cannot compensate the draft (409: the draft state machine has no requester compensation); a second MFA human applies the recorded compensation (200, compensated) and the invoice is unpaid again; the fee entry cannot be reversed by its author (403) but is reversed by another human (201, reversal -960.000000); the KPI re-measures 4800000.000000 and the finance reader's EUR fact total nets to 0",
         run_comp.status == StatusCode::CONFLICT
-            && comp_owner.status.is_client_error()
+            && comp_owner.status == StatusCode::CONFLICT
             && comp_bob.status == StatusCode::OK
             && comp_bob.body["status"] == json!("compensated")
             && paid_restored == Some(false)
-            && rev_author.status.is_client_error()
+            && rev_author.status == StatusCode::FORBIDDEN
             && rev.status == StatusCode::CREATED
             && rev.body["entry"]["kind"] == json!("reversal")
             && rev.body["entry"]["amount"] == json!("-960.000000")
@@ -1114,9 +1114,10 @@ async fn demo_e2e_18_business_scenario() {
             && value(&m3) == json!("4800000.000000")
             && net.abs() < f64::EPSILON,
         format!(
-            "run_comp={} owner={} bob={} {} paid={paid_restored:?} rev_author={} rev={} {} m3={} totals={}",
+            "run_comp={} owner={} {} bob={} {} paid={paid_restored:?} rev_author={} rev={} {} m3={} totals={}",
             run_comp.status,
             comp_owner.status,
+            comp_owner.text,
             comp_bob.status,
             comp_bob.text,
             rev_author.status,
