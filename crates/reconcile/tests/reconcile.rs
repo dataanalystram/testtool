@@ -3,10 +3,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use axiom_authorization::Classification;
-use axiom_reconcile::engine::{FindingKind, Outcome, SourceRecord, fix_parameters, reconcile};
+use axiom_authorization::{Classification, Subject, SubjectKind, default_policy};
+use axiom_ontology::security::{ObjectRecord, SecurityContext};
+use axiom_reconcile::engine::{FindingKind, Outcome, SourceRecord, fix_parameters, reader_view, reconcile};
 use axiom_reconcile::rule::ReconcileRule;
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -140,31 +142,96 @@ fn arb_records(base: u128, side_marks: &'static [&'static str]) -> impl Strategy
     })
 }
 
-/// What one reader sees: the engine over the records visible to the reader.
-fn for_reader(r: &ReconcileRule, left: &[SourceRecord], right: &[SourceRecord], held: &BTreeSet<String>) -> Outcome {
-    let vis = |v: &[SourceRecord]| v.iter().filter(|x| x.markings.is_subset(held)).cloned().collect::<Vec<_>>();
-    reconcile(r, &vis(left), &vis(right))
+fn arb_side(base: u128, side_marks: &'static [&'static str], hidden_mark: Option<&'static str>) -> impl Strategy<Value = Vec<SourceRecord>> {
+    // Keys K-0..K-5 with free duplicates (and padded / lower-case spellings), so hidden records
+    // collide with visible keys.
+    prop::collection::vec((0u8..6, 0i64..4, 0usize..3, any::<bool>()), 0..12).prop_map(move |v| {
+        v.into_iter()
+            .enumerate()
+            .map(|(i, (k, total, cur, padded))| {
+                let mut marks: Vec<&str> = side_marks.to_vec();
+                if let Some(h) = hidden_mark {
+                    marks.push(h);
+                }
+                let key = if padded { format!(" k-{k} ") } else { format!("K-{k}") };
+                rec(base + i as u128, &key, json!(total * 100), ["EUR", "USD", "eur"][cur], &marks)
+            })
+            .collect()
+    })
+}
+
+/// A reader holding `finance` only (admin role: every unmarked / finance record is visible).
+fn reader() -> SecurityContext {
+    let t = Uuid::from_u128(0xa11a);
+    let s = Subject {
+        tenant_id: t,
+        id: "reader".into(),
+        kind: SubjectKind::Human,
+        roles: ["axiom_admin".to_string()].into_iter().collect(),
+        attributes: BTreeMap::new(),
+        clearance: Classification::Restricted,
+        mfa: true,
+        agent_id: None,
+        on_behalf_of: None,
+    }
+    .with_markings(["finance"]);
+    let m = s.markings();
+    SecurityContext::new(s, Arc::new(default_policy(t)), m)
+}
+
+/// A record as the store holds it (an `axiom.entities` row).
+fn stored(sec: &SecurityContext, r: &SourceRecord) -> ObjectRecord {
+    ObjectRecord {
+        id: r.entity_id,
+        object_type: "contract".into(),
+        classification: "internal".into(),
+        markings: r.markings.iter().cloned().collect(),
+        owner: None,
+        properties: r.properties.clone(),
+        provenance: Value::Null,
+        valid_from: sec.now,
+        valid_to: None,
+        synthetic: true,
+        version: 1,
+    }
+}
+
+/// The store path: rows in entity-id order through `reader_view` (the function the store uses).
+fn store_view(sec: &SecurityContext, rows: &[ObjectRecord]) -> Vec<SourceRecord> {
+    let mut rows = rows.to_vec();
+    rows.sort_by_key(|o| o.id);
+    rows.iter().filter_map(|o| reader_view(sec, None, o, None).map(|(r, _)| r)).collect()
 }
 
 proptest! {
     #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
 
-    /// RC-P1: hidden records never affect what a reader sees (findings, ids and counts are
-    /// identical with and without them).
+    /// RC-P1: with the VISIBLE records fixed, adding any hidden records (keys colliding with
+    /// visible keys, duplicates, either side) through the store's visibility function changes
+    /// nothing the reader gets: findings, ids and counts are identical, and no evidence names a
+    /// hidden record.
     #[test]
-    fn rc_p1_hidden_side_never_affects_visible_results(left in arb_records(1, &[]), right in arb_records(1000, &["finance"])) {
+    fn rc_p1_hidden_side_never_affects_visible_results(
+        left in arb_side(1, &[], None),
+        right in arb_side(1000, &["finance"], None),
+        hidden_left in arb_side(5000, &[], Some("legal")),
+        hidden_right in arb_side(7000, &["finance"], Some("hr")),
+    ) {
         let r = rule();
-        let held: BTreeSet<String> = ["finance".to_string()].into_iter().collect();
-        let with_hidden = for_reader(&r, &left, &right, &held);
-        let strip = |v: &[SourceRecord]| v.iter().filter(|x| !x.markings.contains("legal")).cloned().collect::<Vec<_>>();
-        let without_hidden = reconcile(&r, &strip(&left), &strip(&right));
-        prop_assert_eq!(&with_hidden, &without_hidden);
-        // and nothing the reader sees names a hidden record
+        let sec = reader();
+        let st = |v: &[SourceRecord]| v.iter().map(|x| stored(&sec, x)).collect::<Vec<_>>();
+        let (vl, vr) = (st(&left), st(&right));
+        let only_visible = reconcile(&r, &store_view(&sec, &vl), &store_view(&sec, &vr));
+        prop_assert_eq!(store_view(&sec, &vl).len(), left.len());
+        prop_assert_eq!(store_view(&sec, &vr).len(), right.len());
+        let ml: Vec<ObjectRecord> = vl.iter().cloned().chain(st(&hidden_left)).collect();
+        let mr: Vec<ObjectRecord> = vr.iter().cloned().chain(st(&hidden_right)).collect();
+        let with_hidden = reconcile(&r, &store_view(&sec, &ml), &store_view(&sec, &mr));
+        prop_assert_eq!(&with_hidden, &only_visible);
+        let hidden: BTreeSet<Uuid> = hidden_left.iter().chain(hidden_right.iter()).map(|x| x.entity_id).collect();
         for f in &with_hidden.findings {
             for e in &f.evidence {
-                let all: Vec<&SourceRecord> = left.iter().chain(right.iter()).collect();
-                let src = all.iter().find(|x| x.entity_id == e.entity_id).unwrap();
-                prop_assert!(!src.markings.contains("legal"));
+                prop_assert!(!hidden.contains(&e.entity_id));
             }
         }
     }
@@ -296,8 +363,9 @@ mod discovery {
 }
 
 mod migration {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
+    use axiom_authorization::Classification;
     use axiom_connector_sdk::schema::{FieldSchema, ObjectKind, ObjectSchema};
     use axiom_ontology::model::{DataType, ObjectType, OntologyDefinition, PropertyDef};
     use axiom_reconcile::discovery::Inventory;
@@ -461,5 +529,33 @@ mappings:
         assert_eq!((q.rows, q.create, q.update, q.error, q.duplicate_keys, q.missing_keys, q.unresolved_lookups), (5, 1, 1, 3, 1, 1, 1));
         assert_eq!(q.fields["total"].conversion_failures, 1);
         assert!(r.execution.starts_with("not_available"));
+    }
+
+    #[test]
+    fn rc008_ambiguous_target_key_is_an_explicit_conflict() {
+        let spec = MigrationSpec::parse(SPEC).unwrap();
+        let order = spec.validate(&inv(), &onto()).unwrap();
+        let mut input = BTreeMap::new();
+        input.insert("accounts".to_string(), rows(json!([{"Id": "A-1", "Name": "One"}])));
+        input.insert("contracts".to_string(), rows(json!([{"Number": " C-009 ", "Amount": "5", "AccountId": "A-1"}])));
+        let mut ex = BTreeMap::new();
+        ex.insert(
+            "C-009".to_string(),
+            Existing {
+                entity_id: "00000000-0000-0000-0000-000000000009".into(),
+                properties: [("contract_no".to_string(), json!("C-009"))].into_iter().collect(),
+                classification: Classification::Confidential,
+                markings: ["finance".to_string()].into_iter().collect::<BTreeSet<_>>(),
+                also_matching: 1,
+            },
+        );
+        let existing: BTreeMap<String, BTreeMap<String, Existing>> = [("contracts".to_string(), ex)].into_iter().collect();
+        let r = dry_run(&spec, &order, &onto(), &input, &existing);
+        let c = r.diff.iter().find(|d| d.mapping == "contracts").unwrap();
+        assert_eq!(c.action, RowAction::Error);
+        assert_eq!(c.key.as_deref(), Some("C-009"), "source keys are trimmed like target keys");
+        assert!(c.entity_id.is_none(), "an ambiguous key never names one of the records");
+        assert!(c.errors.iter().any(|e| e.contains("matches 2 existing")), "{:?}", c.errors);
+        assert_eq!(r.quality["contracts"].duplicate_target_keys, 1);
     }
 }
