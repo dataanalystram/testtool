@@ -138,8 +138,11 @@ export function OntologyGraphCanvas({
     // Keep labels >= 11 CSS px on screen at any zoom (bypass styles, batched; rAF-throttled on zoom).
     const el = host.current;
     let frame = 0;
+    let alive = true;
     const rescale = () => {
       frame = 0;
+      // Events and frames can arrive after destroy (re-render on expand/theme): never touch a dead core.
+      if (!alive || instance.destroyed()) return;
       const z = instance.zoom();
       const fs = labelFontFor(z);
       const efs = labelFontFor(z, 11, 10, 26);
@@ -150,7 +153,7 @@ export function OntologyGraphCanvas({
       el.dataset.labelPx = (Math.round(fs * z * 10) / 10).toString();
     };
     const schedule = () => {
-      if (!frame) frame = window.requestAnimationFrame(rescale);
+      if (alive && !frame) frame = window.requestAnimationFrame(rescale);
     };
     rescale();
     instance.on("layoutstop resize", rescale);
@@ -165,8 +168,10 @@ export function OntologyGraphCanvas({
     instance.on("tap", "edge", (e) => handlers.current.onSelectEdge(String(e.target.id())));
     cy.current = instance;
     return () => {
+      alive = false;
       if (frame) window.cancelAnimationFrame(frame);
       setTip(null);
+      instance.removeAllListeners();
       instance.destroy();
       cy.current = null;
     };
