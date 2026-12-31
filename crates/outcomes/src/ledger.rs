@@ -3,8 +3,10 @@
 //! (an exact reversal), never an edit.
 //!
 //! Entry kinds:
-//! * `contracted` - success fee of an APPROVED contract on the MEASURED improvement; label =
-//!   the measurement's label (DERIVED when both observations are FACT/DERIVED).
+//! * `contracted` - base fee + success fee of an APPROVED contract on the MEASURED improvement
+//!   inside the contract's billing period; label = the measurement's label (DERIVED when both
+//!   observations are FACT/DERIVED). At most one live (non-reversed) entry per contract version
+//!   (= per billing period) and one per outcome version for `estimated` (database-enforced).
 //! * `estimated` - attributed improvement x the outcome's value assumption: an estimate built on
 //!   a causal claim and an assumption, always INFERRED (or weaker).
 //! * `reversal` - the exact negation of an earlier entry (same currency, label, markings).
@@ -104,11 +106,22 @@ pub enum LedgerError {
     ContractMismatch,
     #[error("the outcome has no value assumption")]
     NoValueAssumption,
+    #[error("the contract terms do not reconcile with the outcome: {0}")]
+    Terms(String),
+    #[error("a measured point is not an exact value (floating-point metric output); contracted fees need exact integer KPI values")]
+    Inexact,
     #[error(transparent)]
     Money(#[from] MoneyError),
 }
 
-/// A contracted success-fee entry from the measured improvement.
+/// The contracted fee entry of one billing period: `base_fee + rate x measured improvement x
+/// kpi_unit_value`, capped, in whole minor units (see [`OutcomeContractSpec::fee_for`]).
+///
+/// `a` MUST be the attribution computed from the reader-visible observations and attested
+/// actions dated inside `contract.billing_period` (the store does that). Refused when the
+/// contract does not reconcile with the outcome (version, currency), when no measured
+/// before/after pair exists in the period, or when a measured point is not exact (a
+/// floating-point M4 value never becomes a billed amount).
 pub fn contracted(
     spec: &OutcomeSpec,
     outcome_version: i32,
@@ -119,15 +132,18 @@ pub fn contracted(
     if contract.outcome != spec.name || contract.outcome_version != outcome_version {
         return Err(LedgerError::ContractMismatch);
     }
+    contract.check_outcome(spec, outcome_version).map_err(|is| {
+        LedgerError::Terms(is.iter().map(|i| format!("{}: {}", i.path, i.message)).collect::<Vec<_>>().join("; "))
+    })?;
     let (Some(m), Some(label)) = (a.measured_improvement, a.measured_label) else {
-        return Err(LedgerError::NothingToRecord("no measured before/after improvement is visible".into()));
+        return Err(LedgerError::NothingToRecord("no measured before/after pair is visible inside the billing period".into()));
     };
-    if !m.is_positive() {
-        return Err(LedgerError::NothingToRecord("the measured KPI did not improve".into()));
+    if a.measured_exact != Some(true) {
+        return Err(LedgerError::Inexact);
     }
-    let amount = contract.success_fee_for(m)?;
-    if !amount.is_positive() {
-        return Err(LedgerError::NothingToRecord("the contracted fee for this improvement is zero".into()));
+    let fee = contract.fee_for(m)?;
+    if !fee.fee.is_positive() {
+        return Err(LedgerError::NothingToRecord("the contracted fee for this period is zero".into()));
     }
     Ok(EntryDraft {
         kind: EntryKind::Contracted,
@@ -135,14 +151,17 @@ pub fn contracted(
         outcome_version,
         contract: Some((contract.name.clone(), contract_version)),
         currency: contract.currency.clone(),
-        amount,
+        amount: fee.fee,
         label,
         basis: serde_json::json!({
             "basis": "measured_improvement",
+            "billing_period": contract.billing_period,
             "measured_improvement": m,
             "kpi_unit_value": contract.success_fee.kpi_unit_value,
             "rate": contract.success_fee.rate,
+            "base_fee": contract.base_fee,
             "cap": contract.cap,
+            "fee": fee,
             "attribution": a,
         }),
         evidence: a.evidence.clone(),
