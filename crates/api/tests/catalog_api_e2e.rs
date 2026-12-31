@@ -437,7 +437,7 @@ async fn catalog_api_security_end_to_end() {
     let ctx = TenantContext::new(TenantId::from_uuid(Uuid::parse_str(T_ALPHA).unwrap()), "auditor", ActorType::Service, "corr-cat-audit");
     let mut tx = db.begin(&ctx).await.unwrap();
     let rows: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT resource_type, action, decision FROM axiom.audit_events WHERE resource_type LIKE 'catalog%' ORDER BY seq")
+        sqlx::query_as("SELECT resource_type, action, decision FROM axiom.audit_events WHERE resource_type LIKE 'catalog%' OR resource_type = 'access_request' ORDER BY seq")
             .fetch_all(tx.conn())
             .await
             .unwrap();
@@ -458,6 +458,6 @@ async fn catalog_api_security_end_to_end() {
             && has("catalog_discovery", "ingest", "deny")
             && allows >= 10
             && denies >= 4,
-        format!("allows={allows} denies={denies}"),
+        format!("allows={allows} denies={denies} rows={rows:?}"),
     );
 }
