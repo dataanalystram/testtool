@@ -1,0 +1,29 @@
+[package]
+name = "axiom-intelligence-store-pg"
+description = "PostgreSQL side of Axiom intelligence (M4): secure snapshot loading, per-tenant metric definitions, answers; every call runs inside a tenant-bound transaction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-intelligence = { workspace = true }
+axiom-ontology = { workspace = true, features = ["sqlx"] }
+axiom-ontology-store-pg = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+axiom-authorization = { workspace = true }
+axiom-testkit = { workspace = true }
+axiom-tenancy = { workspace = true }
+axiom-evidence = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "axiom-intelligence"
+description = "Axiom enterprise intelligence (M4): deterministic calculations over the secure ontology snapshot, typed explanations, metric definitions and insight records"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-ontology = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_norway = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+axiom-authorization = { workspace = true }
+axiom-ontology-store-pg = { workspace = true }
+axiom-evidence = { workspace = true }
+proptest = { workspace = true }
+
+[lints]
+workspace = true
