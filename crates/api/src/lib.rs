@@ -27,6 +27,9 @@
 //! the request's `correlation_id`. No CORS headers are emitted: the browser app is served
 //! same-origin behind a reverse proxy (security/API_VERSIONING_AND_CORS.md).
 
+pub mod revocation;
+pub use revocation::RevocationHub;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -70,6 +73,7 @@ pub mod error_codes {
     pub const BODY_TOO_LARGE: &str = "body_too_large";
     pub const UNSUPPORTED_MEDIA_TYPE: &str = "unsupported_media_type";
     pub const CLIENT_ERROR: &str = "client_error";
+    pub const INVALID_LOGOUT_TOKEN: &str = "invalid_logout_token";
 }
 
 /// An API error, rendered as RFC 9457 `application/problem+json`
@@ -176,6 +180,8 @@ pub(crate) struct Inner {
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) inner: Arc<Inner>,
+    /// Keycloak back-channel logout receiver (absent: the logout route answers 404).
+    revocation: Option<Arc<RevocationHub>>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -186,7 +192,16 @@ impl std::fmt::Debug for AppState {
 
 impl AppState {
     pub fn new(validator: TokenValidator, enforcer: Enforcer, tdb: TenantDb, limits: RateLimits) -> Self {
-        Self { inner: Arc::new(Inner { validator, enforcer, tdb, limiter: RateLimiter { limits, buckets: Mutex::new(HashMap::new()) } }) }
+        Self {
+            inner: Arc::new(Inner { validator, enforcer, tdb, limiter: RateLimiter { limits, buckets: Mutex::new(HashMap::new()) } }),
+            revocation: None,
+        }
+    }
+    /// Accept Keycloak back-channel logout tokens. The hub's [`axiom_identity::RevocationSet`]
+    /// must be the revocation list the [`TokenValidator`] was built with.
+    pub fn with_revocation_hub(mut self, hub: Arc<RevocationHub>) -> Self {
+        self.revocation = Some(hub);
+        self
     }
     pub fn enforcer(&self) -> &Enforcer {
         &self.inner.enforcer
@@ -201,11 +216,15 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
+    let public = Router::new().route("/v1/auth/backchannel-logout", post(backchannel_logout));
     // Stable prefix `/api/v1/...` plus the original `/v1/...` aliases (same handlers and layers).
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
         .nest("/api", protected.clone())
         .merge(protected)
+        .nest("/api", public.clone())
+        .merge(public)
         .fallback(route_not_found)
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_by_address))
         .layer(middleware::from_fn(api_version))
@@ -213,6 +232,44 @@ pub fn router(state: AppState) -> Router {
         .layer(middleware::from_fn(successor_link))
         .layer(middleware::from_fn(correlation))
         .with_state(state)
+}
+
+/// OIDC Back-Channel Logout 1.0 §2.8: 200 on success, 400 on an invalid token; `no-store`.
+async fn backchannel_logout(State(st): State<AppState>, req: Request) -> Response {
+    let rid = rid_of(&req);
+    let Some(hub) = st.revocation.clone() else {
+        return ApiError::new(StatusCode::NOT_FOUND, codes::NOT_FOUND, "no such resource", &rid).into_response();
+    };
+    let body = match axum::body::to_bytes(req.into_body(), 32 * 1024).await {
+        Ok(b) => b,
+        Err(_) => {
+            return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, error_codes::BODY_TOO_LARGE, "logout request too large", &rid)
+                .into_response();
+        }
+    };
+    let invalid = |why: &str| {
+        tracing::warn!(correlation_id = %rid.0, reason = %why, "back-channel logout rejected");
+        let mut r =
+            ApiError::new(StatusCode::BAD_REQUEST, error_codes::INVALID_LOGOUT_TOKEN, "invalid logout token", &rid).into_response();
+        r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        r
+    };
+    let Some(token) = revocation::form_value(&body, "logout_token") else { return invalid("missing logout_token") };
+    let ev = match st.inner.validator.validate_logout_token(&token, hub.audiences(), hub.set()).await {
+        Ok(ev) => ev,
+        Err(e) => return invalid(&e.to_string()),
+    };
+    if let Err(e) = hub.record(&ev).await {
+        // Applied locally already; other instances learn it when the store recovers? No: the
+        // record failed, so answer 5xx and let Keycloak retry (fail towards revocation).
+        tracing::error!(correlation_id = %rid.0, error = %e, "failed to record session revocation");
+        return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, codes::DEPENDENCY_UNAVAILABLE, "revocation store unavailable", &rid)
+            .into_response();
+    }
+    tracing::info!(correlation_id = %rid.0, has_sid = ev.session_id.is_some(), has_sub = ev.subject.is_some(), "session revoked by back-channel logout");
+    let mut r = StatusCode::OK.into_response();
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 async fn route_not_found(req: Request) -> ApiError {
