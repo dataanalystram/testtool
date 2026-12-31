@@ -743,8 +743,8 @@ async fn reconcile_api_end_to_end() {
         json!({"name": name, "connector_id": connector_id, "interval_seconds": 300, "classification": class, "markings": ["finance"], "catalog_source": cat})
     };
     let link_foreign = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(src_body("l1", "finance_wh", "confidential"))).await;
-    let link_secret = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(src_body("l2", "secret_cat", "restricted"))).await;
-    let link_missing = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(src_body("l3", "no_such_cat", "restricted"))).await;
+    let link_secret = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(src_body("l2", "secret_cat", "confidential"))).await;
+    let link_missing = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(src_body("l3", "no_such_cat", "confidential"))).await;
     let link_low = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(src_body("l4", "pg_cat", "internal"))).await;
     let linked = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(src_body("linked", "pg_cat", "confidential"))).await;
     record(
