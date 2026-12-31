@@ -1,0 +1,33 @@
+[package]
+name = "axiom-connectors-builtin"
+description = "Built-in read-only connectors (M2): generic REST/OpenAPI 3, Skilljar preset, HubSpot CRM v3, Salesforce REST, Gainsight, PostgreSQL source, CSV/JSON files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-connector-sdk = { path = "../connector-sdk" }
+axiom-contracts = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_norway = "0.9.42"
+sqlx = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+axiom-cloud-local = { workspace = true }
+axiom-contracts = { workspace = true }
+axiom-events = { workspace = true }
+proptest = { workspace = true }
+uuid = { workspace = true }
+wiremock = "0.6"
+
+[lints]
+workspace = true
