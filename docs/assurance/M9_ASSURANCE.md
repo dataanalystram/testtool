@@ -143,7 +143,15 @@ report title, disclaimer, commit and ledger head.
   20270109000000-…09999 stays unused). HTTP e2e `crates/api/tests/assurance_api_e2e.rs` (AS-001..009,
   real Keycloak + PostgreSQL 18).
 
-## 7. Security notes
+## 7. First CI results (PR #22, commit c516d85, ci-stage-a run 53024827058)
+
+Readiness evidence, not a certification: 374 evidence records from 68 files (2 self-test samples
+excluded, 0 unparseable); 347 passed, 0 failed, 0 local skips, 27 emulator skips (Stage A has no
+emulators); 10/10 control checks passed. Control status at that commit (before the mapping was
+tightened in the next commit): 39 implemented_tested, 3 implemented_untested, 143 planned, 16
+counsel_decision, 0 test_failing. Ledger unsigned (no ledger key secret yet).
+
+## 8. Security notes
 
 * The CI workflow reads PR code in the PR's own run (no `workflow_run` / `pull_request_target`);
   token is `contents: read`; secrets are passed explicitly (ledger key, name list) and are absent on
@@ -153,7 +161,7 @@ report title, disclaimer, commit and ledger head.
   gitleaks runs with `--redact` and only rule id + file reach the record.
 * The ledger key never appears in `Debug` output; keys < 32 bytes are refused.
 
-## 8. Open items
+## 9. Open items
 
 1. **WS A:** add resource types `assurance_report` and `assurance_ai_register` to
    `axiom_authorization::resource_types` and a read-only auditor/compliance role grant (MFA
@@ -163,5 +171,10 @@ report title, disclaimer, commit and ledger head.
 3. Collect Stage B and frontend evidence into the main-commit report (cross-workflow artifact fetch
    on `workflow_run` for main only).
 4. Control owners review `evidence_map.csv` (engineering draft) and the overlay.
-5. Persisting ledgers into the `compliance` schema (`compliance/evidence_schema.sql`) and an
+5. The syft CycloneDX SBOM listed 424 `pkg:cargo` but only 71 `pkg:npm` components against 528
+   lockfile entries in the first CI run (c516d85); syft appears not to catalogue every lockfile
+   entry (likely dev dependencies). Check before relying on the npm SBOM for completeness.
+6. Not mapped yet (records exist, no control): `api-surface`, `ontology-engine`, `recovery`, the cloud
+   contract suites (Stage A runs them only against local adapters), `ACC-MIGRATION-REGISTER`.
+7. Persisting ledgers into the `compliance` schema (`compliance/evidence_schema.sql`) and an
    immutable bucket (AX-LOG-003) is not done.
