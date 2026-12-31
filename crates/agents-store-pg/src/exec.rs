@@ -30,8 +30,8 @@ use axiom_authorization::{
 };
 use axiom_events::{NewEvent, enqueue};
 use axiom_ontology::model::{Assertion, OntologyDefinition};
-use axiom_ontology::validate::validate_instance;
 use axiom_ontology::security::{ObjectRecord, SecurityContext};
+use axiom_ontology::validate::validate_instance;
 use axiom_ontology_store_pg::store::{self as ostore, LinkInput, ObjectInput};
 use axiom_tenancy::TenantTx;
 use chrono::{DateTime, Utc};
@@ -270,9 +270,7 @@ pub fn authorize_edits(
                 (Verb::Create, entity(None, None, &t.classification, &t.markings, properties.keys().cloned().collect()))
             }
             Edit::CreateLink { source, target, .. } => (Verb::Create, link(source, target)?),
-            Edit::DeleteLink { source, target, .. } => {
-                (Verb::Delete, link(&ObjRef::Existing(*source), &ObjRef::Existing(*target))?)
-            }
+            Edit::DeleteLink { source, target, .. } => (Verb::Delete, link(&ObjRef::Existing(*source), &ObjRef::Existing(*target))?),
             Edit::Notify { .. } => continue,
         };
         let d = authorize(policy, subject, &Action::new(verb, &res.resource_type), &res, ctx);
@@ -817,7 +815,9 @@ async fn relink(
     };
     ostore::link(tx.conn(), def, &l).await.map_err(|e| match e {
         axiom_ontology::OntologyError::Cardinality(m) => StoreError::Conflict(format!("the rollback cannot re-create a link: {m}")),
-        axiom_ontology::OntologyError::Invalid(_) => StoreError::Conflict("the rollback cannot re-create a link under the current ontology".into()),
+        axiom_ontology::OntologyError::Invalid(_) => {
+            StoreError::Conflict("the rollback cannot re-create a link under the current ontology".into())
+        }
         other => StoreError::from(other),
     })?;
     Ok(())

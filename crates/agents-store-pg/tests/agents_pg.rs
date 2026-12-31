@@ -21,7 +21,9 @@ use axiom_agents::executor::{ActionPlan, Compensation, Edit, ObjRef, required_au
 use axiom_agents::planner::{ModelClient, NoKillSwitch, PlanInput, plan};
 use axiom_agents::policy::{ONTOLOGY_ACTION, agent_grants};
 use axiom_agents::tools::{ONTOLOGY_GET, ONTOLOGY_SEARCH, PROPOSE_ACTION, ToolRegistry};
-use axiom_agents_store_pg::exec::{DryRun, ExecError, action_resource, apply_compensation, authorize_edits, dry_run, execute, load_objects};
+use axiom_agents_store_pg::exec::{
+    DryRun, ExecError, action_resource, apply_compensation, authorize_edits, dry_run, execute, load_objects,
+};
 use axiom_agents_store_pg::queue::{self, FailOutcome, JobKind};
 use axiom_agents_store_pg::registry::{self, StoredAgent};
 use axiom_agents_store_pg::store::{self, DraftLabels, DraftRow, NewDraft};
@@ -881,7 +883,8 @@ async fn link_rules_hidden_endpoint_equals_missing() {
     let lc_missing = dry(&env, &subject, "link_contract", json!({"contract": missing, "customer": linked_customer})).await.err();
     let ul_hidden = dry(&env, &subject, "unlink_contract", json!({"contract": invoice, "customer": linked_customer})).await.err();
     let ul_missing = dry(&env, &subject, "unlink_contract", json!({"contract": missing, "customer": linked_customer})).await.err();
-    let lc_visible_wrong = dry(&env, &subject, "link_contract", json!({"contract": other_customer, "customer": linked_customer})).await.err();
+    let lc_visible_wrong =
+        dry(&env, &subject, "link_contract", json!({"contract": other_customer, "customer": linked_customer})).await.err();
     let nf = Some("NotFound".to_string());
     record(
         "AG-PG-013-link-hidden-endpoint-equals-missing",
@@ -907,7 +910,11 @@ async fn link_rules_hidden_endpoint_equals_missing() {
     tx.rollback().await.unwrap();
     let plan = ActionPlan {
         action_type: "link_invoice".into(),
-        edits: vec![Edit::CreateLink { link_type: "invoice_for".into(), source: ObjRef::Existing(invoice), target: ObjRef::Existing(contract) }],
+        edits: vec![Edit::CreateLink {
+            link_type: "invoice_for".into(),
+            source: ObjRef::Existing(invoice),
+            target: ObjRef::Existing(contract),
+        }],
     };
     let ctx = RequestContext { now, channel: Channel::Job, approval_ref: Some("pending-human-approval".into()) };
     let as_session = authorize_edits(&policy, &subject, &def, &plan, &recs, &ctx);
@@ -924,12 +931,16 @@ async fn link_rules_hidden_endpoint_equals_missing() {
     // executor re-checks the agent's action allowlist.
     let (run1, d1) = forged_approved(&env, &env.linker, "link_invoice", json!({"invoice": invoice, "contract": contract})).await;
     let hidden_exec = exec_as(&env, &env.linker, run1, &d1).await;
-    let created: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.relationships WHERE source_entity_id = $1 AND target_entity_id = $2")
-        .bind(invoice)
-        .bind(contract)
-        .fetch_one(&env.db.admin)
-        .await
-        .unwrap();
+    // Links written by this action (the seed may already link the pair).
+    let created: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM axiom.relationships WHERE source_entity_id = $1 AND target_entity_id = $2
+           AND provenance->>'rule' = 'action:link_invoice'",
+    )
+    .bind(invoice)
+    .bind(contract)
+    .fetch_one(&env.db.admin)
+    .await
+    .unwrap();
     let (run2, d2) = forged_approved(&env, &env.linker, "unlink_contract", json!({"contract": contract, "customer": other_customer})).await;
     let noop = exec_as(&env, &env.linker, run2, &d2).await;
     let (run3, d3) = forged_approved(&env, &env.agent, "link_contract", json!({"contract": contract, "customer": other_customer})).await;
@@ -1044,11 +1055,13 @@ async fn compensation_is_version_checked_and_authorised_per_edit() {
     let _ = tx.rollback().await;
     // (b) A later edit: the rollback is stale and refused (no lost update).
     let mut tx = as_service(&env.db, env.t).await;
-    sqlx::query("UPDATE axiom.entities SET properties = properties || '{\"health_score\": 77}'::jsonb, version = version + 1 WHERE id = $1")
-        .bind(customer)
-        .execute(tx.conn())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE axiom.entities SET properties = properties || '{\"health_score\": 77}'::jsonb, version = version + 1 WHERE id = $1",
+    )
+    .bind(customer)
+    .execute(tx.conn())
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let mut tx = as_human(&env.db, env.t, "bob", true, false).await;
     let stale = apply_compensation(&mut tx, &policy, &bob(env.t), d.id, &comps, Utc::now()).await;

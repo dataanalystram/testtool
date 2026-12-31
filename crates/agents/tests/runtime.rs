@@ -324,11 +324,7 @@ fn action_plans_carry_a_diff_and_an_inverse() {
     let comp = compensation(&plan, &BTreeMap::new(), &[(id, 4)].into_iter().collect());
     assert_eq!(
         comp,
-        vec![Compensation::Restore {
-            object: id,
-            properties: [("health_score".to_string(), json!(42))].into_iter().collect(),
-            version: 4
-        }]
+        vec![Compensation::Restore { object: id, properties: [("health_score".to_string(), json!(42))].into_iter().collect(), version: 4 }]
     );
     // Unknown post-execution version: 0, which never matches a stored version (refused, not guessed).
     assert!(matches!(compensation(&plan, &BTreeMap::new(), &BTreeMap::new())[0], Compensation::Restore { version: 0, .. }));
@@ -412,10 +408,7 @@ fn link_endpoints_resolve_only_through_visible_objects() {
         assert!(matches!(p(action, c, c), Err(AgentError::Invalid(_))), "{action} visible wrong type");
     }
     let created = p("link_owns", c, a).unwrap();
-    assert_eq!(
-        created.edits[0],
-        Edit::CreateLink { link_type: "owns".into(), source: ObjRef::Existing(c), target: ObjRef::Existing(a) }
-    );
+    assert_eq!(created.edits[0], Edit::CreateLink { link_type: "owns".into(), source: ObjRef::Existing(c), target: ObjRef::Existing(a) });
     assert!(matches!(&compensation(&created, &BTreeMap::new(), &BTreeMap::new())[0], Compensation::Unlink { .. }));
     let deleted = p("unlink_owns", c, a).unwrap();
     assert_eq!(deleted.edits[0], Edit::DeleteLink { link_type: "owns".into(), source: c, target: a });
