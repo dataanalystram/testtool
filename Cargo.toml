@@ -20,6 +20,8 @@ members = [
     "crates/contracts",
     "crates/connector-sdk",
     "crates/connectors-builtin",
+    "crates/catalog",
+    "crates/catalog-store-pg",
     "crates/intelligence",
     "crates/intelligence-store-pg",
     "tests/recovery",
@@ -53,6 +55,8 @@ axiom-ontology-store-pg = { path = "crates/ontology-store-pg" }
 axiom-cloud-gcp = { path = "crates/cloud-gcp" }
 axiom-cloud-azure = { path = "crates/cloud-azure" }
 axiom-contracts = { path = "crates/contracts" }
+axiom-catalog = { path = "crates/catalog" }
+axiom-catalog-store-pg = { path = "crates/catalog-store-pg" }
 axiom-intelligence = { path = "crates/intelligence" }
 axiom-intelligence-store-pg = { path = "crates/intelligence-store-pg" }
 
