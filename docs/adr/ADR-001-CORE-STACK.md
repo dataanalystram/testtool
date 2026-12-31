@@ -4,7 +4,7 @@
 
 ## Context
 Directive §5 fixes a PostgreSQL-first, Rust-accelerated, cloud-portable stack and asks that
-versions be pinned after checking compatibility and advisories. Ram's 28 Dec research
+versions be pinned after checking compatibility and advisories. The owner's 28 Dec research
 (MOTHER_E2E_ARCHITECTURE) reached the same shape and added that the database itself must enforce
 tenant boundaries (ADR-005).
 
@@ -26,7 +26,7 @@ tenant boundaries (ADR-005).
   `deny.toml` and migration to `jiff`/`time` is open issue OI-3.
 - Exact versions: docs/TECH_STACK.md.
 
-## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+## Owner decision 2026-12-30 (owner, directive M0_1_M1 §1)
 Confirmed: **Rust is the primary backend language** and **PostgreSQL is the authoritative database**.
 TypeScript + React for frontends is recorded in [ADR-008](ADR-008-FRONTEND-TYPESCRIPT-REACT.md).
 Neo4j stays optional and benchmark-gated ([ADR-010](ADR-010-GRAPH-STORE-NEO4J-OPTIONAL.md)).

@@ -1,6 +1,6 @@
 # Ontology model proposal for Axiom
 
-Status: proposal for review by Ram. Reviewed sources 2026-12-30. Directive (2) §5 (Neo4j decision), §13 (ontology engine), §14 (discovery), §16 (entity resolution), §18 (agent tools).
+Status: proposal for review by the owner. Reviewed sources 2026-12-30. Directive (2) §5 (Neo4j decision), §13 (ontology engine), §14 (discovery), §16 (entity resolution), §18 (agent tools).
 
 **Did we read Palantir and Databricks carefully?** Yes, for the concepts below. Palantir: 187 locally crawled Foundry pages (object/link/property/value types, functions, action parameters, statuses, branching, OSS limits) plus live reads of interfaces, action types, submission criteria, object security policies and agent tools. Databricks: the core Unity Ontology pages (overview, Ontology Manager, MCP tools, external knowledge sources) plus UC semantics (domains, Pages, metric views, relationships, manage), certification, securable objects, ABAC core concepts and lineage. All pages say "last updated 23 Dec 2026". What we did **not** read: Palantir Ontology roles page and action *rules* page in full; Databricks metric-view YAML reference, ABAC quotas page, Unity Search, Workday people source and the Power BI connector subpage. Cells that depend on those say "not verified".
 
@@ -14,7 +14,7 @@ P1 `ontology/core-concepts/` · P2 `object-link-types/object-types-overview/` ·
 Databricks — prefix `https://docs.databricks.com/aws/en/`
 D1 `unity-ontology` · D2 `unity-ontology/ontology-manager` · D3 `agents/mcp-tools/unity-ontology` · D4 `unity-ontology/external-knowledge-sources/` · D5 `uc-semantics/` · D6 `uc-semantics/domains` · D7 `uc-semantics/pages` · D8 `uc-semantics/metric-views/` · D9 `uc-semantics/metric-views/relationships` · D10 `uc-semantics/metric-views/manage` · D11 `data-governance/unity-catalog/certify-deprecate-data` · D12 `data-governance/unity-catalog/securable-objects` · D13 `data-governance/unity-catalog/abac/core-concepts` · D14 `data-governance/unity-catalog/data-lineage`
 
-Internal — M = Ram's *Mother* doc, 28 Dec 2026 (`work/specs/MOTHER_E2E_ARCHITECTURE_PDF.md`); DIR = directive (2).
+Internal — M = the owner's *Mother* doc, 28 Dec 2026 (`work/specs/MOTHER_E2E_ARCHITECTURE_PDF.md`); DIR = directive (2).
 
 Axiom cells are **proposals (assumptions)**, not facts.
 
@@ -212,7 +212,7 @@ pub trait GraphStore: Send + Sync {
 ## 7. Canonical entities (initial)
 DIR §13 list, introduced only when a connector maps to it (M: schema only grows, never rename/reuse). First wave aligned to Gainsight/Salesforce/HubSpot: **Organisation (Customer as role), Person, Contract, Subscription, Opportunity, SupportTicket, Task, Product, Employee/User, Risk, Outcome, Evidence, Agent, Action**. Vendor objects map via `entity_type_mapping` (vendor schema ↔ canonical ↔ tenant customisation kept separate, DIR §10). Known trap list from M (e.g. HubSpot "annual revenue" = customer's own revenue) becomes mapping tests.
 
-## 8. Open questions for Ram
+## 8. Open questions for the owner
 1. Bitemporal relationships from day one, or `valid_*` only? (M wants "what did we believe on date X" in April.)
 2. OPA/Rego vs Rust-native policy for action preconditions.
 3. Whether `knowledge_claim` replaces Mother's two add-only tables or sits beside them.

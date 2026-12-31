@@ -6,7 +6,7 @@ fn base(profile: &str) -> Vars {
     vec![
         ("AXIOM_PROFILE".into(), profile.into()),
         ("AXIOM_DATABASE_URL".into(), "postgres://axiom_app:synthetic-pw-0001@db.prod.example.net:5432/axiom?sslmode=verify-full".into()),
-        ("AXIOM_OIDC_ISSUER".into(), "https://id.wigmore.example/realms/axiom".into()),
+        ("AXIOM_OIDC_ISSUER".into(), "https://id.example.invalid/realms/axiom".into()),
         ("AXIOM_OIDC_AUDIENCE".into(), "axiom-api".into()),
     ]
 }
@@ -25,7 +25,7 @@ fn load(v: Vars) -> Result<AppConfig, ConfigError> {
 fn production_clean_config_starts() {
     let cfg = load(base("production-gcp")).expect("clean production config must load");
     assert_eq!(cfg.profile, Profile::ProductionGcp);
-    assert_eq!(cfg.oidc.jwks_url.as_str(), "https://id.wigmore.example/realms/axiom/protocol/openid-connect/certs");
+    assert_eq!(cfg.oidc.jwks_url.as_str(), "https://id.example.invalid/realms/axiom/protocol/openid-connect/certs");
     assert!(!format!("{cfg:?}").contains("synthetic-pw-0001"), "Debug output must redact the DSN");
 }
 
@@ -122,7 +122,7 @@ fn production_requires_database_tls_except_loopback_proxy() {
 #[test]
 fn production_refuses_http_issuer() {
     assert!(
-        load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "http://id.wigmore.example/realms/axiom"))
+        load(with(base("production-gcp"), "AXIOM_OIDC_ISSUER", "http://id.example.invalid/realms/axiom"))
             .unwrap_err()
             .has("insecure_transport")
     );

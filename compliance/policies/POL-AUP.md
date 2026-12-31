@@ -11,22 +11,22 @@
 | Last edited | 2026-12-30 |
 | Related controls | AX-HR-001, AX-HR-002, AX-HR-003, AX-HR-004, AX-HR-005, AX-HR-006, AX-HR-007 |
 
-> This is a template prepared for Wigmore management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
+> This is a template prepared for the provider's management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
 
 ## 1. Purpose and scope
 
-Set the rules for using Wigmore devices, accounts, data, AI tools and the Axiom product, for staff and, through contract terms, for customers.
+Set the rules for using the provider's devices, accounts, data, AI tools and the Axiom product, for staff and, through contract terms, for customers.
 
 ## 2. Policy statements
 
-1. Use Wigmore accounts and data only for authorised work. Never share credentials, and use the password manager and MFA.
+1. Use the provider's accounts and data only for authorised work. Never share credentials, and use the password manager and MFA.
 2. Customer data stays in approved systems. Never copy it to personal devices, personal AI tools or unapproved SaaS.
 3. AI tools: staff may use only approved AI tools, under their enterprise terms. Never paste customer data, secrets or non-public code into unapproved tools.
 4. Report suspected incidents, phishing and lost devices to security immediately.
-5. Devices: Wigmore-managed devices have disk encryption, automatic updates, screen lock and endpoint protection.
+5. Devices: provider-managed devices have disk encryption, automatic updates, screen lock and endpoint protection.
 6. Customer AUP (contract): customers must not use Axiom to score, rank or monitor employees or candidates, to assess the creditworthiness of individuals, or for any practice prohibited by EU AI Act Article 5. Doing so needs a separate written agreement and a high-risk compliance programme.
 7. Customers must not try to defeat tenant isolation, probe other tenants, or extract models or system prompts.
-8. Monitoring of Wigmore systems happens for security purposes, as described in the employee privacy notice.
+8. Monitoring of the provider's systems happens for security purposes, as described in the employee privacy notice.
 9. Breaches of this policy may lead to disciplinary action or contract termination.
 
 ## 3. Roles and responsibilities

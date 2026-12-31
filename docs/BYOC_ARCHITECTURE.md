@@ -8,9 +8,9 @@ Real-cloud validation needs the owner's approval ([CLOUD_VALIDATION_RUNBOOK.md](
 
 | Model | Data plane | Control plane | Tenant mode |
 |-------|-----------|---------------|-------------|
-| SaaS pooled | Wigmore account | Wigmore | pooled (shared DB, RLS) |
-| SaaS silo | Wigmore account, dedicated DB / login / key per tenant | Wigmore | silo ([ADR-005](adr/ADR-005-TENANCY-POOLED-AND-SILO.md)) |
-| BYOC | **customer** cloud account (GCP first; AWS, Azure) | Wigmore, outbound-only link | silo by construction |
+| SaaS pooled | The provider's account | The provider | pooled (shared DB, RLS) |
+| SaaS silo | The provider's account, dedicated DB / login / key per tenant | The provider | silo ([ADR-005](adr/ADR-005-TENANCY-POOLED-AND-SILO.md)) |
+| BYOC | **customer** cloud account (GCP first; AWS, Azure) | The provider, outbound-only link | silo by construction |
 
 The same binaries and the same contract-tested adapters run in every model
 ([ADR-004](adr/ADR-004-CLOUD-PORTABILITY.md)); only configuration differs.
@@ -34,7 +34,7 @@ GCP and Azure adapters are not written yet ([BUILD_ROADMAP.md](BUILD_ROADMAP.md)
 
 - Outbound-only from the customer account (no inbound ports), mutually authenticated, carrying
   deployment manifests and health / usage metadata only, never tenant business data.
-- The customer holds the KMS keys; revoking them makes the data plane unreadable to Wigmore.
+- The customer holds the KMS keys; revoking them makes the data plane unreadable to the provider.
 - Break-glass support access is time-boxed, customer-approved and audited.
 
 ## Exit and portability

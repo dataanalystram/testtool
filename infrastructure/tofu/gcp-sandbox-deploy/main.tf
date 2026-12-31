@@ -64,7 +64,7 @@ variable "expires_at" {
 }
 
 variable "owner_label" {
-  description = "Accountable owner (label-safe, e.g. ram-somaraju)."
+  description = "Accountable owner (label-safe, e.g. owner-label)."
   type        = string
 }
 

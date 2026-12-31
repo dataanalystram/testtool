@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dataanalystram/testtool/compliance/evidence/evidence.schema.json",
-  "title": "Wigmore Axiom compliance evidence record",
+  "title": "Axiom compliance evidence record",
   "description": "One record per test run (or other evidence event) emitted by CI or an evidence collector and loaded into compliance.test_runs / compliance.evidence_items / compliance.evidence_control_links (see compliance/evidence_schema.sql). DRAFT 2026-12-30. A record is evidence of what happened in one run; it never states that a control is compliant.",
   "type": "object",
   "additionalProperties": false,

@@ -1,4 +1,4 @@
-# Wigmore Axiom developer entry points. Requires Docker (Compose v2), the Rust toolchain from
+# Axiom developer entry points. Requires Docker (Compose v2), the Rust toolchain from
 # rust-toolchain.toml and cargo-nextest 0.9.155. CI runs the same commands (.github/workflows).
 #
 #   make dev              PostgreSQL 18 + Keycloak 26.8.4 on 127.0.0.1

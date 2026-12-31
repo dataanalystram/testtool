@@ -2,7 +2,7 @@
 # workstream owner (agent handle) is recorded in the comment above each block; see
 # docs/integration/OWNERSHIP_MATRIX.md. Later rules take precedence.
 
-# Default: coordinator / Ram
+# Default: coordinator / owner
 *                                   @dataanalystram
 
 # A Security — King (axiom-m01-core)

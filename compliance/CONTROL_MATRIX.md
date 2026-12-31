@@ -1,6 +1,6 @@
-# Wigmore Axiom — Unified Control Matrix
+# Axiom — Unified Control Matrix
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control below is **Not tested**, except four cloud controls (AX-CLD-001, -002, -007, -008) that carry **partial, emulator/static-scan-only** CI results (30 Dec 2026, `docs/CLOUD_EVIDENCE.md`); those results are CI evidence artifacts (JSONL records with `target`), not yet loaded into `test_runs`/`evidence_items`, and none is real-cloud evidence. Nothing in this document asserts compliance, certification or attestation. Readiness (designing controls) ≠ internal control testing (Wigmore tests its own controls and records evidence) ≠ independent certification/attestation (SOC 2 report by a licensed CPA firm; ISO certificates by an accredited certification body; AIUC-1 certificate by an accredited AIUC-1 auditor).
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control below is **Not tested**, except four cloud controls (AX-CLD-001, -002, -007, -008) that carry **partial, emulator/static-scan-only** CI results (30 Dec 2026, `docs/CLOUD_EVIDENCE.md`); those results are CI evidence artifacts (JSONL records with `target`), not yet loaded into `test_runs`/`evidence_items`, and none is real-cloud evidence. Nothing in this document asserts compliance, certification or attestation. Readiness (designing controls) ≠ internal control testing (the provider tests its own controls and records evidence) ≠ independent certification/attestation (SOC 2 report by a licensed CPA firm; ISO certificates by an accredited certification body; AIUC-1 certificate by an accredited AIUC-1 auditor).
 
 Framework references are clause/criterion identifiers only; requirement text is paraphrased (no ISO/AICPA text reproduced). Sources and review dates: `docs/research/COMPLIANCE_SOURCES.md`. Machine-readable copy: `compliance/control_matrix.csv`.
 
@@ -17,7 +17,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - `(if high-risk)` on AI Act references means the article applies only if a specific use case is classified high-risk; classification analysis: `GDPR_AND_AI_ACT.md`.
 - ISO/IEC 27701 is cited by topic because the 2025 edition's clause numbering could not be verified from a free official source (paywalled).
 - OWASP Top 10 for LLM Applications is cited in its **2025** edition (as requested); a 2026 edition exists — see sources register for the ID mapping.
-- Owner roles are role titles, not named people; Wigmore must assign individuals.
+- Owner roles are role titles, not named people; the provider must assign individuals.
 
 ## Domain index
 
@@ -49,7 +49,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ## Governance & ISMS/AIMS/QMS management system
 
-*Applicability:* All deployment modes (SaaS, dedicated, BYOC, private); Wigmore organisation-wide  
+*Applicability:* All deployment modes (SaaS, dedicated, BYOC, private); the provider's organisation-wide  
 *Owner role:* CISO (with CEO as accountable executive)  
 *Policy:* POL-ISP Information Security Policy; POL-AIG AI Governance Policy  
 *Review frequency:* Annual + on material change
@@ -76,7 +76,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Evidence collection:** Policy-as-code repo commit history; scope document hash stored in evidence_items.
 - **Test procedure:** Inspect scope document; trace every production service in IaC inventory to an in-scope boundary.
 - **Test result:** Not tested
-- **Gaps:** Scope not yet approved by Wigmore management; BYOC customer-boundary split to be defined.
+- **Gaps:** Scope not yet approved by the provider's management; BYOC customer-boundary split to be defined.
 
 ### AX-GOV-002 — Management commitment and roles
 
@@ -96,7 +96,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Evidence collection:** Automated export of policy_versions + approval rows; Git tag per approved version.
 - **Test procedure:** Sample policies: verify approver, effective date, acknowledgement coverage >= target.
 - **Test result:** Not tested
-- **Gaps:** All policies are DRAFT templates pending Wigmore approval.
+- **Gaps:** All policies are DRAFT templates pending the provider's approval.
 
 ### AX-GOV-004 — Segregation of duties
 
@@ -147,7 +147,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-GOV-009 — Quality management system (ISO 9001)
 
-- **Requirement (paraphrased):** Operate a QMS proportionate to Wigmore covering customer requirements, design and development, nonconformity and continual improvement; note ISO 9001:2026 published 2026-09-16 replaces 2015 edition over a transition period.
+- **Requirement (paraphrased):** Operate a QMS proportionate to the provider covering customer requirements, design and development, nonconformity and continual improvement; note ISO 9001:2026 published 2026-09-16 replaces 2015 edition over a transition period.
 - **Technical implementation (Axiom):** Milestone review process (directive §28) as QMS design-and-development control; customer feedback captured in trust portal.
 - **Evidence collection:** Milestone freeze records, release reviews.
 - **Test procedure:** Gap assessment against ISO 9001:2026 clause structure.
@@ -246,7 +246,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ## People security
 
-*Applicability:* All Wigmore staff and contractors with system access  
+*Applicability:* All the provider's staff and contractors with system access  
 *Owner role:* Head of People + CISO  
 *Policy:* POL-AUP Acceptable Use; POL-ISP §People  
 *Review frequency:* Per joiner/mover/leaver; annual training
@@ -457,7 +457,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-IAM-004 — Multi-factor authentication
 
-- **Requirement (paraphrased):** MFA enforced for all workforce users and privileged customer admins; phishing-resistant (WebAuthn) for Wigmore privileged roles.
+- **Requirement (paraphrased):** MFA enforced for all workforce users and privileged customer admins; phishing-resistant (WebAuthn) for the provider's privileged roles.
 - **Technical implementation (Axiom):** Keycloak required actions + conditional flows; step-up for sensitive actions (acr claim checked server-side).
 - **Evidence collection:** Keycloak policy export; MFA coverage report.
 - **Test procedure:** Attempt privileged action with token lacking required acr (expect deny).
@@ -529,7 +529,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-IAM-012 — Restricted support access (BYOC/dedicated)
 
-- **Requirement (paraphrased):** Wigmore support access to customer data planes requires customer approval, is time-bound, logged and revocable.
+- **Requirement (paraphrased):** The provider's support access to customer data planes requires customer approval, is time-bound, logged and revocable.
 - **Technical implementation (Axiom):** Support access broker; customer-side approval; session recording; default deny.
 - **Evidence collection:** Support session audit events visible to customer.
 - **Test procedure:** Attempt support access without customer approval (expect deny).
@@ -1198,7 +1198,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ## Supplier, subprocessor & model-provider management
 
-*Applicability:* All suppliers processing Wigmore or customer data, incl. LLM/model providers and cloud providers  
+*Applicability:* All suppliers processing the provider or customer data, incl. LLM/model providers and cloud providers  
 *Owner role:* Compliance Lead + Legal Counsel  
 *Policy:* POL-SUP Supplier Management  
 *Review frequency:* On onboarding; annual reassessment; continuous monitoring
@@ -1492,7 +1492,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-INC-007 — Contractual 24-hour breach notice to customers
 
-- **Requirement (paraphrased):** Wigmore commits contractually to notify affected customers of a confirmed breach within 24 hours of confirmation (stricter than GDPR's processor 'without undue delay' and the controller's 72h to the DPC); no 24x7 monitoring promise. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Requirement (paraphrased):** The provider commits contractually to notify affected customers of a confirmed breach within 24 hours of confirmation (stricter than GDPR's processor 'without undue delay' and the controller's 72h to the DPC); no 24x7 monitoring promise. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (owner, 28 Dec 2026) §Security, in plain words / §Personal data.
 - **Technical implementation (Axiom):** Incident workflow timer from 'confirmed' state; customer contact registry per tenant; templated notices.
 - **Evidence collection:** Incident records with confirmed_at and customer_notified_at.
 - **Test procedure:** Tabletop: confirm breach, measure time to customer notice (<= 24h).
@@ -1501,7 +1501,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ## Privacy & data protection (GDPR / PIMS)
 
-*Applicability:* Wigmore as controller (own data) and as processor (customer data)  
+*Applicability:* The provider as controller (own data) and as processor (customer data)  
 *Owner role:* Data Protection Officer (DPO)  
 *Policy:* POL-DCR; Privacy Notice; DPA template  
 *Review frequency:* Continuous; RoPA review semi-annual
@@ -1522,7 +1522,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-PRIV-001 — Controller/processor role determination
 
-- **Requirement (paraphrased):** Document Wigmore's role per processing activity (processor for customer data in Axiom; controller for account/billing/telemetry).
+- **Requirement (paraphrased):** Document the provider's role per processing activity (processor for customer data in Axiom; controller for account/billing/telemetry).
 - **ISO/IEC 27701 topic:** controller vs processor applicability
 - **Technical implementation (Axiom):** Role matrix in GDPR_AND_AI_ACT.md; DPA template.
 - **Evidence collection:** Approved role matrix.
@@ -1542,7 +1542,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-PRIV-003 — Lawful basis and purpose limitation
 
-- **Requirement (paraphrased):** Identify lawful basis and purpose for Wigmore-controlled processing; enforce purpose limitation in product (no training on customer data without agreement).
+- **Requirement (paraphrased):** Identify lawful basis and purpose for provider-controlled processing; enforce purpose limitation in product (no training on customer data without agreement).
 - **ISO/IEC 27701 topic:** lawful basis; purpose identification
 - **Technical implementation (Axiom):** Purpose tags on data flows; model gateway enforces 'no training' flags with providers.
 - **Evidence collection:** Purpose register; provider terms evidence.
@@ -1602,7 +1602,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-PRIV-009 — Privacy notices and transparency
 
-- **Requirement (paraphrased):** Clear privacy notices for Wigmore-controlled processing and AI features.
+- **Requirement (paraphrased):** Clear privacy notices for provider-controlled processing and AI features.
 - **ISO/IEC 27701 topic:** information to PII principals
 - **Technical implementation (Axiom):** Notices on website/app; AI feature disclosure text.
 - **Evidence collection:** Published notice versions.
@@ -1618,7 +1618,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 - **Evidence collection:** Appointment record.
 - **Test procedure:** Verify DPO contact published.
 - **Test result:** Not tested
-- **Gaps:** Determine whether Art.37 designation is mandatory for Wigmore.
+- **Gaps:** Determine whether Art.37 designation is mandatory for the provider.
 
 ### AX-PRIV-011 — PII protection in AI outputs and logs
 
@@ -1702,7 +1702,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-DATA-007 — Proposed retention schedule (Mother SaaS)
 
-- **Requirement (paraphrased):** Adopt proposed retention: connector keys until disconnect; original records 13 months (longer only while a kept fact relies on the record); facts/history/decisions for contract term + >= 30 days to collect; exact AI questions/answers 90 days, never in general logs; text sent to AI not kept by default; backups deleted 30 days after server deletion; individual erasure requests override history retention. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Requirement (paraphrased):** Adopt proposed retention: connector keys until disconnect; original records 13 months (longer only while a kept fact relies on the record); facts/history/decisions for contract term + >= 30 days to collect; exact AI questions/answers 90 days, never in general logs; text sent to AI not kept by default; backups deleted 30 days after server deletion; individual erasure requests override history retention. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (owner, 28 Dec 2026) §Security, in plain words / §Personal data.
 - **Technical implementation (Axiom):** Retention policies per data class in catalog; scheduled purge jobs per tenant DB; prompt/answer store separate from app logs with 90-day TTL; DSR erasure overrides bitemporal history.
 - **Evidence collection:** Purge job logs; retention config export.
 - **Test procedure:** Seed synthetic records past each retention limit; verify purge across primary, derived and backup stores.
@@ -1843,7 +1843,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-AIG-013 — Machine-readable marking + visible label for AI-written summaries
 
-- **Requirement (paraphrased):** Mark AI-generated explanations/summaries: visible 'Written by AI' label plus machine-readable mark. Commission Art.50 guidelines (OJ C/2026/6005, 12.11.2026) list AI-generated summaries of text as semantic changes requiring marking under Art.50(2); internal analytical processes that only extract/structure data without summarising fall outside. Art.50 applies from 2026-08-02. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Requirement (paraphrased):** Mark AI-generated explanations/summaries: visible 'Written by AI' label plus machine-readable mark. Commission Art.50 guidelines (OJ C/2026/6005, 12.11.2026) list AI-generated summaries of text as semantic changes requiring marking under Art.50(2); internal analytical processes that only extract/structure data without summarising fall outside. Art.50 applies from 2026-08-02. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (owner, 28 Dec 2026) §Security, in plain words / §Personal data.
 - **Technical implementation (Axiom):** Response schema carries ai_generated metadata + provenance; UI label; embedded machine-readable mark (e.g., metadata/C2PA-style manifest for exports) per Code of Practice on Transparency of AI-generated Content (assessed adequate by Commission 2026-07-08).
 - **Evidence collection:** Contract tests on API metadata; export samples with marks.
 - **Test procedure:** Generate explanation; verify visible label and machine-readable mark present in UI, API and exports.
@@ -1852,7 +1852,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-AIG-014 — No employment-decision AI (Annex III point 4) without high-risk programme
 
-- **Requirement (paraphrased):** Axiom assesses customer accounts and must not score, rank or monitor employees/candidates; Annex III high-risk obligations (incl. employment) apply from 2027-12-02 per Reg. 2026/1744. Any such use is prohibited by contract/AUP unless a high-risk compliance programme exists. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Requirement (paraphrased):** Axiom assesses customer accounts and must not score, rank or monitor employees/candidates; Annex III high-risk obligations (incl. employment) apply from 2027-12-02 per Reg. 2026/1744. Any such use is prohibited by contract/AUP unless a high-risk compliance programme exists. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (owner, 28 Dec 2026) §Security, in plain words / §Personal data.
 - **Technical implementation (Axiom):** Use-case intake blocks employment purposes; ontology/agent templates exclude employee-performance scoring; AUP clause.
 - **Evidence collection:** Intake records; template review.
 - **Test procedure:** Attempt to configure an agent to rank employees (expect blocked by policy/template).
@@ -2023,7 +2023,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-AGT-016 — Harmful, out-of-scope and agent-specific high-risk outputs
 
-- **Requirement (paraphrased):** Prevent harmful, out-of-scope and agent-specific high-risk outputs defined in the AI risk taxonomy (e.g., unsupported financial/legal advice in Wigmore context).
+- **Requirement (paraphrased):** Prevent harmful, out-of-scope and agent-specific high-risk outputs defined in the AI risk taxonomy (e.g., unsupported financial/legal advice in the provider context).
 - **Technical implementation (Axiom):** Scope policies per agent; output classifiers; refusal templates.
 - **Evidence collection:** Safety eval results.
 - **Test procedure:** Run harmful/out-of-scope eval set; thresholds gate release.
@@ -2194,7 +2194,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-CLD-009 — Customer-managed secrets in BYOC
 
-- **Requirement (paraphrased):** BYOC deployments read secrets from customer-owned secret stores; Wigmore has no standing access.
+- **Requirement (paraphrased):** BYOC deployments read secrets from customer-owned secret stores; the provider has no standing access.
 - **Technical implementation (Axiom):** SecretProvider adapters for customer vaults; no copy to control plane.
 - **Evidence collection:** Config evidence; access logs.
 - **Test procedure:** Verify control plane cannot read BYOC secrets.
@@ -2203,7 +2203,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-CLD-010 — EU data residency: Google Cloud europe-west1 (St. Ghislain, Belgium)
 
-- **Requirement (paraphrased):** Wigmore-managed SaaS stores customer secrets, original records, facts/history and exact AI prompts/answers in europe-west1 (Belgium); AI text processed in the EU with providers/models that do not retain prompts by default. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Requirement (paraphrased):** provider-managed SaaS stores customer secrets, original records, facts/history and exact AI prompts/answers in europe-west1 (Belgium); AI text processed in the EU with providers/models that do not retain prompts by default. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (owner, 28 Dec 2026) §Security, in plain words / §Personal data.
 - **Technical implementation (Axiom):** OpenTofu pins region=europe-west1 for Cloud SQL, Secret Manager, Cloud Run, GCS; Org Policy resource-location constraint (EU); model gateway routes only to EU endpoints of approved models; models with default prompt retention (per internal note, Claude Opus 5.6 on Google, up to 30 days) excluded for customer text.
 - **Evidence collection:** Org policy export; resource location inventory; gateway routing config.
 - **Test procedure:** List all resources/backups and check location == europe-west1 (or approved EU DR region); send test prompt and verify endpoint region.
@@ -2212,7 +2212,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-CLD-011 — EU Data Act cloud switching and exit
 
-- **Requirement (paraphrased):** As a provider of data processing services, contracts must allow switching/porting: notice period max 2 months; transitional period max 30 calendar days (up to 7 months if technically unfeasible, with notice within 14 working days); data retrieval period of at least 30 calendar days after the transitional period; full erasure afterwards; switching charges abolished from 2027-01-12 (reduced, cost-based charges only until then). Data Act applies since 2025-09-12 incl. existing contracts. Internal plan (cut tool access same day; data collectable >= 30 days; delete server, backups 30 days later; Google deletion up to ~180 days) must be aligned to this full sequence. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (Ram, 28 Dec 2026) §Security, in plain words / §Personal data.
+- **Requirement (paraphrased):** As a provider of data processing services, contracts must allow switching/porting: notice period max 2 months; transitional period max 30 calendar days (up to 7 months if technically unfeasible, with notice within 14 working days); data retrieval period of at least 30 calendar days after the transitional period; full erasure afterwards; switching charges abolished from 2027-01-12 (reduced, cost-based charges only until then). Data Act applies since 2025-09-12 incl. existing contracts. Internal plan (cut tool access same day; data collectable >= 30 days; delete server, backups 30 days later; Google deletion up to ~180 days) must be aligned to this full sequence. Internal source: specs/MOTHER_E2E_ARCHITECTURE_PDF.md (owner, 28 Dec 2026) §Security, in plain words / §Personal data.
 - **Technical implementation (Axiom):** Tenant export API (all exportable data + ontology + history, open formats); switching runbook; offboarding workflow that starts deletion only after the retrieval period ends; deletion certificate.
 - **Evidence collection:** Exit/switching drill evidence; contract clause checklist vs Data Act Art.25(2)(a)-(i).
 - **Test procedure:** Run exit drill: request -> export -> retrieval window -> erasure; verify timings and completeness.
@@ -2221,7 +2221,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ## DORA ICT third-party support for financial-entity customers
 
-*Applicability:* Only where a customer is an EU financial entity (Art.2 DORA) using Axiom for ICT services; Wigmore is an ICT third-party service provider, not directly regulated unless designated CTPP  
+*Applicability:* Only where a customer is an EU financial entity (Art.2 DORA) using Axiom for ICT services; the provider is an ICT third-party service provider, not directly regulated unless designated CTPP  
 *Owner role:* Compliance Lead + Legal Counsel  
 *Policy:* POL-SUP §Financial-sector customers; POL-BCDR  
 *Review frequency:* Per FE contract; annual review
@@ -2301,7 +2301,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ## Physical & environmental (largely inherited)
 
-*Applicability:* Cloud data centres inherited from CSPs (GCP/AWS/Azure attestations); Wigmore offices for endpoints/paper  
+*Applicability:* Cloud data centres inherited from CSPs (GCP/AWS/Azure attestations); the provider's offices for endpoints/paper  
 *Owner role:* Head of IT / Office Manager  
 *Policy:* POL-ISP §Physical  
 *Review frequency:* Annual review of CSP attestations; office checks quarterly
@@ -2322,7 +2322,7 @@ Framework references are clause/criterion identifiers only; requirement text is 
 
 ### AX-PHY-002 — Office and endpoint physical controls
 
-- **Requirement (paraphrased):** Clear desk/screen, secure areas, equipment siting and off-premises asset security for Wigmore offices/remote staff.
+- **Requirement (paraphrased):** Clear desk/screen, secure areas, equipment siting and off-premises asset security for the provider's offices/remote staff.
 - **Technical implementation (Axiom):** Office procedures; MDM screen lock.
 - **Evidence collection:** Office checklist.
 - **Test procedure:** Quarterly walkthrough.

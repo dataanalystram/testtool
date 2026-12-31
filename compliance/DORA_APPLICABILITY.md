@@ -1,22 +1,22 @@
-# DORA Applicability — Wigmore Axiom
+# DORA Applicability — Axiom
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30. Not legal advice.** All controls **Not tested**. Wigmore does not claim DORA compliance; DORA obligations fall on financial entities, and Wigmore supports them contractually.
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30. Not legal advice.** All controls **Not tested**. The provider does not claim DORA compliance; DORA obligations fall on financial entities, and the provider supports them contractually.
 
 Regulation (EU) 2022/2554 (Digital Operational Resilience Act) applies since **2025-01-17**. Sources: `docs/research/COMPLIANCE_SOURCES.md`. Controls: AX-DORA-001..007 plus mapped controls in `control_matrix.csv` (88 DORA references).
 
-## 1. Is Wigmore in scope?
+## 1. Is the provider in scope?
 
 | Question | Answer | Consequence |
 |---|---|---|
-| Is Wigmore a financial entity (Art.2(1))? | No (software company) | DORA does not apply to Wigmore directly |
-| Is Wigmore an ICT third-party service provider to financial entities? | **Yes, whenever an EU bank, insurer, investment firm, payment/e-money institution, CASP etc. uses Axiom** | The FE must apply DORA's ICT third-party risk rules (Art.28–30) to Wigmore; Wigmore must accept specific contract terms and support the FE's register, incident reporting, testing and exit |
-| Could Wigmore be designated a critical ICT third-party provider (CTPP, Art.31)? | Not realistically at current scale | Designation follows the ESAs' criticality assessment of systemic importance; the 2026 list (published 16 Dec 2026) names 19 large providers |
-| Is Wigmore's own infrastructure provider a CTPP? | **Yes — Google Cloud EMEA Limited is on the ESAs' 2025 and 2026 CTPP lists** (EBA Lead Overseer for 2027) | Wigmore can point FE customers to Google's DORA materials and oversight status; it does not remove Wigmore's own obligations to the FE |
+| Is the provider a financial entity (Art.2(1))? | No (software company) | DORA does not apply to the provider directly |
+| Is the provider an ICT third-party service provider to financial entities? | **Yes, whenever an EU bank, insurer, investment firm, payment/e-money institution, CASP etc. uses Axiom** | The FE must apply DORA's ICT third-party risk rules (Art.28–30) to the provider; the provider must accept specific contract terms and support the FE's register, incident reporting, testing and exit |
+| Could the provider be designated a critical ICT third-party provider (CTPP, Art.31)? | Not realistically at current scale | Designation follows the ESAs' criticality assessment of systemic importance; the 2026 list (published 16 Dec 2026) names 19 large providers |
+| Is the provider's own infrastructure provider a CTPP? | **Yes — Google Cloud EMEA Limited is on the ESAs' 2025 and 2026 CTPP lists** (EBA Lead Overseer for 2027) | The provider can point FE customers to Google's DORA materials and oversight status; it does not remove the provider's own obligations to the FE |
 | Does Axiom support a *critical or important function* of the FE? | The FE decides. Customer-success/revenue intelligence is usually **not** a critical or important function, but the FE may classify it otherwise | If yes, the stricter Art.30(3) terms and subcontracting rules (Del. Reg. 2025/532) apply |
 
-## 2. What Wigmore must be ready to provide
+## 2. What the provider must be ready to provide
 
-| DORA source | What the FE needs from Wigmore (paraphrased) | Axiom control | Evidence |
+| DORA source | What the FE needs from the provider (paraphrased) | Axiom control | Evidence |
 |---|---|---|---|
 | Art.28(1)–(2) ICT third-party risk strategy | Due-diligence answers, security documentation, certifications/reports (none yet — say so) | AX-DORA-001, AX-SUP-002 | Trust portal pack |
 | Art.28(3) register of information (ITS 2024/2956) | Legal entity identifier, service description, data locations, subcontractors in the ICT supply chain, contract dates | AX-DORA-004, AX-SUP-001 | Register export from `subprocessors` |
@@ -29,7 +29,7 @@ Regulation (EU) 2022/2554 (Digital Operational Resilience Act) applies since **2
 
 ## 3. Gaps
 
-1. **Incident timing.** Wigmore's contractual 24h-from-confirmation customer notice (AX-INC-007) may be too slow for an FE that must notify within 4h of classifying a major incident. Offer an FE addendum: initial information within a short fixed window (e.g., 4 business hours) of Wigmore becoming aware of an incident affecting that FE's service, with honest disclosure that Wigmore does not run 24×7 monitoring **[decision for Wigmore + counsel]**.
+1. **Incident timing.** The provider's contractual 24h-from-confirmation customer notice (AX-INC-007) may be too slow for an FE that must notify within 4h of classifying a major incident. Offer an FE addendum: initial information within a short fixed window (e.g., 4 business hours) of the provider becoming aware of an incident affecting that FE's service, with honest disclosure that the provider does not run 24×7 monitoring **[decision for the provider + counsel]**.
 2. **Audit and access rights** (Art.30(3)) conflict with a small team's capacity — offer pooled audits and the (future) SOC 2/ISO reports as primary assurance.
 3. **Exit** must cover a transition period that suits the FE; align with the Data Act sequence (`GDPR_AND_AI_ACT.md` §6).
 4. **Register of information data** (LEI, service type codes) not yet prepared.

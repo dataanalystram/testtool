@@ -48,7 +48,7 @@ the ontology strip left dangling `axiom-ontology` references and the web job; fi
 | No unresolved BLOCKER/MAJOR in milestone scope | **Met for code; two governance MAJORs need the owner** | see below |
 
 ## Open items
-- **MAJOR (owner, governance, outside code scope):** repository `dataanalystram/testtool` is **public** (re-checked via GitHub API 30 Dec 2026 23:40 GMT) while licensed `LicenseRef-Wigmore-Proprietary`; `main` had **no branch protection** / required checks when last checked (the CI token cannot read protection settings, so not re-verified). Not changed (needs Ram / Wigmore owner).
+- **MAJOR (owner, governance, outside code scope):** repository `dataanalystram/testtool` is **public** (re-checked via GitHub API 30 Dec 2026 23:40 GMT) while licensed `LicenseRef-Axiom-Proprietary`; `main` had **no branch protection** / required checks when last checked (the CI token cannot read protection settings, so not re-verified). Not changed (needs the owner / the provider's owner).
 - OI-M01-1 (resolved): the earlier `amr` failures were caused by Keycloak's quick-login brute-force lockout after back-to-back failed logins. KCM-003b now proves a client-bound direct-grant flow with authentication references yields `amr` containing `otp`, so Axiom sees `principal.mfa=true` for bob and `false` for password-only alice.
 - OI-M01-2 (MINOR): token introspection reported `active=false` for a freshly issued token in the CI realm; recorded, not gated (KCM-005 gates on refresh failure + Axiom revocation). **Resolved in M0.2 (PR #10):** Keycloak >= 26.6.2 requires the introspecting client in the token `aud`; the resource server now introspects and KCM-005 gates active-before (security/SESSION_REVOCATION.md).
 - OI-3 (MINOR, time-boxed) chrono exception: still present; CI now fails automatically after 2027-02-28 (`tools/ci/check_exceptions.sh`).
@@ -57,7 +57,7 @@ the ontology strip left dangling `axiom-ontology` references and the web job; fi
 - Separate release gate: real-cloud validation (Stage C) and the GCS Bucket Lock sink remain a separate, unexecuted release gate.
 
 ## Scope note
-Per Ram's parallel-workstream directive (30 Dec 22:38) this branch is M0.1 only. The M1 ontology engine, synthetic multi-system use case, ontology API routes and the apps/web UI built earlier in this run are preserved on branch `ontology/king-handoff` (03915bf) for the ontology and frontend workstreams.
+Per the owner's parallel-workstream directive (30 Dec 22:38) this branch is M0.1 only. The M1 ontology engine, synthetic multi-system use case, ontology API routes and the apps/web UI built earlier in this run are preserved on branch `ontology/king-handoff` (03915bf) for the ontology and frontend workstreams.
 
 ## Sign-off position
 Code-scope §9 criteria are met with the runs above. M0.1 may be **frozen** once the owner decides the
