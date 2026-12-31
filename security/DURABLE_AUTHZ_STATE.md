@@ -26,8 +26,39 @@ Use of the durable path: mutations and approval-gated or sealed permits use `red
 (the permit never leaves the process). The in-process ledger is still consulted first by
 `redeem_durable` as a cheap duplicate check.
 
-Retention: ledger rows are append-only; a purge of rows past `expires_at` is a migrator-run
-maintenance task (open item, not needed for correctness).
+Retention (M0.3, migration `20261231000011`): rows cannot be updated or truncated; a row can be
+deleted only once its permit expired more than 1 day ago (trigger floor, applies to every role,
+including the owner). An expired permit is refused before the ledger is consulted, so purging an
+expired row cannot re-enable a replay. The purge job `axiom_authorization::durable::run_permit_purge`
+runs **daily at 03:15 UTC** (`PERMIT_PURGE_SCHEDULE = "15 3 * * *"`), per tenant (tenant list from
+the operator's registry), as system principal `job:permit-purge` with capability
+`authz.permit_purge`, retention **30 days** (`PERMIT_RETENTION_DEFAULT_DAYS`; database accepts
+1-400 days). Tests: PUR-001/002 in `crates/authorization/tests/m03_durable.rs`.
+
+## Durable agent policy profiles (M0.3, migration `20261231000010`)
+
+Code: `crates/authorization/src/profiles.rs`. `axiom.agent_policy_profiles` holds the current
+`AgentProfile` per (tenant, agent); `axiom.agent_policy_profile_history` every version
+(append-only). RLS forced; runtime SELECT only; no DELETE (retire = suspend).
+
+| Operation | Who (bound principal, checked in the database) |
+|---|---|
+| create / replace (`put_agent_profile`, optimistic version) | MFA human with `policy.agent_profiles` |
+| suspend / kill switch (`set_agent_suspended(.., true)`) | any principal with `policy.agent_profiles` or `policy.agent_suspend` |
+| resume (`set_agent_suspended(.., false)`) | MFA human with `policy.agent_profiles` |
+
+`Enforcer::hydrate_agent_profiles(tx)` loads a tenant's stored profiles into the enforcer (replacing
+the in-memory agent map, fail closed) at start-up and after each change, so a kill switch survives
+restarts and is shared by every instance. Public API for the agent runtime (WS G) to switch to:
+`put_agent_profile`, `set_agent_suspended`, `load_agent_profile(s)`, `hydrate_agent_profiles`.
+Tests: PRF-001..004 in `crates/authorization/tests/m03_durable.rs`.
+
+## Revocation via the Keycloak admin-events pull path
+
+Not implemented in M0.3 (deferred). Back-channel logout + the shared `axiom.session_revocations`
+table (M0.2) remain the revocation path; an admin-events poller (user disabled / role removed)
+needs an admin service account and event storage enabled on the realm, which is a deployment
+decision. Tracked as an open item.
 
 ## Tests (real PostgreSQL, `crates/authorization/tests/durable_store.rs`)
 

@@ -15,6 +15,8 @@ export interface ApiMeView {
   kind: string;
   roles: string[];
   mfa: boolean;
+  /** Markings the API computed from the validated token (OD-10: groups `/axiom-markings/<m>`). */
+  markings?: string[];
 }
 
 /** PLANNED — unified triage feed (risks, approvals, tasks, agent drafts). Owners: F (risks), G/I (approvals, drafts), I (tasks). */

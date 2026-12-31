@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useApi } from "@/api/ApiContext";
 import { ApiError } from "@/api/client";
 import { useOntologyApi, type Assertion, type ObjectTypeDef, type OntologyDefinition } from "@/api/ontology";
-import { canAuthorOntology, markingsFromRoles, missingMarkings, typeLabel } from "./access";
+import { canAuthorOntology, missingMarkings, typeLabel } from "./access";
 
 const ASSERTION_TONE: Record<Assertion, BadgeTone> = { fact: "success", inferred: "warning", predicted: "info" };
 const ASSERTION_TEXT: Record<Assertion, string> = { fact: "Fact", inferred: "Inferred", predicted: "Predicted" };
@@ -50,7 +50,9 @@ export function useAccess() {
   const q = useQuery({ queryKey: ["me"], queryFn: ({ signal }) => api.me(signal), retry: false, staleTime: 60_000 });
   return useMemo(() => {
     const roles = q.data?.data.roles ?? [];
-    return { loading: q.isLoading, error: q.error, roles, markings: markingsFromRoles(roles), canAuthor: canAuthorOntology(roles) };
+    // OD-10: markings come from the API (validated groups claim), never from client-side role parsing.
+    const markings = [...(q.data?.data.markings ?? [])].sort();
+    return { loading: q.isLoading, error: q.error, roles, markings, canAuthor: canAuthorOntology(roles) };
   }, [q.data, q.isLoading, q.error]);
 }
 

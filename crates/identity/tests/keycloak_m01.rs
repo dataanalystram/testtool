@@ -459,7 +459,7 @@ async fn keycloak_identity_lifecycle() {
             .admin(
                 Method::POST,
                 &format!("/{REALM}/authentication/executions/{id}/config"),
-                Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference}})),
+                Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference, "default.reference.maxAge": "300"}})),
             )
             .await
             .0;

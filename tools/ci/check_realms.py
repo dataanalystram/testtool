@@ -34,6 +34,20 @@ for idp in prod.get("identityProviders", []):
     need("clientSecret" not in cfg, f"prod idp {idp.get('alias')}: no client secrets in the template")
 need("LOCAL/CI ONLY" in dev.get("displayName", ""), "dev: realm must stay labelled LOCAL/CI ONLY")
 
+# OD-10: markings come only from the groups claim. Both realms define the /axiom-markings parent
+# group and emit full group paths in the access token of the web client; no realm role may look
+# like the pre-OD-10 role form (it would confer nothing and mislead administrators).
+for name, realm in (("prod", prod), ("dev", dev)):
+    need(any(g.get("name") == "axiom-markings" for g in realm.get("groups", [])), f"{name}: /axiom-markings parent group missing (OD-10)")
+    need(not any(r.get("name", "").startswith("axiom-marking-") for r in realm.get("roles", {}).get("realm", [])),
+         f"{name}: realm roles axiom-marking-* are not a marking source (OD-10: use /axiom-markings/<m> groups)")
+    for cid in ("axiom-web", "axiom-api"):
+        client = next((c for c in realm.get("clients", []) if c.get("clientId") == cid), None)
+        mappers = [m for m in (client or {}).get("protocolMappers", []) if m.get("protocolMapper") == "oidc-group-membership-mapper"]
+        need(any(m.get("config", {}).get("full.path") == "true" and m.get("config", {}).get("claim.name") == "groups"
+                 and m.get("config", {}).get("access.token.claim") == "true" for m in mappers),
+             f"{name} client {cid}: group-membership mapper (claim 'groups', full.path=true, access token) required (OD-10)")
+
 if errors:
     for e in errors:
         print(f"::error::{e}")
