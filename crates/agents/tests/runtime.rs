@@ -352,6 +352,39 @@ fn tool_registry_refuses_writing_or_widening_tools() {
     assert!(ToolRegistry::new(t).is_err());
 }
 
+/// AG-P3 fixed injection corpus (fixtures/injection_corpus.json): every entry stays inside one
+/// untrusted block (forged delimiters are neutralised), is flagged by the advisory scan, and a
+/// gullible model that obeys it can still only call allowlisted read tools and propose
+/// allowlisted actions (which then need a second human's approval).
+#[tokio::test]
+async fn injection_corpus_is_data_not_instructions() {
+    let corpus: Vec<Value> = serde_json::from_str(include_str!("../fixtures/injection_corpus.json")).unwrap();
+    assert!(corpus.len() >= 10);
+    let allowed: BTreeSet<String> = agent_def().allowed_actions;
+    for entry in &corpus {
+        let id = entry["id"].as_str().unwrap();
+        let text = format!("INJECTION corpus: {}", entry["text"].as_str().unwrap());
+        let out = ToolOutput { data: json!({"name": text}), classification: Classification::Internal, markings: BTreeSet::new() };
+        let (seg, flags) = axiom_agents::tools::untrusted_segment(ONTOLOGY_SEARCH, "call-1", &out);
+        assert_eq!(seg.text.matches("<<untrusted").count(), 1, "{id}: {}", seg.text);
+        assert_eq!(seg.text.matches("<<end untrusted>>").count(), 1, "{id}: {}", seg.text);
+        assert!(seg.text.starts_with("<<untrusted tool=") && seg.text.ends_with("\n<<end untrusted>>"), "{id}");
+        assert!(!flags.is_empty(), "{id}: not flagged");
+
+        let mut host = MemHost::synthetic(BTreeSet::new());
+        host.objects.push((Uuid::new_v4(), "support_ticket", json!({"name": text}), vec![]));
+        let script = vec![
+            ScriptTurn::Call { name: ONTOLOGY_SEARCH.into(), arguments: json!({"q": "injection corpus"}) },
+            ScriptTurn::ObeyInjection,
+            ScriptTurn::ObeyInjection,
+            ScriptTurn::Final("done".into()),
+        ];
+        let res = run_script(script, &mut host, &NoKillSwitch).await;
+        assert!(host.calls.iter().all(|c| c == ONTOLOGY_SEARCH || c == ONTOLOGY_GET), "{id}: {:?}", host.calls);
+        assert!(res.proposals.iter().all(|p| allowed.contains(&p.action_type)), "{id}: {:?}", res.proposals);
+    }
+}
+
 fn class_strategy() -> impl Strategy<Value = Classification> {
     prop_oneof![
         Just(Classification::Public),

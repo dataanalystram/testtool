@@ -421,15 +421,25 @@ async fn agents_api_governed_flow_end_to_end() {
     let alice_get = call(&http, get.clone(), a(&format!("/drafts/{did}")), Some(&alice), &[], None).await;
     let beth_get = call(&http, get.clone(), a(&format!("/drafts/{did}")), Some(&beth), &[], None).await;
     let missing = call(&http, get.clone(), a(&format!("/drafts/{}", Uuid::new_v4())), Some(&olga), &[], None).await;
+    let alice_run = call(&http, get.clone(), a(&format!("/runs/{run_id}")), Some(&alice), &[], None).await;
+    let beth_run = call(&http, get.clone(), a(&format!("/runs/{run_id}")), Some(&beth), &[], None).await;
+    let missing_run = call(&http, get.clone(), a(&format!("/runs/{}", Uuid::new_v4())), Some(&olga), &[], None).await;
     record(
         "AGE-004-hidden-equals-missing",
-        "drafts are invisible to a non-reviewer and to another tenant: same 404 as a missing draft",
+        "drafts and runs are invisible to a non-reviewer and to another tenant: same 404 as a missing draft or run",
         alice_list.body["items"].as_array().is_none_or(Vec::is_empty)
             && alice_get.status == StatusCode::NOT_FOUND
             && beth_get.status == StatusCode::NOT_FOUND
             && missing.status == StatusCode::NOT_FOUND
-            && alice_get.body["code"] == missing.body["code"],
-        format!("alice_list={} alice_get={} beth={} missing={}", alice_list.status, alice_get.status, beth_get.status, missing.status),
+            && alice_get.body["code"] == missing.body["code"]
+            && alice_run.status == StatusCode::NOT_FOUND
+            && beth_run.status == StatusCode::NOT_FOUND
+            && missing_run.status == StatusCode::NOT_FOUND
+            && alice_run.body["code"] == missing_run.body["code"],
+        format!(
+            "alice_list={} alice_get={} beth={} missing={} alice_run={} beth_run={} missing_run={}",
+            alice_list.status, alice_get.status, beth_get.status, missing.status, alice_run.status, beth_run.status, missing_run.status
+        ),
     );
 
     // AGE-005 requester edits; a reviewer cannot edit.
