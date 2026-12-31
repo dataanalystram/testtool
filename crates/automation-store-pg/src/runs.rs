@@ -29,10 +29,14 @@ pub struct RunRow {
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
+    /// Gating + condition evaluated by the worker (manual starts).
+    pub condition_deferred: bool,
+    /// The starter's view covered the workflow principal's view at start.
+    pub starter_view_covers: bool,
 }
 
 const RUN_COLS: &str = "id, workflow_id, version, trigger_kind, trigger_key, trigger_ref, started_by, status, current_step, outcome, error,
-    classification, markings, correlation_id, created_at, started_at, finished_at";
+    classification, markings, correlation_id, created_at, started_at, finished_at, condition_deferred, starter_view_covers";
 
 fn run_from(r: &sqlx::postgres::PgRow) -> Result<RunRow, StoreError> {
     let status: String = r.try_get("status")?;
@@ -54,6 +58,8 @@ fn run_from(r: &sqlx::postgres::PgRow) -> Result<RunRow, StoreError> {
         created_at: r.try_get("created_at")?,
         started_at: r.try_get("started_at")?,
         finished_at: r.try_get("finished_at")?,
+        condition_deferred: r.try_get("condition_deferred")?,
+        starter_view_covers: r.try_get("starter_view_covers")?,
     })
 }
 
@@ -69,6 +75,8 @@ pub struct NewRun<'a> {
     pub classification: &'a str,
     pub markings: &'a [String],
     pub correlation_id: &'a str,
+    pub condition_deferred: bool,
+    pub starter_view_covers: bool,
 }
 
 /// Insert, idempotent on (workflow, trigger_key): `Ok((id, true))` when created, `(existing, false)`
@@ -76,8 +84,8 @@ pub struct NewRun<'a> {
 pub async fn insert(tx: &mut TenantTx, n: &NewRun<'_>) -> Result<(Uuid, bool), StoreError> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO axiom.automation_runs (workflow_id, version, trigger_kind, trigger_key, trigger_ref, started_by, classification, markings,
-             correlation_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             correlation_id, condition_deferred, starter_view_covers)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          ON CONFLICT (tenant_id, workflow_id, trigger_key) DO NOTHING RETURNING id",
     )
     .bind(n.workflow_id)
@@ -89,6 +97,8 @@ pub async fn insert(tx: &mut TenantTx, n: &NewRun<'_>) -> Result<(Uuid, bool), S
     .bind(n.classification)
     .bind(n.markings)
     .bind(n.correlation_id)
+    .bind(n.condition_deferred)
+    .bind(n.starter_view_covers)
     .fetch_optional(tx.conn())
     .await?;
     match id {
@@ -139,6 +149,39 @@ pub async fn created_last_hour(tx: &mut TenantTx, workflow: &str) -> Result<i64,
     .bind(workflow)
     .fetch_one(tx.conn())
     .await?)
+}
+
+/// Mark a non-terminal run as paused (`paused:<reason>` in `outcome`) or clear the mark.
+pub async fn set_paused(tx: &mut TenantTx, id: Uuid, reason: Option<&str>) -> Result<(), StoreError> {
+    match reason {
+        Some(r) => {
+            sqlx::query(
+                "UPDATE axiom.automation_runs SET outcome = $2 WHERE id = $1 AND status IN ('pending', 'running', 'waiting_for_approval')
+                   AND outcome IS DISTINCT FROM $2",
+            )
+            .bind(id)
+            .bind(format!("paused:{r}"))
+            .execute(tx.conn())
+            .await?;
+        }
+        None => {
+            sqlx::query("UPDATE axiom.automation_runs SET outcome = NULL WHERE id = $1 AND outcome LIKE 'paused:%'")
+                .bind(id)
+                .execute(tx.conn())
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Serialise run admission per tenant (rate limit, concurrency and tenant caps are
+/// count-then-act): a transaction-scoped advisory lock.
+pub async fn admission_lock(tx: &mut TenantTx, scope: &str) -> Result<(), StoreError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('axiom.automation.' || axiom.current_tenant()::text || ':' || $1, 0))")
+        .bind(scope)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
 }
 
 /// Set status (and, when given, current step / outcome / error).
