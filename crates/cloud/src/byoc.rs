@@ -119,14 +119,14 @@ fn value_matches(kind: FieldKind, v: &Value) -> bool {
                 && s.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
                 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | ':' | '-'))
         }),
-        FieldKind::Version => {
-            v.as_str().is_some_and(|s| (1..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-')))
-        }
+        FieldKind::Version => v
+            .as_str()
+            .is_some_and(|s| (1..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-'))),
         FieldKind::Status => v.as_str().is_some_and(|s| matches!(s, "pass" | "fail" | "skipped" | "healthy" | "degraded" | "down")),
         FieldKind::Sha256 => v.as_str().is_some_and(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))),
-        FieldKind::Timestamp => v.as_str().is_some_and(|s| {
-            s.len() <= 35 && s.ends_with('Z') && chrono::DateTime::parse_from_rfc3339(s).is_ok()
-        }),
+        FieldKind::Timestamp => {
+            v.as_str().is_some_and(|s| s.len() <= 35 && s.ends_with('Z') && chrono::DateTime::parse_from_rfc3339(s).is_ok())
+        }
     }
 }
 
@@ -156,7 +156,9 @@ pub fn check_credential_kind(kind: CredentialKind, real_cloud: bool) -> CloudRes
     match (kind, real_cloud) {
         (CredentialKind::WorkloadIdentity | CredentialKind::FederatedOidc, _) => Ok(()),
         (CredentialKind::EmulatorDummy, false) => Ok(()),
-        (CredentialKind::EmulatorDummy, true) => Err(CloudError::PermissionDenied("emulator dummy credential in a real-cloud profile".into())),
+        (CredentialKind::EmulatorDummy, true) => {
+            Err(CloudError::PermissionDenied("emulator dummy credential in a real-cloud profile".into()))
+        }
         (CredentialKind::StaticKey, _) => {
             Err(CloudError::PermissionDenied("static long-lived cloud keys are refused; use workload identity or OIDC federation".into()))
         }

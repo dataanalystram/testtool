@@ -104,7 +104,6 @@ async fn blob_contract_on_azurite() {
     store.create_container(&container).await.expect("create container");
     let r = contract::object_storage(&store, &container, &env("azure-blob-azurite", "azurite-3.38.0", AZURITE_LIMITS)).await;
     report("azure", "cloud-contract-object-storage", "azure-blob-azurite", &r, NO_GAPS);
-
 }
 
 /// Blob versioning on Azurite >= 3.38.0 (Azure/Azurite#2735). Stage B starts Azurite with
@@ -144,7 +143,11 @@ async fn blob_versioning_on_azurite() {
         "azure-blob-azurite",
         "AZ-VER-02-previous-version-readable",
         old.as_ref().map(|b| b.as_ref() == b"v1").unwrap_or(false) && cur.as_ref().map(|b| b.as_ref() == b"v2").unwrap_or(false),
-        format!("old={:?} current={:?}", old.as_ref().map(|b| b.len()).map_err(|e| e.to_string()), cur.as_ref().map(|b| b.len()).map_err(|e| e.to_string())),
+        format!(
+            "old={:?} current={:?}",
+            old.as_ref().map(|b| b.len()).map_err(|e| e.to_string()),
+            cur.as_ref().map(|b| b.len()).map_err(|e| e.to_string())
+        ),
     );
 
     // Negative control: tenant B's account has versioning explicitly OFF, so no version id.

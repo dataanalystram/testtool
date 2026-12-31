@@ -11,7 +11,9 @@ use uuid::Uuid;
 
 use axiom_evidence::{Evidence, Target};
 
-use crate::{CloudError, CloudResult, EncryptionKeyProvider, MessageQueueProvider, ObjectStorageProvider, PutOptions, SecretProvider, SecretValue};
+use crate::{
+    CloudError, CloudResult, EncryptionKeyProvider, MessageQueueProvider, ObjectStorageProvider, PutOptions, SecretProvider, SecretValue,
+};
 
 #[derive(Debug, Clone)]
 pub struct CheckResult {
