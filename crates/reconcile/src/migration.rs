@@ -190,9 +190,12 @@ impl MigrationSpec {
                     }
                     (DataType::ObjectRef { .. }, _) | (_, Transform::Lookup(_)) => false,
                     (DataType::Integer | DataType::Decimal | DataType::Money, t) => {
-                        matches!(t, Transform::ToInteger | Transform::ToDecimal) || (matches!(t, Transform::Copy) && source_is(&st, NUMERIC_SOURCE))
+                        matches!(t, Transform::ToInteger | Transform::ToDecimal)
+                            || (matches!(t, Transform::Copy) && source_is(&st, NUMERIC_SOURCE))
                     }
-                    (DataType::Boolean, t) => matches!(t, Transform::ToBoolean) || (matches!(t, Transform::Copy) && source_is(&st, BOOL_SOURCE)),
+                    (DataType::Boolean, t) => {
+                        matches!(t, Transform::ToBoolean) || (matches!(t, Transform::Copy) && source_is(&st, BOOL_SOURCE))
+                    }
                     (DataType::Date | DataType::Timestamp, t) => {
                         matches!(t, Transform::ToDate) || (matches!(t, Transform::Copy) && source_is(&st, DATE_SOURCE))
                     }
@@ -202,7 +205,11 @@ impl MigrationSpec {
                     }
                 };
                 if !ok {
-                    issue(&mut v, format!("{fp}/transform"), format!("cannot produce {} ({:?}) from this source / transform", f.target, pd.data_type));
+                    issue(
+                        &mut v,
+                        format!("{fp}/transform"),
+                        format!("cannot produce {} ({:?}) from this source / transform", f.target, pd.data_type),
+                    );
                 }
             }
             for pd in props.iter().filter(|x| x.required) {
@@ -364,10 +371,8 @@ fn convert(t: &Transform, v: Option<&Value>, dt: Option<&DataType>) -> Result<Va
             let raw = s();
             let d = raw.get(..10).unwrap_or("");
             let b = d.as_bytes();
-            let shape = b.len() == 10
-                && b[4] == b'-'
-                && b[7] == b'-'
-                && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+            let shape =
+                b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
             let month = d.get(5..7).and_then(|m| m.parse::<u8>().ok()).unwrap_or(0);
             let day = d.get(8..10).and_then(|m| m.parse::<u8>().ok()).unwrap_or(0);
             if !shape || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
@@ -457,7 +462,8 @@ pub fn dry_run(
                 }
             }
             for p in props.iter().filter(|p| p.required) {
-                if target.get(&p.api_name).is_none_or(Value::is_null) && !errors.iter().any(|e| e.starts_with(&format!("{}:", p.api_name))) {
+                if target.get(&p.api_name).is_none_or(Value::is_null) && !errors.iter().any(|e| e.starts_with(&format!("{}:", p.api_name)))
+                {
                     errors.push(format!("{}: required value is missing", p.api_name));
                 }
             }
@@ -473,7 +479,11 @@ pub fn dry_run(
                 let a = if changes.is_empty() { RowAction::Unchanged } else { RowAction::Update };
                 (a, changes, Some(c.entity_id.clone()))
             } else {
-                let changes = target.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), Change { from: Value::Null, to: v.clone() })).collect();
+                let changes = target
+                    .iter()
+                    .filter(|(_, v)| !v.is_null())
+                    .map(|(k, v)| (k.clone(), Change { from: Value::Null, to: v.clone() }))
+                    .collect();
                 (RowAction::Create, changes, None)
             };
             match action {

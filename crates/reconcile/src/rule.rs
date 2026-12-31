@@ -163,10 +163,7 @@ fn numeric(dt: &DataType) -> bool {
 pub fn valid_ref(path: &str) -> bool {
     match path {
         "left.id" | "right.id" | "key" => true,
-        p => p
-            .strip_prefix("left.properties.")
-            .or_else(|| p.strip_prefix("right.properties."))
-            .is_some_and(field_name),
+        p => p.strip_prefix("left.properties.").or_else(|| p.strip_prefix("right.properties.")).is_some_and(field_name),
     }
 }
 
@@ -251,7 +248,8 @@ impl ReconcileRule {
                 issue(&mut v, format!("/compare/{i}/right"), "invalid property name");
             }
             if let How::Number { abs_tolerance, rel_tolerance } = c.how {
-                let ok = abs_tolerance.is_finite() && abs_tolerance >= 0.0 && rel_tolerance.is_finite() && (0.0..=1.0).contains(&rel_tolerance);
+                let ok =
+                    abs_tolerance.is_finite() && abs_tolerance >= 0.0 && rel_tolerance.is_finite() && (0.0..=1.0).contains(&rel_tolerance);
                 if !ok {
                     issue(&mut v, format!("/compare/{i}/how"), "abs_tolerance >= 0 and 0 <= rel_tolerance <= 1, both finite");
                 }
@@ -273,7 +271,11 @@ impl ReconcileRule {
                 if let Some(r) = p.as_object().and_then(|o| o.get("$ref")) {
                     let ok = p.as_object().is_some_and(|o| o.len() == 1) && r.as_str().is_some_and(valid_ref);
                     if !ok {
-                        issue(&mut v, format!("/fix/parameters/{k}"), "$ref must be left.id, right.id, key, left.properties.<p> or right.properties.<p>");
+                        issue(
+                            &mut v,
+                            format!("/fix/parameters/{k}"),
+                            "$ref must be left.id, right.id, key, left.properties.<p> or right.properties.<p>",
+                        );
                     }
                 }
             }
@@ -294,7 +296,9 @@ impl ReconcileRule {
                     for (i, c) in self.compare.iter().enumerate() {
                         for (side, n) in [("left", &c.left), ("right", &c.right)] {
                             match find(n) {
-                                None => issue(&mut v, format!("/compare/{i}/{side}"), format!("{n} is not a property of {}", self.object_type)),
+                                None => {
+                                    issue(&mut v, format!("/compare/{i}/{side}"), format!("{n} is not a property of {}", self.object_type))
+                                }
                                 Some(p) if matches!(c.how, How::Number { .. }) && !numeric(&p.data_type) => {
                                     issue(&mut v, format!("/compare/{i}/how"), format!("{n} is not numeric"));
                                 }

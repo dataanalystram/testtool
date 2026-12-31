@@ -112,7 +112,12 @@ impl Cx {
         subject_for(&self.p)
     }
     async fn tx(&self) -> Result<TenantTx, ApiError> {
-        self.st.inner.tdb.begin_as(&self.p.tenant_context(&self.rid.0), &bound_principal(&self.p)).await.map_err(|e| self.internal(&e.to_string()))
+        self.st
+            .inner
+            .tdb
+            .begin_as(&self.p.tenant_context(&self.rid.0), &bound_principal(&self.p))
+            .await
+            .map_err(|e| self.internal(&e.to_string()))
     }
     fn internal(&self, what: &str) -> ApiError {
         ApiError::internal(&self.rid, what)
@@ -138,7 +143,9 @@ impl Cx {
             StoreError::NotFound => self.not_found(),
             StoreError::Conflict(m) => self.conflict(m),
             StoreError::Invalid(m) => self.bad(m),
-            StoreError::Forbidden(m) => self.deny(rtype, id, action, format!("reconcile:{}", m.chars().take(120).collect::<String>())).await,
+            StoreError::Forbidden(m) => {
+                self.deny(rtype, id, action, format!("reconcile:{}", m.chars().take(120).collect::<String>())).await
+            }
             StoreError::Corrupt(m) | StoreError::Database(m) => self.internal(&m),
         }
     }
@@ -192,7 +199,15 @@ impl Cx {
             self.p.groups.iter().filter_map(|g| g.rsplit('/').next()).filter(|g| !g.is_empty()).map(str::to_string).collect();
         HumanSnapshot::from_subject(&self.subject(), groups)
     }
-    async fn audit(&self, tx: &mut TenantTx, rtype: &str, id: &str, action: &str, policy: String, state: Option<&[u8]>) -> Result<(), ApiError> {
+    async fn audit(
+        &self,
+        tx: &mut TenantTx,
+        rtype: &str,
+        id: &str,
+        action: &str,
+        policy: String,
+        state: Option<&[u8]>,
+    ) -> Result<(), ApiError> {
         let mut ev = AuditEvent::new(rtype, Some(id.to_string()), action, AuditDecision::Allow, Outcome::Success).policy(policy);
         if let Some(s) = state {
             ev = ev.result_state(s);
@@ -227,7 +242,8 @@ impl Cx {
             .await
             .map_err(|e| self.internal(&e.to_string()))?
             .ok_or_else(|| self.not_found())?;
-        let res = labelled(self.tenant(), RECONCILE_RUN, Some(run.id.to_string()), run.classification, &run.markings, Some(&run.started_by));
+        let res =
+            labelled(self.tenant(), RECONCILE_RUN, Some(run.id.to_string()), run.classification, &run.markings, Some(&run.started_by));
         if !self.sees_both_sides(&rule) || !self.allowed(Verb::Read, &res) {
             return Err(self.not_found());
         }
@@ -292,7 +308,15 @@ async fn create_rule(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>), A
             return Err(cx.store_err(e, RECONCILE_RULE, Some(rule.id.clone()), "create").await);
         }
     };
-    cx.audit(&mut tx, RECONCILE_RULE, &format!("{}@{}", row.rule_id, row.version), "create", policy, Some(row.definition_sha256.as_bytes())).await?;
+    cx.audit(
+        &mut tx,
+        RECONCILE_RULE,
+        &format!("{}@{}", row.rule_id, row.version),
+        "create",
+        policy,
+        Some(row.definition_sha256.as_bytes()),
+    )
+    .await?;
     cx.commit(tx).await?;
     Ok((StatusCode::CREATED, Json(rule_json(&row))))
 }
@@ -310,7 +334,8 @@ async fn get_rule(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiErro
 async fn start_run(cx: Cx, Path(id): Path<String>) -> Result<(StatusCode, Json<Value>), ApiError> {
     let mut tx = cx.tx().await?;
     let rule = cx.visible_rule(&mut tx, &id).await?;
-    let res = labelled(cx.tenant(), RECONCILE_RULE, Some(rule.rule_id.clone()), rule.classification, &rule.markings, Some(&rule.created_by));
+    let res =
+        labelled(cx.tenant(), RECONCILE_RULE, Some(rule.rule_id.clone()), rule.classification, &rule.markings, Some(&rule.created_by));
     let policy = cx.permit_durable(Verb::Execute, &res, "execute", &mut tx).await?;
     let def = cx.onto(&mut tx).await;
     let sec = cx.security();
@@ -397,8 +422,11 @@ async fn propose_fix(cx: Cx, Path(id): Path<String>) -> Result<(StatusCode, Json
     cx.audit(&mut tx, RECONCILE_RUN, &f.id.to_string(), "propose_fix", policy, Some(out.draft_id.to_string().as_bytes())).await?;
     cx.commit(tx).await?;
     let status = if out.created { StatusCode::CREATED } else { StatusCode::OK };
-    Ok((status, Json(json!({"finding_id": f.id, "draft_id": out.draft_id, "status": "pending_approval", "created": out.created,
-        "risk_class": out.risk_class, "review": format!("/api/v1/agents/drafts/{}/decision", out.draft_id)}))))
+    Ok((
+        status,
+        Json(json!({"finding_id": f.id, "draft_id": out.draft_id, "status": "pending_approval", "created": out.created,
+        "risk_class": out.risk_class, "review": format!("/api/v1/agents/drafts/{}/decision", out.draft_id)})),
+    ))
 }
 
 fn source_res(cx: &Cx, s: &SourceRow) -> Resource {
@@ -426,7 +454,9 @@ fn internal() -> Classification {
 }
 
 fn ident63(s: &str) -> bool {
-    (2..=63).contains(&s.len()) && s.as_bytes().first().is_some_and(u8::is_ascii_lowercase) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    (2..=63).contains(&s.len())
+        && s.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 async fn create_source(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>), ApiError> {
@@ -445,7 +475,13 @@ async fn create_source(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>),
     let res = labelled(cx.tenant(), DISCOVERY_SOURCE, Some(b.name.clone()), b.classification, &markings, Some(&cx.p.subject));
     let mut tx = cx.tx().await?;
     let policy = cx.permit_durable(Verb::Create, &res, "create", &mut tx).await?;
-    let ns = NewSource { name: b.name.clone(), connector_id: b.connector_id, interval_seconds: b.interval_seconds, classification: b.classification, markings: b.markings };
+    let ns = NewSource {
+        name: b.name.clone(),
+        connector_id: b.connector_id,
+        interval_seconds: b.interval_seconds,
+        classification: b.classification,
+        markings: b.markings,
+    };
     let row = match dstore::create_source(&mut tx, &ns, &cx.p.subject).await {
         Ok(r) => r,
         Err(e) => {
@@ -484,7 +520,9 @@ async fn get_source(cx: Cx, Path(name): Path<String>) -> Result<Json<Value>, Api
     cx.commit(tx).await?;
     let mut v = source_json(&s);
     v["latest_snapshot"] = match latest {
-        Some((id, inv, at)) => json!({"id": id, "taken_at": at, "fingerprint": inv.fingerprint(), "objects": inv.objects.iter().map(|o| json!({"name": o.name, "fields": o.fields.len(), "fingerprint": o.fingerprint()})).collect::<Vec<_>>()}),
+        Some((id, inv, at)) => {
+            json!({"id": id, "taken_at": at, "fingerprint": inv.fingerprint(), "objects": inv.objects.iter().map(|o| json!({"name": o.name, "fields": o.fields.len(), "fingerprint": o.fingerprint()})).collect::<Vec<_>>()})
+        }
         None => Value::Null,
     };
     Ok(Json(v))
@@ -615,13 +653,20 @@ async fn create_plan(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>), A
         let keys: BTreeSet<String> = b
             .rows
             .get(&m.name)
-            .map(|rs| rs.iter().filter_map(|r| r.get(&m.key.source)).filter_map(|v| match v {
-                Value::String(s) => Some(s.trim().to_string()),
-                Value::Number(n) => Some(n.to_string()),
-                _ => None,
-            }).collect())
+            .map(|rs| {
+                rs.iter()
+                    .filter_map(|r| r.get(&m.key.source))
+                    .filter_map(|v| match v {
+                        Value::String(s) => Some(s.trim().to_string()),
+                        Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
-        let ex = migrations::existing(&mut tx, &sec, &def, &m.target_object_type, &m.key.target, &keys).await.map_err(|e| cx.internal(&e.to_string()))?;
+        let ex = migrations::existing(&mut tx, &sec, &def, &m.target_object_type, &m.key.target, &keys)
+            .await
+            .map_err(|e| cx.internal(&e.to_string()))?;
         existing.insert(m.name.clone(), ex);
     }
     let report = dry_run(&spec, &order, &def, &b.rows, &existing);
@@ -634,8 +679,11 @@ async fn create_plan(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>), A
     };
     cx.audit(&mut tx, MIGRATION_PLAN, &row.id.to_string(), "create", policy, Some(row.spec_sha256.as_bytes())).await?;
     cx.commit(tx).await?;
-    Ok((StatusCode::CREATED, Json(json!({"plan_id": row.id, "plan_key": row.plan_key, "snapshot_id": snap_id, "order": report.order,
-        "summary": row.summary, "report": report, "execution": report.execution}))))
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"plan_id": row.id, "plan_key": row.plan_key, "snapshot_id": snap_id, "order": report.order,
+        "summary": row.summary, "report": report, "execution": report.execution})),
+    ))
 }
 
 /// A plan is shown only to its author: its diff holds values as the author saw them.

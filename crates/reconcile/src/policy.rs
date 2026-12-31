@@ -33,7 +33,14 @@ fn grant(id: String, role: &str, rt: &str, v: &[Verb], max: Classification, cond
 pub fn reconcile_grants(author_role: &str, reader_role: &str) -> Vec<RoleGrant> {
     let c = Classification::Confidential;
     vec![
-        grant(format!("reconcile-{author_role}-rules"), author_role, RECONCILE_RULE, &[Verb::Read, Verb::List, Verb::Create, Verb::Execute], c, vec![]),
+        grant(
+            format!("reconcile-{author_role}-rules"),
+            author_role,
+            RECONCILE_RULE,
+            &[Verb::Read, Verb::List, Verb::Create, Verb::Execute],
+            c,
+            vec![],
+        ),
         grant(format!("reconcile-{author_role}-runs"), author_role, RECONCILE_RUN, &[Verb::Read, Verb::List, Verb::Create], c, vec![]),
         grant(
             format!("reconcile-{author_role}-discovery"),
@@ -43,7 +50,14 @@ pub fn reconcile_grants(author_role: &str, reader_role: &str) -> Vec<RoleGrant> 
             c,
             vec![],
         ),
-        grant(format!("reconcile-{author_role}-migrations"), author_role, MIGRATION_PLAN, &[Verb::Read, Verb::List, Verb::Create], c, vec![]),
+        grant(
+            format!("reconcile-{author_role}-migrations"),
+            author_role,
+            MIGRATION_PLAN,
+            &[Verb::Read, Verb::List, Verb::Create],
+            c,
+            vec![],
+        ),
         grant(format!("reconcile-{reader_role}-rules"), reader_role, RECONCILE_RULE, &[Verb::Read, Verb::List], c, vec![]),
         grant(format!("reconcile-{reader_role}-runs"), reader_role, RECONCILE_RUN, &[Verb::Read, Verb::List], c, vec![]),
         grant(format!("reconcile-{reader_role}-discovery"), reader_role, DISCOVERY_SOURCE, &[Verb::Read, Verb::List], c, vec![]),

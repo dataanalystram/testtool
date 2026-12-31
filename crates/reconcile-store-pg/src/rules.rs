@@ -79,9 +79,7 @@ pub async fn version(tx: &mut TenantTx, rule_id: &str, version: i32) -> Result<O
 
 /// The latest version of every rule (callers filter by visibility).
 pub async fn list(tx: &mut TenantTx) -> Result<Vec<RuleRow>, StoreError> {
-    let sql = format!(
-        "SELECT DISTINCT ON (rule_id) {COLS} FROM axiom.reconcile_rules ORDER BY rule_id, version DESC LIMIT 1000"
-    );
+    let sql = format!("SELECT DISTINCT ON (rule_id) {COLS} FROM axiom.reconcile_rules ORDER BY rule_id, version DESC LIMIT 1000");
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(tx.conn()).await?;
     rows.iter().map(row).collect()
 }

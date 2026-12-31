@@ -46,7 +46,8 @@ pub struct FindingRow {
 }
 
 const RUN_COLS: &str = "id, rule_id, rule_version, started_by, classification, markings, counts, input_entities, started_at";
-const FINDING_COLS: &str = "id, run_id, finding_key, kind, match_key, label, diffs, evidence, entity_ids, classification, markings, created_at";
+const FINDING_COLS: &str =
+    "id, run_id, finding_key, kind, match_key, label, diffs, evidence, entity_ids, classification, markings, created_at";
 
 fn run_row(r: &sqlx::postgres::PgRow) -> Result<RunRow, StoreError> {
     let class: String = r.try_get("classification")?;

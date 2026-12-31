@@ -86,7 +86,8 @@ pub struct PlanRow {
     pub created_at: DateTime<Utc>,
 }
 
-const COLS: &str = "id, plan_key, source_name, spec, spec_sha256, snapshot_id, summary, report, classification, markings, created_by, created_at";
+const COLS: &str =
+    "id, plan_key, source_name, spec, spec_sha256, snapshot_id, summary, report, classification, markings, created_by, created_at";
 
 fn row(r: &sqlx::postgres::PgRow) -> Result<PlanRow, StoreError> {
     let class: String = r.try_get("classification")?;

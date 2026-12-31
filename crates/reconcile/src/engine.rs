@@ -235,7 +235,14 @@ impl Ctx<'_> {
         }
     }
 
-    fn finding(&self, kind: FindingKind, match_key: &str, diffs: Vec<FieldDiff>, evidence: Vec<EvidenceItem>, recs: &[&SourceRecord]) -> Finding {
+    fn finding(
+        &self,
+        kind: FindingKind,
+        match_key: &str,
+        diffs: Vec<FieldDiff>,
+        evidence: Vec<EvidenceItem>,
+        recs: &[&SourceRecord],
+    ) -> Finding {
         let mut markings = self.rule.markings();
         let mut classification = self.rule.classification();
         for r in recs {
@@ -342,10 +349,7 @@ pub fn reconcile(rule: &ReconcileRule, left: &[SourceRecord], right: &[SourceRec
 
 /// Resolve a fix template's parameters for one finding (`{"$ref": path}` values replaced by the
 /// cited evidence; an unresolvable reference is an error, never a guess).
-pub fn fix_parameters(
-    params: &serde_json::Map<String, Value>,
-    finding: &Finding,
-) -> Result<serde_json::Map<String, Value>, String> {
+pub fn fix_parameters(params: &serde_json::Map<String, Value>, finding: &Finding) -> Result<serde_json::Map<String, Value>, String> {
     let side = |s: SideName| finding.evidence.iter().find(|e| e.side == s);
     let mut out = serde_json::Map::new();
     for (k, v) in params {
@@ -358,7 +362,9 @@ pub fn fix_parameters(
                     Some(("right", rest)) => (SideName::Right, rest),
                     _ => return Err(format!("parameter {k}: unsupported reference")),
                 };
-                let e = side(s).ok_or_else(|| format!("parameter {k}: the finding has no {} record", if s == SideName::Left { "left" } else { "right" }))?;
+                let e = side(s).ok_or_else(|| {
+                    format!("parameter {k}: the finding has no {} record", if s == SideName::Left { "left" } else { "right" })
+                })?;
                 if rest == "id" {
                     Value::String(e.entity_id.to_string())
                 } else {

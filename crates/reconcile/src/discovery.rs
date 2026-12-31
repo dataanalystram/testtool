@@ -217,7 +217,11 @@ mod tests {
         let kinds: Vec<(&str, ChangeKind, bool)> = d.iter().map(|x| (x.object.as_str(), x.change, x.breaking)).collect();
         assert_eq!(
             kinds,
-            vec![("contract", ChangeKind::ObjectChanged, true), ("invoice", ChangeKind::ObjectAdded, false), ("legacy", ChangeKind::ObjectRemoved, true)]
+            vec![
+                ("contract", ChangeKind::ObjectChanged, true),
+                ("invoice", ChangeKind::ObjectAdded, false),
+                ("legacy", ChangeKind::ObjectRemoved, true)
+            ]
         );
         assert!(drift(&b, &b).is_empty());
         assert_ne!(a.fingerprint(), b.fingerprint());

@@ -253,7 +253,14 @@ mod discovery {
             cursor_field: None,
             fields: fields
                 .iter()
-                .map(|(n, t)| FieldSchema { name: (*n).into(), label: None, data_type: (*t).into(), nullable: true, custom: false, references: vec![] })
+                .map(|(n, t)| FieldSchema {
+                    name: (*n).into(),
+                    label: None,
+                    data_type: (*t).into(),
+                    nullable: true,
+                    custom: false,
+                    references: vec![],
+                })
                 .collect(),
             relationships: vec![],
             vendor_metadata: serde_json::Value::Null,
@@ -262,7 +269,11 @@ mod discovery {
 
     #[tokio::test]
     async fn rc004_inventory_is_metadata_only_and_drift_is_detected() {
-        let c1 = Synthetic { manifest: manifest(), objects: vec![obj("Contract", &[("Id", "id"), ("Total", "currency")])], calls: Mutex::new(vec![]) };
+        let c1 = Synthetic {
+            manifest: manifest(),
+            objects: vec![obj("Contract", &[("Id", "id"), ("Total", "currency")])],
+            calls: Mutex::new(vec![]),
+        };
         let a = inventory(&c1).await.unwrap();
         let calls = c1.calls.lock().unwrap().clone();
         assert!(calls.iter().all(|c| c == "discover_objects" || c == "describe_object"), "{calls:?}");
@@ -324,13 +335,33 @@ mod migration {
             kind: ObjectKind::Standard,
             primary_key: vec!["Id".into()],
             cursor_field: None,
-            fields: f.iter().map(|(n, t)| FieldSchema { name: (*n).into(), label: None, data_type: (*t).into(), nullable: true, custom: false, references: vec![] }).collect(),
+            fields: f
+                .iter()
+                .map(|(n, t)| FieldSchema {
+                    name: (*n).into(),
+                    label: None,
+                    data_type: (*t).into(),
+                    nullable: true,
+                    custom: false,
+                    references: vec![],
+                })
+                .collect(),
             relationships: vec![],
             vendor_metadata: Value::Null,
         };
         Inventory::normalized(vec![
             o("Account", &[("Id", "id"), ("Name", "string")]),
-            o("Contract", &[("Id", "id"), ("Number", "string"), ("Amount", "string"), ("Signed", "string"), ("AccountId", "reference"), ("Tier", "picklist")]),
+            o(
+                "Contract",
+                &[
+                    ("Id", "id"),
+                    ("Number", "string"),
+                    ("Amount", "string"),
+                    ("Signed", "string"),
+                    ("AccountId", "reference"),
+                    ("Tier", "picklist"),
+                ],
+            ),
         ])
     }
 
@@ -369,7 +400,10 @@ mappings:
         let issues = MigrationSpec::parse(&bad).unwrap().validate(&inv(), &onto()).unwrap_err();
         assert!(issues.iter().any(|i| i.pointer == "/mappings/0/fields/0/transform"), "{issues:?}");
         assert!(issues.iter().any(|i| i.pointer == "/mappings/1/fields/0/source"), "{issues:?}");
-        let cyclic = SPEC.replace("{source: Name, target: name, transform: trim}", "{source: Name, target: name, transform: trim}\n      - {source: Id, target: name, transform: {lookup: accounts}}");
+        let cyclic = SPEC.replace(
+            "{source: Name, target: name, transform: trim}",
+            "{source: Name, target: name, transform: trim}\n      - {source: Id, target: name, transform: {lookup: accounts}}",
+        );
         assert!(MigrationSpec::parse(&cyclic).unwrap().validate(&inv(), &onto()).is_err());
     }
 
@@ -378,7 +412,10 @@ mappings:
         let spec = MigrationSpec::parse(SPEC).unwrap();
         let order = spec.validate(&inv(), &onto()).unwrap();
         let mut input = BTreeMap::new();
-        input.insert("accounts".to_string(), rows(json!([{"Id": "A-1", "Name": " Synthetic One "}, {"Id": "A-2", "Name": "Synthetic Two"}])));
+        input.insert(
+            "accounts".to_string(),
+            rows(json!([{"Id": "A-1", "Name": " Synthetic One "}, {"Id": "A-2", "Name": "Synthetic Two"}])),
+        );
         input.insert(
             "contracts".to_string(),
             rows(json!([

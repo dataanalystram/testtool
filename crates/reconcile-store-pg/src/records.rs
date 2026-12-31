@@ -40,7 +40,12 @@ fn record(r: &sqlx::postgres::PgRow) -> Result<(ObjectRecord, Option<String>), S
 }
 
 /// The reader's view of one record (`None` = hidden, retired or not current).
-fn view(sec: &SecurityContext, def: Option<&OntologyDefinition>, o: &ObjectRecord, source_id: Option<String>) -> Option<(SourceRecord, Vec<String>)> {
+fn view(
+    sec: &SecurityContext,
+    def: Option<&OntologyDefinition>,
+    o: &ObjectRecord,
+    source_id: Option<String>,
+) -> Option<(SourceRecord, Vec<String>)> {
     if !sec.is_current(o.valid_from, o.valid_to, sec.now) {
         return None;
     }

@@ -58,8 +58,7 @@ pub struct NewSource {
     pub markings: BTreeSet<String>,
 }
 
-const SRC_COLS: &str =
-    "name, connector_id, interval_seconds, classification, markings, enabled, next_due_at, last_run_at, last_status, created_by, created_at";
+const SRC_COLS: &str = "name, connector_id, interval_seconds, classification, markings, enabled, next_due_at, last_run_at, last_status, created_by, created_at";
 
 fn src_row(r: &sqlx::postgres::PgRow) -> Result<SourceRow, StoreError> {
     let class: String = r.try_get("classification")?;
@@ -335,7 +334,9 @@ impl DiscoveryRunner {
                     RunReport { source: src.name.clone(), status: format!("failed: {e}"), snapshot_id: None, drift: vec![], catalog: None }
                 }
             },
-            Err(e) => RunReport { source: src.name.clone(), status: format!("failed: {e}"), snapshot_id: None, drift: vec![], catalog: None },
+            Err(e) => {
+                RunReport { source: src.name.clone(), status: format!("failed: {e}"), snapshot_id: None, drift: vec![], catalog: None }
+            }
         };
         let status: String = report.status.chars().take(400).collect();
         sqlx::query("UPDATE axiom.discovery_sources SET last_run_at = now(), last_status = $2 WHERE name = $1")
