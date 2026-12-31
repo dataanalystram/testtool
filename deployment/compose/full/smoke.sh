@@ -52,7 +52,8 @@ check M8-SMOKE-07-graph "$([ "$s" = 200 ]; echo $?)" "GET /api/v1/objects/{id}/g
 s="$(status "$API/api/v1/intelligence/insights" -H "Authorization: Bearer ${ALICE:-$OLGA}")"
 check M8-SMOKE-08-intelligence "$([ "$s" = 200 ]; echo $?)" "GET /api/v1/intelligence/insights (analyst) -> $s"
 
-body='{"agent_id":"smoke-agent","display_name":"Smoke agent (synthetic)","objective":"synthetic","purpose":"exposure_review","allowed_tools":[],"allowed_actions":[],"max_classification":"internal","model_preference":[],"mode":"approval_required"}'
+# a VALID definition (validation runs first and answers 422), so the 403 comes from authorization
+body='{"agent_id":"smoke-agent","display_name":"Smoke agent (synthetic)","objective":"synthetic","purpose":"exposure_review","allowed_tools":["ontology_search"],"allowed_actions":[],"max_classification":"internal","model_preference":["stub-model"],"mode":"approval_required"}'
 s="$(status -X POST "$API/api/v1/agents" "${AUTH[@]}" -H 'content-type: application/json' -d "$body")"
 check M8-SMOKE-09-agent-register-needs-mfa "$([ "$s" = 403 ]; echo $?)" "agent registration without MFA -> $s (MFA admin only)"
 s="$(status "$API/api/v1/agents/drafts" "${AUTH[@]}")"
