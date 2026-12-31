@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cx } from "./cx";
 
 export interface SplitPaneProps {
@@ -39,7 +39,7 @@ function readWidth(key: string | undefined, fallback: number): number {
 export function SplitPane({ label, primary, secondary, initial = 380, min = 260, max = 720, storageKey, mobileView = "primary", className }: SplitPaneProps) {
   const [width, setWidth] = useState(() => Math.min(max, Math.max(min, readWidth(storageKey, initial))));
   const drag = useRef<{ startX: number; startW: number } | null>(null);
-  const primaryId = useRef(`ax-split-${Math.random().toString(36).slice(2, 9)}`).current;
+  const primaryId = `ax-split-${useId().replace(/:/g, "")}`;
 
   const clamp = useCallback((w: number) => Math.min(max, Math.max(min, Math.round(w))), [min, max]);
 

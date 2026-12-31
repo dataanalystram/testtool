@@ -1,5 +1,11 @@
 import type { ApiClient } from "./client";
 import type { ApprovalRequestView, CatalogAssetView, ConnectorSummaryView, GraphNeighbourhoodView, OntologySchemaView, Paged } from "./contracts";
+import type { ApiMeView, FeedItem, LinkRef } from "./views";
+
+/** REAL endpoint paths served by crates/api on main (relative to API base /api/v1 -> API /v1). */
+export const REAL = {
+  me: "/me",
+} as const;
 
 /**
  * PLANNED endpoint paths under API_BASE_PATH (/api/v1). Contracts v0.1.0 define the shared types but
@@ -11,9 +17,24 @@ export const PLANNED = {
   catalogAssets: "/catalog/assets",
   ontologySchema: "/ontology/schema",
   graphNeighbourhood: (entityId: string) => `/graph/entities/${encodeURIComponent(entityId)}/neighbourhood`,
+  feed: "/feed",
+  feedDone: (id: string) => `/feed/${encodeURIComponent(id)}/done`,
+  feedRemind: (id: string) => `/feed/${encodeURIComponent(id)}/remind`,
+  linkables: "/links",
 } as const;
 
+export interface WithRequestId<T> {
+  data: T;
+  requestId: string;
+}
+
 export interface AxiomApi {
+  /** REAL: the principal as validated by axiom-api, plus the response's x-request-id. */
+  me(signal?: AbortSignal): Promise<WithRequestId<ApiMeView>>;
+  listFeed(signal?: AbortSignal): Promise<Paged<FeedItem>>;
+  markFeedDone(id: string): Promise<void>;
+  remindFeed(id: string): Promise<void>;
+  listLinkables(signal?: AbortSignal): Promise<Paged<LinkRef>>;
   listConnectors(signal?: AbortSignal): Promise<Paged<ConnectorSummaryView>>;
   listApprovals(signal?: AbortSignal): Promise<Paged<ApprovalRequestView>>;
   listCatalogAssets(signal?: AbortSignal): Promise<Paged<CatalogAssetView>>;
@@ -23,6 +44,11 @@ export interface AxiomApi {
 
 export function axiomApi(client: ApiClient): AxiomApi {
   return {
+    me: (signal) => client.getWithMeta<ApiMeView>(REAL.me, { signal }),
+    listFeed: (signal) => client.get(PLANNED.feed, { signal }),
+    markFeedDone: (id) => client.post(PLANNED.feedDone(id), {}),
+    remindFeed: (id) => client.post(PLANNED.feedRemind(id), {}),
+    listLinkables: (signal) => client.get(PLANNED.linkables, { signal }),
     listConnectors: (signal) => client.get(PLANNED.connectors, { signal }),
     listApprovals: (signal) => client.get(PLANNED.approvals, { signal }),
     listCatalogAssets: (signal) => client.get(PLANNED.catalogAssets, { signal }),

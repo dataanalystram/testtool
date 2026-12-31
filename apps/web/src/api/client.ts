@@ -33,6 +33,8 @@ export interface ApiClientOptions {
 
 export interface ApiClient {
   get<T>(path: string, init?: { signal?: AbortSignal }): Promise<T>;
+  /** GET that also returns the response's x-request-id (correlation id shown to users and support). */
+  getWithMeta<T>(path: string, init?: { signal?: AbortSignal }): Promise<{ data: T; requestId: string }>;
   /** Mutations always carry an idempotency-key (generated when not supplied). */
   post<T>(path: string, body: unknown, init?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<T>;
 }
@@ -50,6 +52,10 @@ export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = de
   const doFetch = fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
 
   async function send<T>(method: "GET" | "POST", path: string, body: unknown, signal?: AbortSignal, idempotencyKey?: string): Promise<T> {
+    return (await sendMeta<T>(method, path, body, signal, idempotencyKey)).data;
+  }
+
+  async function sendMeta<T>(method: "GET" | "POST", path: string, body: unknown, signal?: AbortSignal, idempotencyKey?: string): Promise<{ data: T; requestId: string }> {
     if (!path.startsWith("/")) throw new Error(`API path must start with '/': ${path}`);
     const requestId = newId();
     const headers: Record<string, string> = {
@@ -81,12 +87,13 @@ export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = de
       }
       throw new ApiError(res.status, problem, rid, problem ? (problem.detail ?? problem.title) : `HTTP ${res.status}`);
     }
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    if (res.status === 204) return { data: undefined as T, requestId: rid };
+    return { data: (await res.json()) as T, requestId: rid };
   }
 
   return {
     get: (path, init) => send("GET", path, undefined, init?.signal),
+    getWithMeta: (path, init) => sendMeta("GET", path, undefined, init?.signal),
     post: (path, body, init) => send("POST", path, body, init?.signal, init?.idempotencyKey),
   };
 }
