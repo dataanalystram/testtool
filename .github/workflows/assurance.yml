@@ -8,7 +8,8 @@
 #   control-checks   continuous control checks -> evidence records (suite assurance-controls):
 #                    static RLS coverage, migration register, gitleaks, cargo audit, npm audit,
 #                    CycloneDX SBOM (Rust + npm), licence policy (cargo deny + npm policy),
-#                    forbidden-name guard on added lines (hashed list; names never committed)
+#                    forbidden-name guard on added lines (HMAC-keyed list when
+#                    AXIOM_FORBIDDEN_NAMES_KEY is set; names never committed or printed)
 #   readiness-report Stage A evidence + control-check evidence -> hash-chained evidence ledger
 #                    (HMAC-sealed when the ledger key secret is set) -> control status over the
 #                    201-control matrix -> readiness report (JSON + Markdown) artifact
@@ -20,6 +21,8 @@ on:
       AXIOM_ASSURANCE_LEDGER_KEY:
         required: false
       AXIOM_FORBIDDEN_NAMES:
+        required: false
+      AXIOM_FORBIDDEN_NAMES_KEY:
         required: false
   workflow_dispatch:
 
@@ -59,9 +62,12 @@ jobs:
           format: cyclonedx-json
           output-file: assurance-out/sbom.cdx.json
           upload-artifact: false
+      - name: Control-check unit tests (forbidden-name guard, synthetic names)
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/assurance -p 'test_*.py' -v
       - name: Control checks (each writes one evidence record; none stops the others)
         env:
           AXIOM_FORBIDDEN_NAMES: ${{ secrets.AXIOM_FORBIDDEN_NAMES }}
+          AXIOM_FORBIDDEN_NAMES_KEY: ${{ secrets.AXIOM_FORBIDDEN_NAMES_KEY }}
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -u

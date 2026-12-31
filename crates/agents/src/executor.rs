@@ -101,10 +101,24 @@ pub enum Compensation {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         links: Vec<Uuid>,
     },
-    /// End a link the action created.
-    Unlink { link_type: String, source: Uuid, target: Uuid },
-    /// Re-create a link the action ended.
-    Relink { link_type: String, source: Uuid, target: Uuid },
+    /// End a link the action created. `link`: the relationship id the execution created (M0.4;
+    /// when recorded, only that link is ended, never one re-created later with the same endpoints).
+    Unlink {
+        link_type: String,
+        source: Uuid,
+        target: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<Uuid>,
+    },
+    /// Re-create a link the action ended. `link`: the relationship id the execution ended (M0.4;
+    /// when recorded, the compensation checks that this is still the ended link it re-creates).
+    Relink {
+        link_type: String,
+        source: Uuid,
+        target: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<Uuid>,
+    },
 }
 
 fn act<'a>(def: &'a OntologyDefinition, api: &str) -> Result<&'a ActionType, AgentError> {
@@ -142,7 +156,8 @@ pub fn required_authz(def: &OntologyDefinition, actions: &BTreeSet<String>) -> R
                 ActionRule::CreateObject { .. } => &[("entity", Verb::Create)],
                 ActionRule::ModifyObject { .. } => &[("entity", Verb::Update)],
                 ActionRule::CreateOrModifyObject { .. } => &[("entity", Verb::Create), ("entity", Verb::Update)],
-                ActionRule::DeleteObject { .. } => &[("entity", Verb::Delete)],
+                // Deleting an object ends its links (M0.4: each one authorised as a relationship Delete).
+                ActionRule::DeleteObject { .. } => &[("entity", Verb::Delete), ("relationship", Verb::Delete)],
                 ActionRule::CreateLink { .. } => &[("relationship", Verb::Create)],
                 ActionRule::DeleteLink { .. } => &[("relationship", Verb::Delete)],
                 _ => &[],
@@ -389,10 +404,10 @@ pub fn compensation(plan: &ActionPlan, created: &BTreeMap<String, Uuid>, version
             }
             Edit::Delete { object, .. } => Some(Compensation::Revive { object: *object, version: ver(object), links: vec![] }),
             Edit::CreateLink { link_type, source, target } => {
-                Some(Compensation::Unlink { link_type: link_type.clone(), source: id(source)?, target: id(target)? })
+                Some(Compensation::Unlink { link_type: link_type.clone(), source: id(source)?, target: id(target)?, link: None })
             }
             Edit::DeleteLink { link_type, source, target } => {
-                Some(Compensation::Relink { link_type: link_type.clone(), source: *source, target: *target })
+                Some(Compensation::Relink { link_type: link_type.clone(), source: *source, target: *target, link: None })
             }
             Edit::Notify { .. } => None,
         })

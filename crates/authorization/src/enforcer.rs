@@ -306,6 +306,7 @@ impl Enforcer {
         if g.contains_key(&policy.tenant_id) {
             return Err(PermitError::AlreadyBootstrapped);
         }
+        let policy = crate::with_policy_invariants(policy);
         g.insert(policy.tenant_id, Installed { policy: Arc::new(policy), version: 1 });
         Ok(1)
     }
@@ -320,6 +321,7 @@ impl Enforcer {
         self.redeem(permit, admin, &Action::new(Verb::Administer, POLICY_RESOURCE), &target, ctx)?;
         let mut g = self.inner.policies.write().map_err(|_| PermitError::NotPolicyAdmin)?;
         let version = g.get(&policy.tenant_id).map(|p| p.version).unwrap_or(0) + 1;
+        let policy = crate::with_policy_invariants(policy);
         g.insert(policy.tenant_id, Installed { policy: Arc::new(policy), version });
         Ok(version)
     }
@@ -336,6 +338,7 @@ impl Enforcer {
             None => (default_policy(tenant), 0),
         };
         policy.agents = agents;
+        let policy = crate::with_policy_invariants(policy);
         let version = version + 1;
         g.insert(tenant, Installed { policy: Arc::new(policy), version });
         Ok(version)

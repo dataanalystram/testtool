@@ -14,6 +14,7 @@ and exits 0; `gate` fails the job when any record failed. A check that cannot ru
   control_checks.py licenses-npm      --out DIR
   control_checks.py sbom              --out DIR --file sbom.cdx.json
   control_checks.py gate              --out DIR
+  control_checks.py hash-name         < names   (needs AXIOM_FORBIDDEN_NAMES_KEY; prints keyed list lines)
 
 Readiness evidence only; not a certification.
 """
@@ -21,6 +22,7 @@ import argparse
 import datetime
 import glob
 import hashlib
+import hmac
 import json
 import os
 import pathlib
@@ -150,39 +152,137 @@ def migrations(a):
     )
 
 
-def name_hashes():
-    out = []
-    p = REPO / "compliance/assurance/forbidden_name_hashes.txt"
-    for line in p.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            n, h = line.split(":", 1)
-            out.append((int(n), h.strip().lower()))
-    extra = os.environ.get("AXIOM_FORBIDDEN_NAMES", "")
-    for name in extra.splitlines():
-        name = re.sub(r"[^a-z0-9]", "", name.strip().lower())
-        if name:
-            out.append((len(name), hashlib.sha256(("axiom-names-guard/v1:" + name).encode()).hexdigest()))
-    return out
+NAMES_FILE = "compliance/assurance/forbidden_name_hashes.txt"
+PREFIX_V1 = "axiom-names-guard/v1:"
+PREFIX_V2 = b"axiom-names-guard/v2:"
+MIN_NAMES_KEY = 32
 
 
-def find_names(text, hashes):
-    """Hash every window of each alphanumeric run whose length matches a listed name."""
-    lengths = {n for n, _ in hashes}
-    wanted = {h for _, h in hashes}
-    hits = 0
-    for tok in re.findall(r"[a-z0-9]+", text.lower()):
-        for n in lengths:
-            for i in range(0, len(tok) - n + 1):
-                if hashlib.sha256(("axiom-names-guard/v1:" + tok[i : i + n]).encode()).hexdigest() in wanted:
-                    hits += 1
-    return hits
+def norm_name(name):
+    return re.sub(r"[^a-z0-9]", "", name.strip().lower())
+
+
+def names_key():
+    """(key bytes or None, problem or None) from AXIOM_FORBIDDEN_NAMES_KEY (>= 32 bytes)."""
+    k = os.environ.get("AXIOM_FORBIDDEN_NAMES_KEY", "")
+    if not k:
+        return None, None
+    if len(k.encode()) < MIN_NAMES_KEY:
+        return None, f"AXIOM_FORBIDDEN_NAMES_KEY is shorter than {MIN_NAMES_KEY} bytes"
+    return k.encode(), None
+
+
+def keyed_digest(key, name):
+    return hmac.new(key, PREFIX_V2 + name.encode(), hashlib.sha256).hexdigest()
+
+
+class NameMatcher:
+    """Matches listed names without holding or printing them in clear text.
+
+    Keyed mode (AXIOM_FORBIDDEN_NAMES_KEY set): `hmac:<len>:<hex>` lines of the committed list and
+    names from the AXIOM_FORBIDDEN_NAMES secret are compared as HMAC-SHA256(key, "axiom-names-guard/v2:"
+    + name), which cannot be reversed by guessing words without the key. Legacy `<len>:<hex>` lines
+    (unkeyed SHA-256) are still checked so coverage never drops; delete them once their keyed
+    replacements are committed (`control_checks.py hash-name`).
+    Fallback (no key): the legacy unkeyed check; `hmac:` lines cannot be checked and are counted.
+    Callers report only counts, file paths and line numbers, never a matched name."""
+
+    def __init__(self, text, secret_names, key):
+        self.key = key
+        self.v1, self.v2 = {}, {}
+        self.unchecked = 0
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("hmac:"):
+                _, n, h = line.split(":", 2)
+                if key is None:
+                    self.unchecked += 1
+                else:
+                    self.v2.setdefault(int(n), set()).add(h.strip().lower())
+            else:
+                n, h = line.split(":", 1)
+                self.v1.setdefault(int(n), set()).add(h.strip().lower())
+        for name in secret_names.splitlines():
+            name = norm_name(name)
+            if not name:
+                continue
+            if key is not None:
+                self.v2.setdefault(len(name), set()).add(keyed_digest(key, name))
+            else:
+                self.v1.setdefault(len(name), set()).add(hashlib.sha256((PREFIX_V1 + name).encode()).hexdigest())
+        self._mac = hmac.new(key, PREFIX_V2, hashlib.sha256) if key is not None else None
+
+    def count(self):
+        return sum(len(v) for v in self.v1.values()) + sum(len(v) for v in self.v2.values())
+
+    def hits(self, text):
+        """Number of windows of alphanumeric runs whose digest is listed."""
+        n_hits = 0
+        for tok in re.findall(r"[a-z0-9]+", text.lower()):
+            for n, wanted in self.v1.items():
+                for i in range(0, len(tok) - n + 1):
+                    if hashlib.sha256((PREFIX_V1 + tok[i : i + n]).encode()).hexdigest() in wanted:
+                        n_hits += 1
+            for n, wanted in self.v2.items():
+                for i in range(0, len(tok) - n + 1):
+                    m = self._mac.copy()
+                    m.update(tok[i : i + n].encode())
+                    if m.hexdigest() in wanted:
+                        n_hits += 1
+        return n_hits
+
+
+def name_matcher():
+    key, problem = names_key()
+    text = (REPO / NAMES_FILE).read_text(encoding="utf-8")
+    return NameMatcher(text, os.environ.get("AXIOM_FORBIDDEN_NAMES", ""), key), problem
+
+
+def scan_diff(diff_text, matcher):
+    """Hits in ADDED lines and new file paths of a `git diff --unified=0`. Returns (hits, where):
+    `where` names `path:line` (or `path (file path)`); a path that itself contains a listed name is
+    shown as `<redacted path #k>`, so no listed name is ever printed."""
+    hits, where, files = 0, [], 0
+    current, label, lineno, in_hunk = None, None, 0, False
+    for line in diff_text.splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+            continue
+        if not in_hunk and line.startswith("+++ "):
+            files += 1
+            current = line[6:] if line.startswith("+++ b/") else line[4:]
+            h = matcher.hits(current) if current != "/dev/null" else 0
+            label = f"<redacted path #{files}>" if h else current
+            if h:
+                hits += h
+                where.append(f"{label} (file path)")
+            continue
+        if line.startswith("@@"):
+            m = re.match(r"@@ -\S+ \+(\d+)(?:,\d+)? @@", line)
+            lineno = int(m.group(1)) if m else 0
+            in_hunk = True
+            continue
+        if in_hunk and line.startswith("+"):
+            h = matcher.hits(line[1:])
+            if h:
+                hits += h
+                where.append(f"{label}:{lineno}")
+            lineno += 1
+        elif in_hunk and line.startswith(" "):
+            lineno += 1
+    return hits, where
 
 
 def names(a):
     """Fail when lines ADDED by this change contain a listed name (code, docs, file paths). The
-    existing tree is counted as known debt (scrubbed in a coordinated pass), not failed."""
-    hashes = name_hashes()
+    existing tree is counted as known debt (scrubbed in a coordinated pass), not failed. Output
+    carries counts, file paths and line numbers only, never a matched name."""
+    matcher, problem = name_matcher()
+    if problem:
+        record(a.out, "ACC-NAMES", ["SOC2-CC6.7"], "no listed name in added lines", False, problem)
+        return
     secret = bool(os.environ.get("AXIOM_FORBIDDEN_NAMES"))
     base = a.base if a.base and set(a.base) != {"0"} else None
     added_hits, where = 0, []
@@ -194,19 +294,7 @@ def names(a):
             record(a.out, "ACC-NAMES", ["SOC2-CC6.7"], "no listed name in added lines", False, "", status="skipped",
                    limitations=f"git diff against {base} failed: {r.stderr.strip()[:200]}")
             return
-        current = None
-        for line in r.stdout.splitlines():
-            if line.startswith("+++ "):
-                current = line[6:] if line.startswith("+++ b/") else line[4:]
-                h = find_names(current, hashes)
-                if h:
-                    added_hits += h
-                    where.append(f"path {current}")
-            elif line.startswith("+") and not line.startswith("+++"):
-                h = find_names(line[1:], hashes)
-                if h:
-                    added_hits += h
-                    where.append(str(current))
+        added_hits, where = scan_diff(r.stdout, matcher)
     tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True, cwd=REPO).stdout.splitlines()
     debt_files = 0
     for f in tracked:
@@ -217,18 +305,34 @@ def names(a):
             t = p.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        if find_names(f + "\n" + t, hashes):
+        if matcher.hits(f + "\n" + t):
             debt_files += 1
+    mode = "keyed HMAC-SHA256" if matcher.key is not None else "unkeyed fallback (AXIOM_FORBIDDEN_NAMES_KEY absent)"
     scope = f"added lines vs {base[:12]}" if base else "no base commit (tree count only)"
     actual = (
-        f"{len(hashes)} listed names ({'incl. CI secret list' if secret else 'hashed list only'}); {scope}: {added_hits} hits"
-        f"{' in ' + ', '.join(sorted(set(where))[:20]) if where else ''}; existing tree debt: {debt_files} files (coordinated scrub pending)"
+        f"{matcher.count()} listed names, {mode}{', incl. CI secret list' if secret else ''}"
+        f"{f', {matcher.unchecked} keyed entries not checkable without the key' if matcher.unchecked else ''}; {scope}: {added_hits} hits"
+        f"{' at ' + ', '.join(sorted(set(where))[:20]) if where else ''}; existing tree debt: {debt_files} files (coordinated scrub pending)"
     )
     if base:
         record(a.out, "ACC-NAMES", ["SOC2-CC6.7"], "no listed company/customer/person name in lines added by this change", added_hits == 0, actual)
     else:
         record(a.out, "ACC-NAMES", ["SOC2-CC6.7"], "no listed name in added lines", False, actual, status="skipped",
                limitations="no base commit to diff against")
+
+
+def hash_name(a):
+    """Print keyed list lines (`hmac:<len>:<hex>`) for names read from stdin, one per line. Needs
+    AXIOM_FORBIDDEN_NAMES_KEY; run it locally, never in CI logs, and commit only the output."""
+    key, problem = names_key()
+    if key is None:
+        print(problem or "AXIOM_FORBIDDEN_NAMES_KEY is not set", file=sys.stderr)
+        return 2
+    for name in sys.stdin.read().splitlines():
+        name = norm_name(name)
+        if name:
+            print(f"hmac:{len(name)}:{keyed_digest(key, name)}")
+    return 0
 
 
 def run(cmd, cwd=REPO):
@@ -358,7 +462,7 @@ def gate(a):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("check")
-    p.add_argument("--out", required=True)
+    p.add_argument("--out")
     p.add_argument("--base")
     p.add_argument("--gitleaks")
     p.add_argument("--file")
@@ -366,10 +470,12 @@ def main():
     fns = {
         "rls-static": rls_static, "migrations": migrations, "names": names, "secrets": secrets,
         "deps-cargo": deps_cargo, "deps-npm": deps_npm, "licenses-cargo": licenses_cargo,
-        "licenses-npm": licenses_npm, "sbom": sbom, "gate": gate,
+        "licenses-npm": licenses_npm, "sbom": sbom, "gate": gate, "hash-name": hash_name,
     }
     if a.check not in fns:
         p.error(f"unknown check {a.check}")
+    if a.check != "hash-name" and not a.out:
+        p.error("--out is required")
     return fns[a.check](a) or 0
 
 

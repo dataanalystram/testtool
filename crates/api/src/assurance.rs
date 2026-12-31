@@ -8,10 +8,10 @@
 //! (classification confidential; 403 + deny audit when refused); allow audit event in the caller's
 //! tenant-bound transaction; RFC 9457 problem bodies for every error.
 //!
-//! Authorization: no assurance grant exists in the default policy yet (requested from WS A:
-//! resource types `assurance_report` / `assurance_ai_register` and a read-only auditor role).
-//! Until then only the MFA-bound administrator's wildcard grant matches, so the API fails closed
-//! for everybody else.
+//! Authorization (M0.4): resource types `assurance_report` (summary, controls, evidence) and
+//! `assurance_ai_register` (the AI register) from `axiom_authorization::resource_types`; the
+//! default policy grants Read/List on both to the read-only `auditor` role with MFA, plus the MFA
+//! administrator's wildcard. Everybody else is refused.
 
 use std::collections::BTreeMap;
 
@@ -29,8 +29,10 @@ use crate::{
     ApiError, AppState, Authenticated, RequestId, audit_denial, bound_principal, check_tenant_header, req_ctx, subject_for, tenancy_err,
 };
 
-/// Resource type of the readiness report (pending a WS A resource-type constant).
-pub const ASSURANCE_RESOURCE: &str = "assurance_report";
+/// Resource type of the readiness report.
+pub const ASSURANCE_RESOURCE: &str = axiom_authorization::resource_types::ASSURANCE_REPORT;
+/// Resource type of the AI register.
+pub const AI_REGISTER_RESOURCE: &str = axiom_authorization::resource_types::ASSURANCE_AI_REGISTER;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -49,14 +51,26 @@ async fn authorise_read(
     headers: &HeaderMap,
     what: &str,
 ) -> Result<std::sync::Arc<Report>, ApiError> {
+    authorise_read_as(st, rid, p, headers, ASSURANCE_RESOURCE, what).await
+}
+
+/// [`authorise_read`] on resource type `rtype`.
+async fn authorise_read_as(
+    st: &AppState,
+    rid: &RequestId,
+    p: &axiom_identity::Principal,
+    headers: &HeaderMap,
+    rtype: &'static str,
+    what: &str,
+) -> Result<std::sync::Arc<Report>, ApiError> {
     let ctx = p.tenant_context(&rid.0);
     if let Err(e) = check_tenant_header(p, headers, rid) {
-        audit_denial(st, &ctx, ASSURANCE_RESOURCE, Some(what.to_string()), "read", "tenant_mismatch".into()).await;
+        audit_denial(st, &ctx, rtype, Some(what.to_string()), "read", "tenant_mismatch".into()).await;
         return Err(e);
     }
     let resource = Resource {
         tenant_id: p.tenant_id.as_uuid(),
-        resource_type: ASSURANCE_RESOURCE.into(),
+        resource_type: rtype.into(),
         id: Some(what.to_string()),
         owner: None,
         classification: Classification::Confidential,
@@ -64,12 +78,12 @@ async fn authorise_read(
         fields: Default::default(),
     };
     let subject = subject_for(p);
-    let action = Action::new(Verb::Read, ASSURANCE_RESOURCE);
+    let action = Action::new(Verb::Read, rtype);
     let c = req_ctx();
     let permit = match st.inner.enforcer.check(&subject, &action, &resource, &c) {
         Ok(permit) => permit,
         Err(Denied(d)) => {
-            audit_denial(st, &ctx, ASSURANCE_RESOURCE, Some(what.to_string()), "read", d.policy_ref()).await;
+            audit_denial(st, &ctx, rtype, Some(what.to_string()), "read", d.policy_ref()).await;
             return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "not authorised for this operation", rid));
         }
     };
@@ -84,7 +98,7 @@ async fn authorise_read(
         ));
     };
     let mut tx = st.inner.tdb.begin_as(&ctx, &bound_principal(p)).await.map_err(|e| tenancy_err(rid, e))?;
-    let ev = AuditEvent::new(ASSURANCE_RESOURCE, Some(what.to_string()), "read", AuditDecision::Allow, Outcome::Success).policy(policy_ref);
+    let ev = AuditEvent::new(rtype, Some(what.to_string()), "read", AuditDecision::Allow, Outcome::Success).policy(policy_ref);
     append(&mut tx, &ev).await.map_err(|e| ApiError::internal(rid, &e.to_string()))?;
     tx.commit().await.map_err(|e| tenancy_err(rid, e))?;
     Ok(report)
@@ -160,7 +174,7 @@ async fn list_controls(
         .map(|c| {
             json!({
                 "control_id": c.control_id, "title": c.title, "domain": c.domain, "status": c.status,
-                "declared": c.declared, "counts": c.counts, "reason": c.reason,
+                "coverage": c.coverage, "declared": c.declared, "counts": c.counts, "reason": c.reason,
             })
         })
         .collect();
@@ -200,7 +214,7 @@ async fn ai_register(
     Extension(Authenticated(p)): Extension<Authenticated>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let r = authorise_read(&st, &rid, &p, &headers, "ai-register").await?;
+    let r = authorise_read_as(&st, &rid, &p, &headers, AI_REGISTER_RESOURCE, "ai-register").await?;
     let body = serde_json::to_value(&r.ai_register).map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
     Ok(envelope(&r, body))
 }

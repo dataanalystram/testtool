@@ -233,6 +233,15 @@ fn relation(cx: &Cx, d: &DraftRow) -> Option<Role> {
 
 fn draft_json(d: &DraftRow, role: Role) -> Value {
     let mut v = serde_json::to_value(d).unwrap_or(Value::Null);
+    // M0.4: relationship ids in the compensation record (links ended with a deleted object, the
+    // exact link an Unlink / Relink acts on) are internal; the viewer may not see every link, so
+    // the API view never carries them.
+    if let Some(items) = v.get_mut("compensation").and_then(Value::as_array_mut) {
+        for c in items.iter_mut().filter_map(Value::as_object_mut) {
+            c.remove("links");
+            c.remove("link");
+        }
+    }
     if let Some(o) = v.as_object_mut() {
         o.insert("viewer_role".into(), json!(if role == Role::Requester { "requester" } else { "reviewer" }));
         o.insert(
