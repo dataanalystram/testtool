@@ -1,6 +1,6 @@
 //! Records of one rule side as one reader may see them, and the reader-coverage check.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use axiom_ontology::model::OntologyDefinition;
 use axiom_ontology::security::{ObjectRecord, SecurityContext};
@@ -102,7 +102,7 @@ pub async fn covers(
     fields: &BTreeSet<String>,
 ) -> Result<bool, StoreError> {
     let want: BTreeSet<Uuid> = ids.iter().copied().collect();
-    let mut seen = BTreeMap::new();
+    let mut seen = BTreeSet::new();
     for chunk in ids.chunks(5_000) {
         let sql = format!(
             "SELECT {COLS} FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
@@ -113,11 +113,11 @@ pub async fn covers(
             let (o, sid) = record(r)?;
             match view(sec, def, &o, sid) {
                 Some((_, redacted)) if !redacted.iter().any(|f| fields.contains(f)) => {
-                    seen.insert(o.id, ());
+                    seen.insert(o.id);
                 }
                 _ => return Ok(false),
             }
         }
     }
-    Ok(want.iter().all(|i| seen.contains_key(i)))
+    Ok(want.iter().all(|i| seen.contains(i)))
 }
