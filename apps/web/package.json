@@ -17,7 +17,9 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "msw:init": "msw init public --save=false",
-    "check:dist": "node build/check-dist.mjs"
+    "check:dist": "node build/check-dist.mjs",
+    "gen:contracts": "node build/gen-contracts.mjs",
+    "check:contracts": "node build/gen-contracts.mjs --check"
   },
   "dependencies": {
     "@radix-ui/react-dropdown-menu": "2.3.3",
@@ -45,6 +47,7 @@
     "eslint-plugin-react-hooks": "5.2.0",
     "globals": "15.15.0",
     "jsdom": "28.1.0",
+    "json-schema-to-typescript": "18.3.0",
     "msw": "2.15.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.79.0",

@@ -14,7 +14,10 @@ export function handlers(apiBase: string) {
     http.get(url("/graph/entities/:id/neighbourhood"), ({ params }) =>
       params.id === "customer-1"
         ? HttpResponse.json(neighbourhood, { headers: h })
-        : HttpResponse.json({ code: "not_found", message: "No synthetic entity with that id" }, { status: 404, headers: h }),
+        : HttpResponse.json(
+            { type: "about:blank", title: "Not Found", status: 404, code: "not_found", detail: "No synthetic entity with that id" },
+            { status: 404, headers: { ...h, "content-type": "application/problem+json" } },
+          ),
     ),
   ];
 }
