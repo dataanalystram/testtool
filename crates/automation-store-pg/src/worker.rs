@@ -652,8 +652,8 @@ impl AutomationWorker {
                 if d.version != 1 {
                     // Not the certified action any more (also refused by the database guard).
                     let msg = "the draft was edited after the workflow proposed it";
-                    runs::update_step(tx, run.id, name, &StepUpdate { status: Some(StepStatus::Failed), error: Some(msg), ..StepUpdate::default() })
-                        .await?;
+                    let up = StepUpdate { status: Some(StepStatus::Failed), error: Some(msg), ..StepUpdate::default() };
+                    runs::update_step(tx, run.id, name, &up).await?;
                     return Ok(Step::Fail(name.into(), msg.into()));
                 }
                 let obs = DraftObservation::parse(d.status.as_str()).ok_or_else(|| StoreError::Corrupt("draft status".into()))?;
