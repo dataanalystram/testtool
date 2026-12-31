@@ -23,8 +23,6 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-pub mod ontology_routes;
-
 use axiom_audit::{AuditEvent, Decision as AuditDecision, Outcome, append, append_standalone};
 use axiom_authorization::{
     Action, Channel, Classification, Denied, Enforcer, POLICY_RESOURCE, RequestContext, Resource, Subject, SubjectKind, Verb,
@@ -160,7 +158,6 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities", post(create_entity))
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
-        .merge(ontology_routes::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))

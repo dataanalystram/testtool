@@ -518,7 +518,6 @@ dependencies = [
  "axiom-authorization",
  "axiom-evidence",
  "axiom-identity",
- "axiom-ontology",
  "axiom-tenancy",
  "axiom-testkit",
  "axum",
@@ -755,26 +754,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "uuid",
-]
-
-[[package]]
-name = "axiom-ontology"
-version = "0.1.0"
-dependencies = [
- "axiom-authorization",
- "axiom-evidence",
- "axiom-tenancy",
- "axiom-testkit",
- "chrono",
- "hex",
- "proptest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "thiserror",
- "tokio",
  "uuid",
 ]
 
