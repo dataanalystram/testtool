@@ -30,7 +30,10 @@ fn object_from(r: &sqlx::postgres::PgRow) -> Result<ObjectRecord, sqlx::Error> {
         classification: r.try_get("classification")?,
         markings: r.try_get("markings")?,
         owner: r.try_get("owner_id")?,
-        properties: props.as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<BTreeMap<_, _>>()).unwrap_or_default(),
+        properties: props
+            .as_object()
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<BTreeMap<_, _>>())
+            .unwrap_or_default(),
         provenance: r.try_get("provenance")?,
         valid_from: r.try_get("valid_from")?,
         valid_to: r.try_get("valid_to")?,
@@ -73,7 +76,12 @@ async fn raw_objects(conn: &mut PgConnection, sec: &SecurityContext, types: &[St
 }
 
 /// Current links of `link_types` between objects in `ids` (raw).
-async fn raw_links(conn: &mut PgConnection, sec: &SecurityContext, link_types: &[String], ids: &[Uuid]) -> Result<Vec<LinkRecord>, OntologyError> {
+async fn raw_links(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    link_types: &[String],
+    ids: &[Uuid],
+) -> Result<Vec<LinkRecord>, OntologyError> {
     if ids.is_empty() || link_types.is_empty() {
         return Ok(Vec::new());
     }
