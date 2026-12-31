@@ -54,7 +54,8 @@
   .ax-topbar { gap: 6px; padding: 8px; }
   .ax-topbar__menu { display: inline-flex; }
   .ax-topbar__search { margin-left: 0; min-width: 0; }
-  .ax-topbar__search .ax-kbd-group, .ax-topbar__search-label, .ax-user__name, .ax-tenant__label { display: none; }
+  .ax-topbar__search .ax-kbd-group, .ax-user__name, .ax-tenant__label { display: none; }
+  .ax-topbar__search-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .ax-topbar__search::before { content: "⌕"; }
   .ax-tenant__value { max-width: 10ch; }
   .ax-sidebar { position: fixed; top: 48px; left: 0; bottom: 0; height: auto; z-index: 45; transform: translateX(-100%); visibility: hidden; transition: transform 0.15s ease; width: min(300px, 85vw); }
@@ -176,3 +177,4 @@
   .ax-detail__back { display: inline-flex; margin-bottom: 4px; }
   .ax-feed { background: var(--ax-surface); border: 1px solid var(--ax-border); border-radius: var(--ax-radius); }
 }
+.ax-pending__sub { font-size: 14px; margin: 12px 0 4px; }

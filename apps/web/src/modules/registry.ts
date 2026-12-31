@@ -25,7 +25,34 @@ export interface ModuleDef {
   contract?: string;
   mockView?: MockView;
   keywords?: string[];
+  /** Planned interaction design (docs/research/ONTOLOGY_CATALOG_DEEP_DIVE.md §6, recs 7-10). Shown as a plan, never as a feature. */
+  plannedUx?: string[];
 }
+
+const GRAPH_UX = [
+  "Opens 1 hop upstream + 1 hop downstream; + on a node expands it; Expand all is capped",
+  "Click an edge to open its details in a side split; nodes you may not see are shown masked",
+  "Time-range filter; impact table with CSV download; export as image",
+];
+
+const PLANNED_UX: Record<string, string[]> = {
+  "entity-explorer": [
+    "Type-ahead search: object types and properties first, then objects; full results with facets",
+    "Object types grouped by domain, favourites pinned on top; preview pane before exploring",
+    "Saved explorations; bulk actions on a result set become ONE approval with a diff (never direct writes)",
+  ],
+  "knowledge-graph": GRAPH_UX,
+  "data-lineage": GRAPH_UX,
+  "data-catalog": [
+    "Asset page tabs: Overview · Schema · Lineage · Usage · Policies · Activity",
+    "Certified badge (boosted in search), Request access, and a “why is this masked?” policy explainer",
+    "Domain-first discover home; tag picker separates governed tags from others",
+  ],
+  "business-glossary": [
+    "Glossary → Category → Term tree with a typed-relations panel",
+    "Import template exported from the app; metric pages with a form ⇄ YAML toggle and inline server validation",
+  ],
+};
 
 export const GROUP_ORDER: ModuleGroup[] = [
   "Overview",
@@ -65,6 +92,8 @@ export const MODULES: ModuleDef[] = [
   { id: "administration", title: "Administration", path: "/platform/admin", group: "Platform", workstream: "A — M0.1 Security", summary: "Tenant settings, users and service accounts. Your current session is shown from your token.", contract: "GET /api/v1/admin/tenant", keywords: ["settings", "users", "session"] },
   { id: "byoc", title: "BYOC Deployment Management", path: "/platform/byoc", group: "Platform", workstream: "B — Cloud and BYOC", summary: "Pooled, silo and bring-your-own-cloud deployments across GCP, AWS and Azure.", contract: "GET /api/v1/deployments", keywords: ["cloud", "gcp", "aws", "azure", "deployment"] },
 ];
+
+for (const m of MODULES) m.plannedUx = PLANNED_UX[m.id];
 
 export function moduleByPath(pathname: string): ModuleDef | undefined {
   return MODULES.find((m) => m.path === pathname);

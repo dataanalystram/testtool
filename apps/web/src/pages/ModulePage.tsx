@@ -20,7 +20,18 @@ export function ModulePage({ module: m }: { module: ModuleDef }) {
       {showMock && m.mockView ? (
         <MockModuleView view={m.mockView} />
       ) : (
-        <BackendPending module={m.title} workstream={m.workstream} contract={m.contract ? `${m.contract} (planned)` : undefined} />
+        <BackendPending module={m.title} workstream={m.workstream} contract={m.contract ? `${m.contract} (planned)` : undefined}>
+          {m.plannedUx && (
+            <>
+              <h3 className="ax-pending__sub">Planned interaction design (not built yet)</h3>
+              <ul className="ax-hints" data-testid="planned-ux">
+                {m.plannedUx.map((u) => (
+                  <li key={u}>{u}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </BackendPending>
       )}
     </div>
   );

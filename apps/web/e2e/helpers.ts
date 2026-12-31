@@ -14,8 +14,11 @@ export function requireIdentity(): void {
 }
 
 /** Collects CSP violations and uncaught page errors; assert empty at the end of each test. */
+const watched = new WeakMap<Page, string[]>();
+
 export function watchPage(page: Page): string[] {
   const problems: string[] = [];
+  watched.set(page, problems);
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() === "error" && /Content Security Policy|Refused to/i.test(m.text())) problems.push(`csp: ${m.text()}`);
@@ -44,7 +47,16 @@ export async function snap(page: Page, info: TestInfo, name: string): Promise<vo
   const dir = `test-results/screens/${info.project.name}`;
   mkdirSync(dir, { recursive: true });
   const path = `${dir}/${name}.png`;
-  // caret "initial": the default caret-hiding injects a <style> that WebKit (correctly) blocks under style-src 'self'.
+  // Playwright's WebKit screenshot path injects its own <style> (caret/scrollbar handling), which WebKit
+  // correctly blocks under style-src 'self'. Those test-harness violations are dropped; any style-src
+  // violation raised by the app itself outside a screenshot still fails the test.
+  const problems = watched.get(page);
+  const before = problems?.length ?? 0;
   await page.screenshot({ path, fullPage: true, caret: "initial" });
+  if (problems) {
+    await page.waitForTimeout(150);
+    const during = problems.splice(before);
+    problems.push(...during.filter((p) => !/Refused to apply a stylesheet/.test(p)));
+  }
   await info.attach(name, { path, contentType: "image/png" });
 }
