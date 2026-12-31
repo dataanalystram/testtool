@@ -241,7 +241,7 @@ fn machines_never_approve() {
     let c = Classification::Internal;
     let roles = ["axiom_admin", FINANCE_APPROVER_ROLE, DATA_STEWARD_ROLE];
     let mut results = Vec::new();
-    for k in [SubjectKind::Agent, SubjectKind::Workload] {
+    for k in [SubjectKind::Agent, SubjectKind::Service, SubjectKind::Workload] {
         let s = subj(k, &roles, Classification::Restricted, true);
         for t in rt::ALL {
             results.push((k, t, allowed(&p, &s, Verb::Approve, &res(t, c))));
@@ -252,7 +252,7 @@ fn machines_never_approve() {
     let ok = results.iter().all(|(_, _, a)| !a) && admin_ok;
     record(
         "M03-004-no-machine-approve",
-        "agents and workloads never approve any type (deny rule no-machine-approve), even with admin roles + MFA; an MFA human admin can",
+        "agents, services and workloads never approve any type (deny rule no-machine-approve), even with admin roles + MFA; an MFA human admin can",
         ok,
         format!("allowed={:?} admin_ok={admin_ok}", results.iter().filter(|(_, _, a)| *a).collect::<Vec<_>>()),
     );

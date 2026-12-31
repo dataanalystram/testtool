@@ -948,7 +948,7 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
                 resource_type: "*".into(),
                 verbs: verbs(&[Verb::Approve]),
                 roles: BTreeSet::new(),
-                subject_kinds: [SubjectKindKey::Agent, SubjectKindKey::Workload].into_iter().collect(),
+                subject_kinds: [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].into_iter().collect(),
             },
         ],
         agents: BTreeMap::new(),
