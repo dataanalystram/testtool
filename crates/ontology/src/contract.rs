@@ -8,13 +8,18 @@
 //! * `ObjectTypeDef::primary_key` is the title property when set, otherwise `id` (the stable
 //!   Axiom entity id, which every object has).
 //! * function contracts are unversioned in the engine and map to version `0.0.0`.
-//! * an action that modifies properties maps to verb `update`, otherwise `execute`.
+//! * an action that modifies properties (declared, or derived from its typed rules) maps to verb
+//!   `update`, otherwise `execute`; a `function` rule maps to the contract's `function`; rules,
+//!   submission criteria and notify / webhook effects have no contract field yet and are
+//!   summarised in the description.
+//! * `ObjectRef` maps to `EntityRef`, `Struct` to `Json`, and a multi-valued property to
+//!   `Array` of its type (per-value provenance and reducers are not carried).
 //! * unknown classification strings map to `restricted` (fail closed).
 
 use axiom_contracts::authz::{Classification, Verb};
 use axiom_contracts::ontology as c;
 
-use crate::model::{ActionType, DataType, FunctionContract, Interface, LinkType, ObjectType, OntologyDefinition, PropertyDef};
+use crate::model::{ActionRule, ActionType, DataType, FunctionContract, Interface, LinkType, ObjectType, OntologyDefinition, PropertyDef};
 
 pub fn classification(s: Option<&str>) -> Classification {
     match s {
@@ -32,7 +37,14 @@ pub fn data_type(t: &DataType) -> c::DataType {
         DataType::Date => c::DataType::Date,
         DataType::Timestamp => c::DataType::Timestamp,
         DataType::Enum { values } => c::DataType::Enum { values: values.clone() },
+        DataType::ObjectRef { object_type } => c::DataType::EntityRef { object_type: object_type.clone() },
+        DataType::Struct { .. } => c::DataType::Json,
     }
+}
+
+fn property_type(p: &PropertyDef) -> c::DataType {
+    let t = data_type(&p.data_type);
+    if p.multi_valued { c::DataType::Array { items: Box::new(t) } } else { t }
 }
 
 fn display(api: &str, display: &str) -> String {
@@ -54,7 +66,7 @@ pub fn property(p: &PropertyDef, shared: Option<&str>) -> c::PropertyDef {
     c::PropertyDef {
         api_name: p.api_name.clone(),
         display_name: display(&p.api_name, &p.display_name),
-        data_type: data_type(&p.data_type),
+        data_type: property_type(p),
         required: p.required,
         classification: classification(p.classification.as_deref()),
         shared_property: shared.map(str::to_string),
@@ -128,12 +140,34 @@ pub fn action_type(a: &ActionType) -> c::ActionTypeDef {
         api_name: a.api_name.clone(),
         display_name: display(&a.api_name, &a.display_name),
         object_type: a.target.clone(),
-        verb: if a.modifies.is_empty() { Verb::Execute } else { Verb::Update },
+        verb: if a.effective_modifies().is_empty() { Verb::Execute } else { Verb::Update },
         parameters: a.parameters.iter().map(parameter).collect(),
         requires_approval: a.requires_approval,
-        function: None,
-        description: (!a.side_effects.is_empty()).then(|| format!("side effects: {}", a.side_effects.join(", "))),
+        function: a.rules.iter().find_map(|r| if let ActionRule::Function { function } = r { Some(function.clone()) } else { None }),
+        description: action_description(a),
     }
+}
+
+fn action_description(a: &ActionType) -> Option<String> {
+    let mut effects: Vec<String> = a.side_effects.clone();
+    for r in &a.rules {
+        match r {
+            ActionRule::Notify { template, .. } => effects.push(format!("notify:{template}")),
+            ActionRule::Webhook { connector, .. } => effects.push(format!("webhook:{connector}")),
+            _ => {}
+        }
+    }
+    let mut parts = Vec::new();
+    if !effects.is_empty() {
+        parts.push(format!("side effects: {}", effects.join(", ")));
+    }
+    if !a.rules.is_empty() {
+        parts.push(format!("{} typed rule(s)", a.rules.len()));
+    }
+    if !a.submission_criteria.is_empty() {
+        parts.push(format!("{} submission criterion/criteria", a.submission_criteria.len()));
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 pub fn function(f: &FunctionContract) -> c::FunctionContract {
@@ -213,6 +247,7 @@ mod tests {
             required: true,
             classification: Some("confidential".into()),
             description: String::new(),
+            ..Default::default()
         };
         let cp = property(&p, None);
         assert_eq!(cp.data_type, c::DataType::Decimal);
