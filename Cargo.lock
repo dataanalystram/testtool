@@ -516,6 +516,7 @@ version = "0.1.0"
 dependencies = [
  "axiom-audit",
  "axiom-authorization",
+ "axiom-contracts",
  "axiom-evidence",
  "axiom-identity",
  "axiom-tenancy",
@@ -530,6 +531,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]

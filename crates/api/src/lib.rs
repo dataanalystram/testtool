@@ -17,6 +17,15 @@
 //!
 //! Client-supplied tenant ids (header `x-axiom-tenant`) must equal the token's tenant or the
 //! request is refused; client-supplied roles are never read.
+//!
+//! API surface (M0.2): every route is served under the stable prefix `/api/v1` (see
+//! `axiom_contracts::api`); the original `/v1/...` paths stay as aliases and answer with a
+//! `Link: <...>; rel="successor-version"` header. `x-axiom-api-version` is optional; an
+//! unsupported value is a 400 `unsupported_api_version`. **Every** error, including unmatched
+//! routes, wrong methods and errors produced by extractors or layers, is an RFC 9457
+//! `application/problem+json` body ([`axiom_contracts::ErrorResponse`]) with a stable `code` and
+//! the request's `correlation_id`. No CORS headers are emitted: the browser app is served
+//! same-origin behind a reverse proxy (security/API_VERSIONING_AND_CORS.md).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -32,7 +41,9 @@ use axiom_identity::{Principal, PrincipalKind, TokenValidator};
 use axiom_tenancy::{BoundPrincipal, TenancyError, TenantContext, TenantDb};
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axiom_contracts::api::{API_VERSION_HEADER, ApiVersion};
+use axiom_contracts::error::{ErrorResponse, PROBLEM_JSON_CONTENT_TYPE, codes};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -47,7 +58,23 @@ pub const REQUEST_ID: &str = "x-request-id";
 /// Optional client statement of the tenant; must match the token.
 pub const TENANT_HEADER: &str = "x-axiom-tenant";
 
-/// Structured error body: `{"error": {"code", "message", "correlation_id"}}`.
+/// Stable error codes emitted by this API (extension member `code` of the problem body).
+/// Codes shared across workstreams live in `axiom_contracts::error::codes`; the API-specific
+/// ones are listed here so the registry in security/API_VERSIONING_AND_CORS.md stays complete.
+pub mod error_codes {
+    pub use axiom_contracts::error::codes::*;
+    pub const INVALID_ID: &str = "invalid_id";
+    pub const INVALID_BODY: &str = "invalid_body";
+    pub const UNKNOWN_OBJECT_TYPE: &str = "unknown_object_type";
+    pub const METHOD_NOT_ALLOWED: &str = "method_not_allowed";
+    pub const BODY_TOO_LARGE: &str = "body_too_large";
+    pub const UNSUPPORTED_MEDIA_TYPE: &str = "unsupported_media_type";
+    pub const CLIENT_ERROR: &str = "client_error";
+}
+
+/// An API error, rendered as RFC 9457 `application/problem+json`
+/// (`{"type","title","status","detail","code","correlation_id"}`). `message` becomes `detail`;
+/// it must never carry SQL, rule ids, stack traces or another tenant's identifiers.
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
@@ -66,13 +93,28 @@ impl ApiError {
     }
 }
 
+impl ApiError {
+    /// The problem body this error renders as.
+    pub fn problem(&self) -> ErrorResponse {
+        let title = self.status.canonical_reason().unwrap_or("Error");
+        ErrorResponse::new(self.status.as_u16(), self.code, title)
+            .with_detail(self.message.clone())
+            .with_correlation_id(self.correlation_id.clone())
+    }
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut r =
-            (self.status, Json(json!({"error": {"code": self.code, "message": self.message, "correlation_id": self.correlation_id}})))
-                .into_response();
+        let body = serde_json::to_vec(&self.problem()).unwrap_or_else(|_| b"{}".to_vec());
+        let mut r = (self.status, [(header::CONTENT_TYPE, HeaderValue::from_static(PROBLEM_JSON_CONTENT_TYPE))], body).into_response();
         if self.status == StatusCode::UNAUTHORIZED {
-            r.headers_mut().insert("www-authenticate", HeaderValue::from_static("Bearer"));
+            r.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         }
         r
     }
@@ -159,12 +201,99 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/entities/{id}", get(get_entity))
         .route("/v1/policy", put(install_policy))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    // Stable prefix `/api/v1/...` plus the original `/v1/...` aliases (same handlers and layers).
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
+        .nest("/api", protected.clone())
         .merge(protected)
+        .fallback(route_not_found)
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_by_address))
+        .layer(middleware::from_fn(api_version))
+        .layer(middleware::from_fn(problem_guard))
+        .layer(middleware::from_fn(successor_link))
         .layer(middleware::from_fn(correlation))
         .with_state(state)
+}
+
+async fn route_not_found(req: Request) -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, codes::NOT_FOUND, "no such resource", &rid_of(&req))
+}
+
+/// `x-axiom-api-version`: absent = current; anything else unsupported = 400. Echoed on responses.
+async fn api_version(req: Request, next: Next) -> Response {
+    if let Some(v) = req.headers().get(API_VERSION_HEADER) {
+        let supported = v.to_str().ok().and_then(ApiVersion::parse).is_some();
+        if !supported {
+            return ApiError::new(
+                StatusCode::BAD_REQUEST,
+                codes::UNSUPPORTED_API_VERSION,
+                format!("supported {API_VERSION_HEADER} values: {}", ApiVersion::CURRENT.as_str()),
+                &rid_of(&req),
+            )
+            .into_response();
+        }
+    }
+    let mut resp = next.run(req).await;
+    resp.headers_mut().insert(API_VERSION_HEADER, HeaderValue::from_static(ApiVersion::CURRENT.as_str()));
+    resp
+}
+
+/// Status -> stable code for errors that did not come from an [`ApiError`] (axum's 405, extractor
+/// rejections, body limits, a panic converted to 500 by a layer).
+fn code_for_status(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => codes::VALIDATION_FAILED,
+        StatusCode::UNAUTHORIZED => codes::UNAUTHENTICATED,
+        StatusCode::FORBIDDEN => codes::FORBIDDEN,
+        StatusCode::NOT_FOUND => codes::NOT_FOUND,
+        StatusCode::METHOD_NOT_ALLOWED => error_codes::METHOD_NOT_ALLOWED,
+        StatusCode::CONFLICT => codes::CONFLICT,
+        StatusCode::PAYLOAD_TOO_LARGE => error_codes::BODY_TOO_LARGE,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => error_codes::UNSUPPORTED_MEDIA_TYPE,
+        StatusCode::TOO_MANY_REQUESTS => codes::RATE_LIMITED,
+        StatusCode::SERVICE_UNAVAILABLE | StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT => codes::DEPENDENCY_UNAVAILABLE,
+        s if s.is_server_error() => codes::INTERNAL,
+        _ => error_codes::CLIENT_ERROR,
+    }
+}
+
+fn is_problem(resp: &Response) -> bool {
+    resp.headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with(PROBLEM_JSON_CONTENT_TYPE))
+}
+
+/// Every 4xx/5xx leaves as problem+json. A non-problem error body (from axum or a layer) is
+/// DISCARDED, never forwarded: it may hold parser messages that echo client input.
+async fn problem_guard(req: Request, next: Next) -> Response {
+    let rid = rid_of(&req);
+    let resp = next.run(req).await;
+    let status = resp.status();
+    if !(status.is_client_error() || status.is_server_error()) || is_problem(&resp) {
+        return resp;
+    }
+    let message = match status {
+        StatusCode::METHOD_NOT_ALLOWED => "method not allowed for this resource",
+        StatusCode::NOT_FOUND => "no such resource",
+        s if s.is_server_error() => "internal error",
+        _ => "the request could not be processed",
+    };
+    let mut out = ApiError::new(status, code_for_status(status), message, &rid).into_response();
+    if let Some(allow) = resp.headers().get(header::ALLOW) {
+        out.headers_mut().insert(header::ALLOW, allow.clone());
+    }
+    out
+}
+
+/// `/v1/...` is an alias of `/api/v1/...`: point clients at the stable path.
+async fn successor_link(req: Request, next: Next) -> Response {
+    let successor = req.uri().path().strip_prefix("/v1/").map(|rest| format!("</api/v1/{rest}>; rel=\"successor-version\""));
+    let mut resp = next.run(req).await;
+    if let Some(v) = successor.and_then(|l| HeaderValue::from_str(&l).ok()) {
+        resp.headers_mut().insert(header::LINK, v);
+    }
+    resp
 }
 
 /// Serve on `listener` (client addresses are needed for pre-auth rate limiting).
