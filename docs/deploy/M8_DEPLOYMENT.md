@@ -125,6 +125,13 @@ stdout with correlation ids from the API; configuration errors log the violation
 * Full-stack compose runs `local-core` (no message bus); the emulators run alongside but the
   server does not use them. Cloud adapter coverage stays in Stage B (`ci-stage-b-emulators`).
 * No real Kubernetes cluster: manifests are validated by kubeconform/checkov/trivy only.
+* **Time-boxed image scan exceptions (server/worker only)**: the newest published
+  `distroless/cc-debian12:nonroot` digest (re-checked 31 Dec 2026) still ships libc6 and libssl3
+  versions with a Debian fix available (CVE-2026-136270, CVE-2026-84782). Both are recorded in
+  `deployment/docker/trivyignore-distroless.yaml` with a reachability statement (no setuid
+  binaries, no privilege escalation, binaries use rustls and never load OpenSSL) and expire on
+  2027-01-31, after which the image scan fails again. Bump the base digest as soon as distroless
+  republishes. The web image is scanned with no exceptions (`apk upgrade` at build time).
 
 ## Stage C checklist (for Ram; gate stays closed until each item is signed off)
 
