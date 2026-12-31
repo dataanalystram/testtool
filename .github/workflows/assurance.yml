@@ -51,6 +51,7 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gl.tgz" | sha256sum -c -
           tar -xzf gl.tgz gitleaks
           rm gl.tgz
+          mkdir -p assurance-out
       - name: CycloneDX SBOM (Rust Cargo.lock + npm package-lock.json) via syft
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:

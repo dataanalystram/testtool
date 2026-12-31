@@ -25,7 +25,9 @@ use axum::routing::get;
 use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 
-use crate::{ApiError, AppState, Authenticated, RequestId, audit_denial, bound_principal, check_tenant_header, req_ctx, subject_for, tenancy_err};
+use crate::{
+    ApiError, AppState, Authenticated, RequestId, audit_denial, bound_principal, check_tenant_header, req_ctx, subject_for, tenancy_err,
+};
 
 /// Resource type of the readiness report (pending a WS A resource-type constant).
 pub const ASSURANCE_RESOURCE: &str = "assurance_report";

@@ -49,8 +49,9 @@ fn verified_report() -> Report {
         )
     };
     let mut ing = Ingested::default();
-    let text = [rec("tenant-isolation", "TI-001", "pass"), rec("schema-conformance", "SC-001-rls", "pass"), rec("api-e2e", "E2E-008", "fail")]
-        .join("\n");
+    let text =
+        [rec("tenant-isolation", "TI-001", "pass"), rec("schema-conformance", "SC-001-rls", "pass"), rec("api-e2e", "E2E-008", "fail")]
+            .join("\n");
     ingest_text("synthetic.jsonl", &text, &mut ing);
     let key = SigningKey::new(b"ci-test-ledger-key-0123456789abcdef-not-a-secret").unwrap();
     let (ledger, report) = Report::generate(Inputs {
@@ -66,8 +67,7 @@ fn verified_report() -> Report {
         key: Some(&key),
     })
     .unwrap();
-    let (verified, _) =
-        Report::load_verified(&serde_json::to_string(&report).unwrap(), &ledger.to_jsonl().unwrap(), Some(&key)).unwrap();
+    let (verified, _) = Report::load_verified(&serde_json::to_string(&report).unwrap(), &ledger.to_jsonl().unwrap(), Some(&key)).unwrap();
     verified
 }
 
@@ -150,10 +150,11 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
         let r = get(&http, &format!("{base}/{path}"), Some(&alice), None).await;
         denied.push((path, r.status, problem(&r, "forbidden")));
     }
-    let deny_audits: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'assurance_report' AND decision = 'deny'")
-        .fetch_one(&db.admin)
-        .await
-        .unwrap_or(0);
+    let deny_audits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'assurance_report' AND decision = 'deny'")
+            .fetch_one(&db.admin)
+            .await
+            .unwrap_or(0);
     record(
         "AS-002-analyst-denied-and-audited",
         "403 forbidden problem+json on all 5 routes; 5 deny audit events",
@@ -217,7 +218,9 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
         "AS-006-ai-register",
         "register lists the agent runtime with human-oversight controls and built-in tools",
         ai.status == StatusCode::OK
-            && systems.iter().any(|s| s["system"]["id"] == "agent-runtime" && s["system"]["human_oversight"].as_array().is_some_and(|a| !a.is_empty()))
+            && systems
+                .iter()
+                .any(|s| s["system"]["id"] == "agent-runtime" && s["system"]["human_oversight"].as_array().is_some_and(|a| !a.is_empty()))
             && ai.body["data"]["tools"].as_array().is_some_and(|t| t.len() >= 3),
         format!("{} systems={}", ai.status, systems.len()),
     );
@@ -228,18 +231,31 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
     record(
         "AS-007-no-report-503",
         "503 assurance_report_unavailable for the admin; still 403 for the analyst (no oracle)",
-        none.status == StatusCode::SERVICE_UNAVAILABLE && problem(&none, "assurance_report_unavailable") && none_alice.status == StatusCode::FORBIDDEN,
+        none.status == StatusCode::SERVICE_UNAVAILABLE
+            && problem(&none, "assurance_report_unavailable")
+            && none_alice.status == StatusCode::FORBIDDEN,
         format!("{} {}", none.status, none_alice.status),
     );
 
     // AS-008 a tenant header naming another tenant is refused
     let other = get(&http, &format!("{base}/summary"), Some(&bob), Some(T_BETA)).await;
-    record("AS-008-tenant-mismatch", "403 tenant_mismatch", other.status == StatusCode::FORBIDDEN && problem(&other, "tenant_mismatch"), format!("{}", other.status));
+    record(
+        "AS-008-tenant-mismatch",
+        "403 tenant_mismatch",
+        other.status == StatusCode::FORBIDDEN && problem(&other, "tenant_mismatch"),
+        format!("{}", other.status),
+    );
 
     // AS-009 successful reads are audited as allows in the tenant's chain
-    let allow_audits: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'assurance_report' AND decision = 'allow'")
-        .fetch_one(&db.admin)
-        .await
-        .unwrap_or(0);
-    record("AS-009-reads-audited", "every authorised read appends an allow audit event (6 reads)", allow_audits >= 6, format!("allow_audits={allow_audits}"));
+    let allow_audits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'assurance_report' AND decision = 'allow'")
+            .fetch_one(&db.admin)
+            .await
+            .unwrap_or(0);
+    record(
+        "AS-009-reads-audited",
+        "every authorised read appends an allow audit event (6 reads)",
+        allow_audits >= 6,
+        format!("allow_audits={allow_audits}"),
+    );
 }

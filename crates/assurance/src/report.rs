@@ -215,14 +215,20 @@ impl Report {
 
     /// Load a report and its ledger; verify the ledger (MAC too when `key` is given) and that the
     /// report belongs to it (head, entry count, commit).
-    pub fn load_verified(report_json: &str, ledger_jsonl: &str, key: Option<&SigningKey>) -> Result<(Report, SignatureCheck), AssuranceError> {
+    pub fn load_verified(
+        report_json: &str,
+        ledger_jsonl: &str,
+        key: Option<&SigningKey>,
+    ) -> Result<(Report, SignatureCheck), AssuranceError> {
         let report: Report = serde_json::from_str(report_json).map_err(|e| AssuranceError::Json(e.to_string()))?;
         let ledger = Ledger::from_jsonl(ledger_jsonl)?;
         let check = ledger.verify(key)?;
         if report.title != REPORT_TITLE || report.schema_version != REPORT_SCHEMA_VERSION {
             return Err(AssuranceError::invalid("readiness.json", "not a readiness report of this schema"));
         }
-        if report.ledger.head != ledger.seal.head || report.ledger.entries != ledger.seal.count || report.git_commit != ledger.header.git_commit
+        if report.ledger.head != ledger.seal.head
+            || report.ledger.entries != ledger.seal.count
+            || report.git_commit != ledger.header.git_commit
         {
             return Err(AssuranceError::invalid("readiness.json", "report does not belong to this ledger"));
         }
@@ -281,13 +287,20 @@ impl Report {
              environment. It is not an audit opinion.\n"
         );
         let _ = writeln!(m, "## Framework roll-up (references from the control matrix)\n");
-        let _ = writeln!(m, "| framework | references | with an internally tested control | with a failing control | with a counsel decision |");
+        let _ = writeln!(
+            m,
+            "| framework | references | with an internally tested control | with a failing control | with a counsel decision |"
+        );
         let _ = writeln!(m, "|---|---|---|---|---|");
         for f in &self.frameworks {
             let _ = writeln!(
                 m,
                 "| {} | {} | {} | {} | {} |",
-                f.name, f.references, f.references_with_tested_control, f.references_with_failing_control, f.references_with_counsel_decision
+                f.name,
+                f.references,
+                f.references_with_tested_control,
+                f.references_with_failing_control,
+                f.references_with_counsel_decision
             );
         }
         if !self.unmapped_suites.is_empty() {
@@ -336,7 +349,8 @@ impl Report {
                 s.eval_summary.skipped
             );
         }
-        let _ = writeln!(m, "\nTools: {}", a.tools.iter().map(|t| format!("`{}` ({})", t.name, t.capability)).collect::<Vec<_>>().join(", "));
+        let _ =
+            writeln!(m, "\nTools: {}", a.tools.iter().map(|t| format!("`{}` ({})", t.name, t.capability)).collect::<Vec<_>>().join(", "));
         for p in &a.prompts {
             let _ = writeln!(m, "\nPrompt `{}` template sha256 `{}`", p.id, p.template_sha256);
         }

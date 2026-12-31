@@ -143,7 +143,8 @@ proptest! {
         // forger with another key: key id mismatch
         let other = SigningKey::new(b"another-key-that-is-long-enough-000000000").unwrap();
         let forged2 = Ledger::build(header(), forged_records, Some(&other)).unwrap();
-        prop_assert!(matches!(forged2.verify(Some(&key)), Err(LedgerError::KeyId { .. })));
+        let key_id_mismatch = matches!(forged2.verify(Some(&key)), Err(LedgerError::KeyId { .. }));
+        prop_assert!(key_id_mismatch);
         // documented limitation: without a key, a full recomputation is internally consistent
         let mut unsigned = forged.clone();
         unsigned.seal.signature = None;
