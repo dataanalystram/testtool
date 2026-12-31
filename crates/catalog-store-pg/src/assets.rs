@@ -79,8 +79,11 @@ pub(crate) async fn create_asset_from(
 ) -> Result<Uuid, CatalogError> {
     a.validate()?;
     if let Some(p) = a.parent_id {
-        let pt: Option<String> =
-            sqlx::query_scalar("SELECT asset_type FROM axiom.catalog_assets WHERE id = $1").bind(p).fetch_optional(&mut *conn).await.map_err(db)?;
+        let pt: Option<String> = sqlx::query_scalar("SELECT asset_type FROM axiom.catalog_assets WHERE id = $1")
+            .bind(p)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
         let pt = pt.ok_or(CatalogError::NotFound)?;
         let pt = AssetType::parse(&pt).ok_or_else(|| corrupt("asset_type"))?;
         if !a.asset_type.allowed_parents().contains(&pt) {

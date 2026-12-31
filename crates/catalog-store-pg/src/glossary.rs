@@ -24,7 +24,11 @@ pub async fn create_glossary(conn: &mut PgConnection, name: &str, description: O
 }
 
 pub async fn glossary_exists(conn: &mut PgConnection, id: Uuid) -> Result<bool, CatalogError> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.catalog_glossaries WHERE id = $1)").bind(id).fetch_one(&mut *conn).await.map_err(db)
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.catalog_glossaries WHERE id = $1)")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)
 }
 
 /// Create a category; `parent` must be a category of the same glossary. Depth is capped.
@@ -39,12 +43,13 @@ pub async fn create_category(
     let parent_depth = match parent {
         None => None,
         Some(p) => {
-            let d: Option<i32> = sqlx::query_scalar("SELECT depth FROM axiom.catalog_glossary_categories WHERE id = $1 AND glossary_id = $2")
-                .bind(p)
-                .bind(glossary)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(db)?;
+            let d: Option<i32> =
+                sqlx::query_scalar("SELECT depth FROM axiom.catalog_glossary_categories WHERE id = $1 AND glossary_id = $2")
+                    .bind(p)
+                    .bind(glossary)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(db)?;
             Some(d.ok_or(CatalogError::NotFound)?)
         }
     };
@@ -181,23 +186,22 @@ pub async fn glossary(conn: &mut PgConnection, id: Uuid) -> Result<Option<Glossa
         .await
         .map_err(db)?;
     let Some((name, description)) = g else { return Ok(None) };
-    let categories = sqlx::query(
-        "SELECT id, parent_id, name, depth FROM axiom.catalog_glossary_categories WHERE glossary_id = $1 ORDER BY depth, name",
-    )
-    .bind(id)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db)?
-    .iter()
-    .map(|r| {
-        Ok(CategoryRow {
-            id: r.try_get("id").map_err(db)?,
-            parent_id: r.try_get("parent_id").map_err(db)?,
-            name: r.try_get("name").map_err(db)?,
-            depth: r.try_get("depth").map_err(db)?,
-        })
-    })
-    .collect::<Result<Vec<_>, CatalogError>>()?;
+    let categories =
+        sqlx::query("SELECT id, parent_id, name, depth FROM axiom.catalog_glossary_categories WHERE glossary_id = $1 ORDER BY depth, name")
+            .bind(id)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?
+            .iter()
+            .map(|r| {
+                Ok(CategoryRow {
+                    id: r.try_get("id").map_err(db)?,
+                    parent_id: r.try_get("parent_id").map_err(db)?,
+                    name: r.try_get("name").map_err(db)?,
+                    depth: r.try_get("depth").map_err(db)?,
+                })
+            })
+            .collect::<Result<Vec<_>, CatalogError>>()?;
     let terms = sqlx::query(
         "SELECT id, category_id, name, definition, status FROM axiom.catalog_glossary_terms WHERE glossary_id = $1 ORDER BY name",
     )
@@ -258,5 +262,9 @@ pub async fn term_assets(conn: &mut PgConnection, term: Uuid) -> Result<Vec<Uuid
 }
 
 pub async fn term_exists(conn: &mut PgConnection, term: Uuid) -> Result<bool, CatalogError> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.catalog_glossary_terms WHERE id = $1)").bind(term).fetch_one(&mut *conn).await.map_err(db)
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM axiom.catalog_glossary_terms WHERE id = $1)")
+        .bind(term)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)
 }

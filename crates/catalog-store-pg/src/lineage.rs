@@ -107,7 +107,12 @@ pub async fn edge_endpoints(conn: &mut PgConnection, id: Uuid) -> Result<Option<
 }
 
 pub async fn remove_edge(conn: &mut PgConnection, id: Uuid, actor: &str) -> Result<bool, CatalogError> {
-    let n = sqlx::query("DELETE FROM axiom.catalog_lineage_edges WHERE id = $1").bind(id).execute(&mut *conn).await.map_err(db)?.rows_affected();
+    let n = sqlx::query("DELETE FROM axiom.catalog_lineage_edges WHERE id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?
+        .rows_affected();
     crate::governance::recompute_propagation(conn, actor).await?;
     Ok(n == 1)
 }

@@ -61,11 +61,12 @@ pub async fn remove_owner(conn: &mut PgConnection, asset: Uuid, principal: &str,
 }
 
 pub async fn owners(conn: &mut PgConnection, asset: Uuid) -> Result<Vec<OwnerRow>, CatalogError> {
-    let rows = sqlx::query("SELECT principal_id, role, assigned_by FROM axiom.catalog_owners WHERE asset_id = $1 ORDER BY role, principal_id")
-        .bind(asset)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)?;
+    let rows =
+        sqlx::query("SELECT principal_id, role, assigned_by FROM axiom.catalog_owners WHERE asset_id = $1 ORDER BY role, principal_id")
+            .bind(asset)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
     rows.iter()
         .map(|r| {
             let role: String = r.try_get("role").map_err(db)?;

@@ -41,7 +41,11 @@ pub async fn add_rule(
 
 /// The asset a rule belongs to (for authorisation before recording a result).
 pub async fn rule_asset(conn: &mut PgConnection, rule: Uuid) -> Result<Option<Uuid>, CatalogError> {
-    sqlx::query_scalar("SELECT asset_id FROM axiom.catalog_quality_rules WHERE id = $1").bind(rule).fetch_optional(&mut *conn).await.map_err(db)
+    sqlx::query_scalar("SELECT asset_id FROM axiom.catalog_quality_rules WHERE id = $1")
+        .bind(rule)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)
 }
 
 pub async fn record_result(
@@ -246,13 +250,15 @@ pub async fn decide_request(conn: &mut PgConnection, id: Uuid, approver: &str, d
 
 /// Cancel one's own pending request.
 pub async fn cancel_request(conn: &mut PgConnection, id: Uuid, requester: &str) -> Result<bool, CatalogError> {
-    let n = sqlx::query("UPDATE axiom.catalog_access_requests SET status = 'cancelled' WHERE id = $1 AND requester = $2 AND status = 'pending'")
-        .bind(id)
-        .bind(requester)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE axiom.catalog_access_requests SET status = 'cancelled' WHERE id = $1 AND requester = $2 AND status = 'pending'",
+    )
+    .bind(id)
+    .bind(requester)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?
+    .rows_affected();
     Ok(n == 1)
 }
 
