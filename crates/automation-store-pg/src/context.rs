@@ -86,7 +86,10 @@ pub async fn revoked_since(tx: &mut TenantTx, subject: &str, since: DateTime<Utc
     let mut after: i64 = 0;
     for _ in 0..20 {
         let rows: Vec<(i64, Option<String>, DateTime<Utc>)> =
-            sqlx::query_as("SELECT id, subject, issued_at FROM axiom.session_revocations_since($1)").bind(after).fetch_all(tx.conn()).await?;
+            sqlx::query_as("SELECT id, subject, issued_at FROM axiom.session_revocations_since($1)")
+                .bind(after)
+                .fetch_all(tx.conn())
+                .await?;
         if rows.iter().any(|(_, s, at)| s.as_deref() == Some(subject) && *at >= since) {
             return Ok(true);
         }
