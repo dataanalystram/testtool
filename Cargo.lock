@@ -639,6 +639,7 @@ dependencies = [
  "axiom-tenancy",
  "axiom-testkit",
  "base64 0.22.1",
+ "bytes",
  "reqwest",
  "serde_json",
  "sqlx",

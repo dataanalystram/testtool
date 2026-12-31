@@ -20,6 +20,7 @@ axiom-evidence = { workspace = true }
 axiom-tenancy = { workspace = true }
 axiom-testkit = { workspace = true }
 base64 = { workspace = true }
+bytes = { workspace = true }
 reqwest = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
