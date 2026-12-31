@@ -18,7 +18,6 @@ axiom-ontology = { workspace = true }
 axiom-ontology-store-pg = { workspace = true }
 axiom-catalog = { workspace = true }
 axiom-catalog-store-pg = { workspace = true }
-axiom-contracts = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
