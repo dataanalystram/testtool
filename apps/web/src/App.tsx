@@ -10,13 +10,15 @@ import { LoginPage } from "@/pages/LoginPage";
 import { ModulePage } from "@/pages/ModulePage";
 import { NotFound } from "@/pages/NotFound";
 import { AppShell } from "@/shell/AppShell";
+import { HomePage } from "@/triage/HomePage";
 
 export const routes: RouteObject[] = [
   {
     path: "/",
     element: <AppShell />,
     children: [
-      ...MODULES.map((m) => (m.path === "/" ? { index: true, element: <ModulePage module={m} /> } : { path: m.path.slice(1), element: <ModulePage module={m} /> })),
+      { index: true, element: <HomePage /> },
+      ...MODULES.map((m) => ({ path: m.path.slice(1), element: <ModulePage module={m} /> })),
       { path: "*", element: <NotFound /> },
     ],
   },

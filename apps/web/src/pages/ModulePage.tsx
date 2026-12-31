@@ -2,6 +2,7 @@ import { BackendPending, PageHeader } from "@axiom/ui";
 import { useAuth } from "@/auth/AuthContext";
 import type { ModuleDef } from "@/modules/registry";
 import { MockModuleView } from "./MockViews";
+import { ApiSessionCard } from "./ApiSessionCard";
 import { SessionCard } from "./SessionCard";
 
 export function ModulePage({ module: m }: { module: ModuleDef }) {
@@ -10,7 +11,12 @@ export function ModulePage({ module: m }: { module: ModuleDef }) {
   return (
     <div className="ax-stack" data-module={m.id}>
       <PageHeader title={m.title} description={m.summary} />
-      {m.id === "administration" && <SessionCard />}
+      {m.id === "administration" && (
+        <div className="ax-grid2">
+          <SessionCard />
+          <ApiSessionCard />
+        </div>
+      )}
       {showMock && m.mockView ? (
         <MockModuleView view={m.mockView} />
       ) : (

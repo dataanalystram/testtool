@@ -39,7 +39,7 @@ export const GROUP_ORDER: ModuleGroup[] = [
 ];
 
 export const MODULES: ModuleDef[] = [
-  { id: "executive-overview", title: "Executive Overview", path: "/", group: "Overview", workstream: "F/H — M4 Intelligence, M6 Outcomes", summary: "Cross-enterprise risks, opportunities and outcome progress, each backed by evidence.", contract: "GET /api/v1/overview", keywords: ["home", "dashboard"] },
+  { id: "executive-overview", title: "Executive Overview", path: "/overview", group: "Overview", workstream: "F/H — M4 Intelligence, M6 Outcomes", summary: "Cross-enterprise risks, opportunities and outcome progress, each backed by evidence.", contract: "GET /api/v1/overview", keywords: ["dashboard", "kpis"] },
   { id: "outcomes", title: "Outcomes", path: "/outcomes", group: "Overview", workstream: "H — M6 Outcome Intelligence", summary: "Business outcomes, baselines, measured impact and outcome evidence.", contract: "GET /api/v1/outcomes", keywords: ["kpi", "value"] },
   { id: "ontology-studio", title: "Ontology Studio", path: "/ontology/studio", group: "Ontology & Graph", workstream: "C — M1 Ontology Engine", summary: "Design object types, properties and link types; changes go through reviewable change proposals.", contract: "GET /api/v1/ontology/schema", mockView: "ontology", keywords: ["object type", "schema", "model"] },
   { id: "knowledge-graph", title: "Knowledge Graph", path: "/ontology/graph", group: "Ontology & Graph", workstream: "C — M1 Ontology Engine", summary: "Explore entities and relationships one hop at a time; inferred edges are marked.", contract: "GET /api/v1/graph/entities/{id}/neighbourhood", mockView: "graph", keywords: ["relationships", "network"] },
