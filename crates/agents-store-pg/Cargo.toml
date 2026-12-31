@@ -1,0 +1,38 @@
+[package]
+name = "axiom-agents-store-pg"
+description = "PostgreSQL storage, durable job queue (SKIP LOCKED leases + outbox), governed action executor and worker for Axiom agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axiom-agents = { workspace = true }
+axiom-audit = { workspace = true }
+axiom-authorization = { workspace = true, features = ["pg"] }
+axiom-catalog = { workspace = true }
+axiom-catalog-store-pg = { workspace = true }
+axiom-events = { workspace = true }
+axiom-model-gateway = { workspace = true }
+axiom-ontology = { workspace = true }
+axiom-ontology-store-pg = { workspace = true }
+axiom-tenancy = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+axiom-testkit = { workspace = true }
+axiom-evidence = { workspace = true }
+
+[lints]
+workspace = true

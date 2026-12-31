@@ -22,6 +22,9 @@ axiom-intelligence = { workspace = true }
 axiom-intelligence-store-pg = { workspace = true }
 axiom-outcomes = { workspace = true }
 axiom-outcomes-store-pg = { workspace = true }
+axiom-agents = { workspace = true }
+axiom-agents-store-pg = { workspace = true }
+axiom-events = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
@@ -33,6 +36,8 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+axiom-model-gateway = { workspace = true }
+async-trait = { workspace = true }
 axiom-testkit = { workspace = true }
 axiom-evidence = { workspace = true }
 reqwest = { workspace = true }

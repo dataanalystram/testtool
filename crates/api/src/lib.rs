@@ -30,6 +30,7 @@
 pub mod revocation;
 pub use revocation::RevocationHub;
 
+mod agents;
 mod catalog;
 mod intelligence;
 mod ontology;
@@ -238,6 +239,7 @@ pub fn router(state: AppState) -> Router {
         .merge(catalog::routes())
         .merge(intelligence::routes())
         .merge(outcomes::routes())
+        .merge(agents::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).
     // Merged AFTER the authentication layer was applied, so that layer does not wrap it.
