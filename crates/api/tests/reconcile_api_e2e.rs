@@ -256,7 +256,6 @@ fn prop(name: &str, dt: DataType, required: bool) -> PropertyDef {
     PropertyDef { api_name: name.into(), display_name: name.into(), data_type: dt, required, ..PropertyDef::default() }
 }
 
-
 fn enforcer() -> Enforcer {
     let e = Enforcer::new();
     for t in [T_ALPHA, T_BETA] {
@@ -319,10 +318,18 @@ async fn seed(db: &TestDb) -> Uuid {
     let v = ostore::save_draft(tx.conn(), &d, "seed").await.unwrap();
     ostore::publish(tx.conn(), v, "seed").await.unwrap();
     tx.commit().await.unwrap();
-    let mut tx = db.tdb.begin_as(&tctx("seed-svc", ActorType::Service), &BoundPrincipal::new("seed-svc", ActorType::Service, false)).await.unwrap();
+    let mut tx =
+        db.tdb.begin_as(&tctx("seed-svc", ActorType::Service), &BoundPrincipal::new("seed-svc", ActorType::Service, false)).await.unwrap();
     let mut c002 = Uuid::nil();
-    for (no, total, cur) in [("C-001", json!(1000), "EUR"), ("C-002", json!(2500), "EUR"), ("C-003", json!(400), "EUR"), ("C-004", json!(999.99), "EUR"), ("C-005", json!(120), "EUR")] {
-        let id = ent(&mut tx, "crm", &format!("crm-{no}"), json!({"contract_no": no, "total": total, "currency": cur}), "internal", &[]).await;
+    for (no, total, cur) in [
+        ("C-001", json!(1000), "EUR"),
+        ("C-002", json!(2500), "EUR"),
+        ("C-003", json!(400), "EUR"),
+        ("C-004", json!(999.99), "EUR"),
+        ("C-005", json!(120), "EUR"),
+    ] {
+        let id =
+            ent(&mut tx, "crm", &format!("crm-{no}"), json!({"contract_no": no, "total": total, "currency": cur}), "internal", &[]).await;
         if no == "C-002" {
             c002 = id;
         }
@@ -334,7 +341,8 @@ async fn seed(db: &TestDb) -> Uuid {
         ("C-004", json!(1000.0), "EUR", vec!["finance"]),
         ("C-007", json!(310), "EUR", vec!["finance"]),
     ] {
-        ent(&mut tx, "billing", &format!("inv-{no}"), json!({"contract_no": no, "total": total, "currency": cur}), "confidential", &marks).await;
+        ent(&mut tx, "billing", &format!("inv-{no}"), json!({"contract_no": no, "total": total, "currency": cur}), "confidential", &marks)
+            .await;
     }
     tx.commit().await.unwrap();
     c002
@@ -411,7 +419,14 @@ fn obj(name: &str, fields: &[(&str, &str)]) -> ObjectSchema {
         cursor_field: None,
         fields: fields
             .iter()
-            .map(|(n, t)| FieldSchema { name: (*n).into(), label: None, data_type: (*t).into(), nullable: true, custom: false, references: vec![] })
+            .map(|(n, t)| FieldSchema {
+                name: (*n).into(),
+                label: None,
+                data_type: (*t).into(),
+                nullable: true,
+                custom: false,
+                references: vec![],
+            })
             .collect(),
         relationships: vec![],
         vendor_metadata: Value::Null,
@@ -421,7 +436,9 @@ fn obj(name: &str, fields: &[(&str, &str)]) -> ObjectSchema {
 fn kinds(findings: &Value) -> Vec<(String, String)> {
     findings
         .as_array()
-        .map(|a| a.iter().map(|f| (f["match_key"].as_str().unwrap_or("").to_string(), f["kind"].as_str().unwrap_or("").to_string())).collect())
+        .map(|a| {
+            a.iter().map(|f| (f["match_key"].as_str().unwrap_or("").to_string(), f["kind"].as_str().unwrap_or("").to_string())).collect()
+        })
         .unwrap_or_default()
 }
 
@@ -487,15 +504,8 @@ async fn reconcile_api_end_to_end() {
     bad["webhook"] = json!("https://example.invalid/hook");
     let invalid = call(&http, post.clone(), r("/rules"), Some(&fern), &[], Some(bad)).await;
     let created = call(&http, post.clone(), r("/rules"), Some(&fern), &[], Some(rule.clone())).await;
-    let yaml = http
-        .post(r("/rules"))
-        .bearer_auth(&fern)
-        .header("content-type", "application/yaml")
-        .body(RULE_YAML)
-        .send()
-        .await
-        .unwrap()
-        .status();
+    let yaml =
+        http.post(r("/rules")).bearer_auth(&fern).header("content-type", "application/yaml").body(RULE_YAML).send().await.unwrap().status();
     record(
         "RE-002-authorship",
         "an author without the billing side's marking gets 403; an analyst 403; unknown members 422 problem+json; the author seeing both sides 201 (JSON) and 201 (YAML)",
@@ -508,7 +518,10 @@ async fn reconcile_api_end_to_end() {
             && created.body["version"] == 1
             && created.body["markings"] == json!(["finance"])
             && yaml == StatusCode::CREATED,
-        format!("olga={} alice={} invalid={} created={} {} yaml={yaml}", by_olga.status, by_alice.status, invalid.status, created.status, created.body),
+        format!(
+            "olga={} alice={} invalid={} created={} {} yaml={yaml}",
+            by_olga.status, by_alice.status, invalid.status, created.status, created.body
+        ),
     );
 
     // RE-003 hidden == missing for rules.
@@ -527,7 +540,10 @@ async fn reconcile_api_end_to_end() {
             && olga_get.body["detail"] == missing.body["detail"]
             && olga_list.body["items"].as_array().is_some_and(Vec::is_empty)
             && olga_run.status == StatusCode::NOT_FOUND,
-        format!("olga={} beth={} missing={} list={} run={}", olga_get.status, beth_get.status, missing.status, olga_list.body, olga_run.status),
+        format!(
+            "olga={} beth={} missing={} list={} run={}",
+            olga_get.status, beth_get.status, missing.status, olga_list.body, olga_run.status
+        ),
     );
 
     // RE-004 golden findings for a reader of both sides.
@@ -574,7 +590,10 @@ async fn reconcile_api_end_to_end() {
             && !mentions_hidden(&finn_own.body)
             && fern_view.status == StatusCode::OK
             && fern_view.body["findings_count"] == 4,
-        format!("finn_run={} findings={} own={} {} fern={}", finn_run.status, finn_findings.status, finn_own.status, finn_own.body["counts"], fern_view.status),
+        format!(
+            "finn_run={} findings={} own={} {} fern={}",
+            finn_run.status, finn_findings.status, finn_own.status, finn_own.body["counts"], fern_view.status
+        ),
     );
 
     // RE-006 fix proposals are M5 drafts: never applied directly, never approved by the proposer.
@@ -600,10 +619,24 @@ async fn reconcile_api_end_to_end() {
     let fix_again = call(&http, post.clone(), r(&format!("/findings/{fid}/propose-fix")), Some(&fern), &[], None).await;
     let did = fix.body["draft_id"].as_str().unwrap_or_default().to_string();
     let mid = total_of(&db, c002).await;
-    let self_appr =
-        call(&http, post.clone(), format!("{api}/api/v1/agents/drafts/{did}/decision"), Some(&fern), &[], Some(json!({"decision": "approve", "version": 1}))).await;
-    let bob_appr =
-        call(&http, post.clone(), format!("{api}/api/v1/agents/drafts/{did}/decision"), Some(&bob), &[], Some(json!({"decision": "approve", "version": 1}))).await;
+    let self_appr = call(
+        &http,
+        post.clone(),
+        format!("{api}/api/v1/agents/drafts/{did}/decision"),
+        Some(&fern),
+        &[],
+        Some(json!({"decision": "approve", "version": 1})),
+    )
+    .await;
+    let bob_appr = call(
+        &http,
+        post.clone(),
+        format!("{api}/api/v1/agents/drafts/{did}/decision"),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "approve", "version": 1})),
+    )
+    .await;
     m5.run_until_idle(alpha, 5).await.unwrap();
     let after = total_of(&db, c002).await;
     record(
@@ -632,8 +665,19 @@ async fn reconcile_api_end_to_end() {
         .unwrap()
         .manifest;
     let connector_id = manifest.connector.clone();
-    let syn = Arc::new(Synthetic { manifest, objects: Mutex::new(vec![obj("Contract", &[("Id", "id"), ("Number", "string"), ("Amount", "string")])]) });
-    let src = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(json!({"name": "crm", "connector_id": connector_id, "interval_seconds": 300}))).await;
+    let syn = Arc::new(Synthetic {
+        manifest,
+        objects: Mutex::new(vec![obj("Contract", &[("Id", "id"), ("Number", "string"), ("Amount", "string")])]),
+    });
+    let src = call(
+        &http,
+        post.clone(),
+        r("/discovery/sources"),
+        Some(&fern),
+        &[],
+        Some(json!({"name": "crm", "connector_id": connector_id, "interval_seconds": 300})),
+    )
+    .await;
     let fin_src = call(
         &http,
         post.clone(),
@@ -643,10 +687,21 @@ async fn reconcile_api_end_to_end() {
         Some(json!({"name": "billing_sys", "connector_id": connector_id, "interval_seconds": 300, "markings": ["finance"], "classification": "confidential"})),
     )
     .await;
-    let too_fast = call(&http, post.clone(), r("/discovery/sources"), Some(&fern), &[], Some(json!({"name": "fast", "connector_id": connector_id, "interval_seconds": 5}))).await;
+    let too_fast = call(
+        &http,
+        post.clone(),
+        r("/discovery/sources"),
+        Some(&fern),
+        &[],
+        Some(json!({"name": "fast", "connector_id": connector_id, "interval_seconds": 5})),
+    )
+    .await;
     let runner = DiscoveryRunner::new(db.tdb.clone(), Arc::new(Provider(syn.clone())), "discovery-runner");
     let first = runner.tick(alpha, 10).await.unwrap();
-    *syn.objects.lock().unwrap() = vec![obj("Contract", &[("Id", "id"), ("Number", "string"), ("Amount", "string"), ("Region", "string")]), obj("Invoice", &[("Id", "id")])];
+    *syn.objects.lock().unwrap() = vec![
+        obj("Contract", &[("Id", "id"), ("Number", "string"), ("Amount", "string"), ("Region", "string")]),
+        obj("Invoice", &[("Id", "id")]),
+    ];
     sqlx::query("UPDATE axiom.discovery_sources SET next_due_at = now() - interval '1 second' WHERE tenant_id = $1::uuid")
         .bind(T_ALPHA)
         .execute(&db.admin)
@@ -668,7 +723,9 @@ async fn reconcile_api_end_to_end() {
             && second.iter().any(|x| x.source == "crm" && x.status == "drift")
             && drift.status == StatusCode::OK
             && drift.body["items"].as_array().is_some_and(|a| a.len() == 2)
-            && feed.body["items"].as_array().is_some_and(|a| a.iter().all(|i| i["label"] == "FACT" && i["source"] == "crm") && a.len() == 2)
+            && feed.body["items"]
+                .as_array()
+                .is_some_and(|a| a.iter().all(|i| i["label"] == "FACT" && i["source"] == "crm") && a.len() == 2)
             && olga_fin.status == StatusCode::NOT_FOUND
             && olga_update.status == StatusCode::OK
             && alice_update.status == StatusCode::FORBIDDEN,
@@ -713,9 +770,12 @@ async fn reconcile_api_end_to_end() {
     let other = call(&http, get.clone(), r(&format!("/migrations/plans/{pid}")), Some(&fern), &[], None).await;
     let mut bad_spec = spec.clone();
     bad_spec["mappings"][0]["fields"][0]["source"] = json!("NoSuchField");
-    let invalid_plan = call(&http, post.clone(), r("/migrations/plans"), Some(&olga), &[], Some(json!({"source": "crm", "spec": bad_spec}))).await;
-    let actions: Vec<String> =
-        plan.body["report"]["diff"].as_array().map(|a| a.iter().map(|d| d["action"].as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
+    let invalid_plan =
+        call(&http, post.clone(), r("/migrations/plans"), Some(&olga), &[], Some(json!({"source": "crm", "spec": bad_spec}))).await;
+    let actions: Vec<String> = plan.body["report"]["diff"]
+        .as_array()
+        .map(|a| a.iter().map(|d| d["action"].as_str().unwrap_or("").to_string()).collect())
+        .unwrap_or_default();
     record(
         "RE-008-migration-dry-run",
         "201 with order, row diff (C-001 unchanged-or-update against the visible CRM record, duplicate key error, conversion error, create) and quality; execution not available; no entity written; only the author reads the plan; a field missing from the snapshot is 422",
@@ -731,7 +791,10 @@ async fn reconcile_api_end_to_end() {
             && own.status == StatusCode::OK
             && other.status == StatusCode::NOT_FOUND
             && invalid_plan.status == StatusCode::UNPROCESSABLE_ENTITY,
-        format!("plan={} {} own={} other={} invalid={} {}", plan.status, plan.body, own.status, other.status, invalid_plan.status, invalid_plan.body),
+        format!(
+            "plan={} {} own={} other={} invalid={} {}",
+            plan.status, plan.body, own.status, other.status, invalid_plan.status, invalid_plan.body
+        ),
     );
 
     // RE-009 audit: denials and lifecycle operations are recorded.

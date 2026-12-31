@@ -28,7 +28,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const SUITE: &str = "reconcile-pg";
-const CONTROLS: &[&str] = &["DIRECTIVE-M7-AUTOMATION", "SOC2-CC6.1", "SOC2-CC7.2", "SOC2-CC8.1", "ISO27001-A.5.15", "ISO27001-A.8.2", "OWASP-A01"];
+const CONTROLS: &[&str] =
+    &["DIRECTIVE-M7-AUTOMATION", "SOC2-CC6.1", "SOC2-CC7.2", "SOC2-CC8.1", "ISO27001-A.5.15", "ISO27001-A.8.2", "OWASP-A01"];
 
 fn record(id: &str, expected: &str, ok: bool, actual: String) {
     Evidence::new(SUITE, id).controls(CONTROLS).expected(expected).outcome(ok, actual.clone());
@@ -121,7 +122,8 @@ async fn setup() -> Env {
     let mut ids = BTreeMap::new();
     let crm = [("C-001", json!(1000), "EUR"), ("C-002", json!(2500), "EUR"), ("C-003", json!(400), "EUR"), ("C-005", json!(120), "EUR")];
     for (no, total, cur) in crm {
-        let id = ent(&mut tx, "crm", &format!("crm-{no}"), json!({"contract_no": no, "total": total, "currency": cur}), "internal", &[]).await;
+        let id =
+            ent(&mut tx, "crm", &format!("crm-{no}"), json!({"contract_no": no, "total": total, "currency": cur}), "internal", &[]).await;
         ids.insert(format!("crm:{no}"), id);
     }
     let billing = [
@@ -131,7 +133,15 @@ async fn setup() -> Env {
         ("C-007", json!(310), "EUR", vec!["finance"]),
     ];
     for (no, total, cur, marks) in billing {
-        let id = ent(&mut tx, "billing", &format!("inv-{no}"), json!({"contract_no": no, "total": total, "currency": cur}), "confidential", &marks).await;
+        let id = ent(
+            &mut tx,
+            "billing",
+            &format!("inv-{no}"),
+            json!({"contract_no": no, "total": total, "currency": cur}),
+            "confidential",
+            &marks,
+        )
+        .await;
         ids.insert(format!("billing:{no}"), id);
     }
     tx.commit().await.unwrap();
@@ -233,7 +243,12 @@ async fn rp_001_reader_scoped_records_and_runs() {
     let rr = runs::get(&mut tx, run.id).await.unwrap();
     let recs = records::side(&mut tx, &reader(other, "fern", &["finance", "legal"]), None, "service_contract", "billing").await.unwrap();
     let _ = tx.rollback().await;
-    record("RP-005-tenant-isolation", "other tenant: no rules, no run, no records", r.is_empty() && rr.is_none() && recs.is_empty(), format!("{} {:?} {}", r.len(), rr.is_some(), recs.len()));
+    record(
+        "RP-005-tenant-isolation",
+        "other tenant: no rules, no run, no records",
+        r.is_empty() && rr.is_none() && recs.is_empty(),
+        format!("{} {:?} {}", r.len(), rr.is_some(), recs.len()),
+    );
 }
 
 #[derive(Debug)]
@@ -279,7 +294,14 @@ fn obj(name: &str, fields: &[(&str, &str)]) -> ObjectSchema {
         cursor_field: None,
         fields: fields
             .iter()
-            .map(|(n, t)| FieldSchema { name: (*n).into(), label: None, data_type: (*t).into(), nullable: true, custom: false, references: vec![] })
+            .map(|(n, t)| FieldSchema {
+                name: (*n).into(),
+                label: None,
+                data_type: (*t).into(),
+                nullable: true,
+                custom: false,
+                references: vec![],
+            })
             .collect(),
         relationships: vec![],
         vendor_metadata: Value::Null,
@@ -303,7 +325,13 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
     let mut tx = as_human(&env.db, env.t, "olga").await;
     let src = discovery::create_source(
         &mut tx,
-        &NewSource { name: "crm".into(), connector_id: connector_id.clone(), interval_seconds: 300, classification: Classification::Internal, markings: BTreeSet::new() },
+        &NewSource {
+            name: "crm".into(),
+            connector_id: connector_id.clone(),
+            interval_seconds: 300,
+            classification: Classification::Internal,
+            markings: BTreeSet::new(),
+        },
         "olga",
     )
     .await
@@ -320,17 +348,21 @@ async fn rp_006_scheduled_read_only_discovery_and_drift() {
     sqlx::query("UPDATE axiom.discovery_sources SET next_due_at = now() - interval '1 second'").execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
     let second = runner.tick(env.t, 10).await.unwrap();
-    *syn.objects.lock().unwrap() = vec![obj("Contract", &[("Id", "id"), ("Number", "string"), ("Amount", "string"), ("Region", "string")]), obj("Invoice", &[("Id", "id")])];
+    *syn.objects.lock().unwrap() = vec![
+        obj("Contract", &[("Id", "id"), ("Number", "string"), ("Amount", "string"), ("Region", "string")]),
+        obj("Invoice", &[("Id", "id")]),
+    ];
     let mut tx = as_service(&env.db, env.t).await;
     sqlx::query("UPDATE axiom.discovery_sources SET next_due_at = now() - interval '1 second'").execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
     let third = runner.tick(env.t, 10).await.unwrap();
     let mut tx = as_service(&env.db, env.t).await;
     let drift = discovery::drift_rows(&mut tx, "crm", 10).await.unwrap();
-    let events: Vec<(String,)> = sqlx::query_as("SELECT event_type FROM axiom.outbox_events WHERE aggregate_type = 'discovery_source' ORDER BY created_at")
-        .fetch_all(tx.conn())
-        .await
-        .unwrap();
+    let events: Vec<(String,)> =
+        sqlx::query_as("SELECT event_type FROM axiom.outbox_events WHERE aggregate_type = 'discovery_source' ORDER BY created_at")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
     let snaps: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.discovery_snapshots").fetch_one(tx.conn()).await.unwrap();
     let _ = tx.rollback().await;
     let calls = syn.calls.lock().unwrap().clone();
@@ -370,7 +402,8 @@ async fn rp_007_migration_existing_is_reader_scoped() {
     let def = ontology();
     let mut tx = as_human(&env.db, env.t, "olga").await;
     let keys: BTreeSet<String> = ["C-001", "C-002", "C-999"].iter().map(|s| s.to_string()).collect();
-    let fin = migrations::existing(&mut tx, &reader(env.t, "finn", &["finance"]), &def, "service_contract", "contract_no", &keys).await.unwrap();
+    let fin =
+        migrations::existing(&mut tx, &reader(env.t, "finn", &["finance"]), &def, "service_contract", "contract_no", &keys).await.unwrap();
     let none = migrations::existing(&mut tx, &reader(env.t, "olga", &[]), &def, "service_contract", "contract_no", &keys).await.unwrap();
     let _ = tx.rollback().await;
     // finn sees crm C-001, C-002 and billing C-001 (C-002's invoice is legal-marked); olga sees crm only.
