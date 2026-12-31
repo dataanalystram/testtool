@@ -845,8 +845,8 @@ async fn demo_e2e_18_business_scenario() {
     let repolled = auto.poll_insights(alpha, Utc::now()).await.unwrap();
     auto.run_until_idle(alpha, 5).await.unwrap();
     let runs = get(&http, aut("/runs"), &tk.olga).await;
-    let run = items(&runs).into_iter().find(|r| r["workflow_id"] == json!(WORKFLOW)).unwrap_or(Value::Null);
-    let run_id = s(&run["id"]);
+    let run_id = polled.created.first().map(Uuid::to_string).unwrap_or_default();
+    let listed = items(&runs).iter().any(|r| s(&r["id"]) == run_id && r["workflow"] == json!(WORKFLOW));
     let view = get(&http, aut(&format!("/runs/{run_id}")), &tk.olga).await;
     let did = s(&view.body["steps"][0]["draft_id"]);
     let wf_a = get(&http, aut(&format!("/workflows/{WORKFLOW}")), &tk.alice).await;
@@ -867,6 +867,7 @@ async fn demo_e2e_18_business_scenario() {
             && publish.status == StatusCode::OK
             && polled.created.len() == 1
             && repolled.created.is_empty()
+            && listed
             && view.status == StatusCode::OK
             && view.body["status"] == json!("waiting_for_approval")
             && !did.is_empty(),
