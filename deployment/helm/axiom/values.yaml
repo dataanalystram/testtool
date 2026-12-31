@@ -97,7 +97,7 @@ networkPolicy:
   # Egress allow-lists (CIDR + port). Everything else is denied.
   database: []                 # e.g. [{ cidr: 10.20.0.5/32, port: 5432 }]
   identityProvider: []         # e.g. [{ cidr: 203.0.113.10/32, port: 443 }]
-  cloudApis: []                # e.g. Private Google Access [{ cidr: 199.36.153.8/30, port: 443 }]
+  cloudApis: []                # e.g. Private Google Access [{ cidr: 199.36.153.4/30, port: 443 }]
   dns: { namespaceLabels: { kubernetes.io/metadata.name: kube-system }, podLabels: { k8s-app: kube-dns } }
 
 podDisruptionBudget:

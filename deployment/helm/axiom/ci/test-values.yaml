@@ -26,4 +26,4 @@ ingress:
 networkPolicy:
   database: [{ cidr: 10.20.0.5/32, port: 5432 }]
   identityProvider: [{ cidr: 203.0.113.10/32, port: 443 }]
-  cloudApis: [{ cidr: 199.36.153.8/30, port: 443 }]
+  cloudApis: [{ cidr: 199.36.153.4/30, port: 443 }]
