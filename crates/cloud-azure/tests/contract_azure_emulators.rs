@@ -21,7 +21,7 @@ use axiom_cloud::{CloudError, ObjectStorageProvider, PutOptions};
 use axiom_cloud_azure::{Auth, BlobStore, KeyVaultEnvelope, KeyVaultSecrets, StorageQueue, account_sas};
 use axiom_evidence::Target;
 use bytes::Bytes;
-use common::{Gap, extra, report, single};
+use common::{Gap, report, single};
 
 const FLOCI_LIMITS: &str =
     "floci-az 0.20.0 emulator: credentials not verified, RBAC/access policies stored not enforced, software keys; functional evidence only";
@@ -105,22 +105,60 @@ async fn blob_contract_on_azurite() {
     let r = contract::object_storage(&store, &container, &env("azure-blob-azurite", "azurite-3.38.0", AZURITE_LIMITS)).await;
     report("azure", "cloud-contract-object-storage", "azure-blob-azurite", &r, NO_GAPS);
 
-    // Blob versioning probe (not part of the shared suite). Versioning is an account-level
-    // setting on Azure; if the emulator assigns no x-ms-version-id it is reported as a gap.
+}
+
+/// Blob versioning on Azurite >= 3.38.0 (Azure/Azurite#2735). Stage B starts Azurite with
+/// `--accountConfigAsJson 'axiomci:{"isBlobVersioningEnabled":true},axiomtenantb:{"isBlobVersioningEnabled":false}'`,
+/// so these are REQUIRED checks (no known gap): versioning is on for tenant A's account and off
+/// for tenant B's, which gives a negative control. Known Azurite limits (not exercised here):
+/// no version-scoped SAS, no version-level immutability, no soft-delete integration, Put Page /
+/// Append Block create no versions (docs/EMULATOR_LIMITATIONS.md).
+#[tokio::test]
+async fn blob_versioning_on_azurite() {
+    let Some(base) = var("AXIOM_TEST_AZURITE_BLOB", "cloud-azure-blob-versioning", "azure-azurite") else { return };
+    let store = BlobStore::new(&format!("{base}/{AZURITE_ACCOUNT_A}"), azurite_sas("AXIOM_TEST_AZURITE_KEY", AZURITE_ACCOUNT_A)).unwrap();
+    let container = format!("axiom-ver-{}", short_id());
+    store.create_container(&container).await.expect("create container");
     let v1 = store.put_returning_version(&container, "versioned.txt", Bytes::from_static(b"v1")).await;
     let v2 = store.put_returning_version(&container, "versioned.txt", Bytes::from_static(b"v2")).await;
-    let ok = matches!((&v1, &v2), (Ok(Some(a)), Ok(Some(b))) if a != b);
-    extra(
+    let (id1, id2) = match (&v1, &v2) {
+        (Ok(Some(a)), Ok(Some(b))) => (Some(a.clone()), Some(b.clone())),
+        _ => (None, None),
+    };
+    single(
         "azure",
         "cloud-azure-blob-versioning",
         "azure-blob-azurite",
         "AZ-VER-01-blob-version-ids",
-        ok,
+        matches!((&id1, &id2), (Some(a), Some(b)) if a != b),
         format!("v1={v1:?} v2={v2:?}"),
-        &[Gap {
-            id: "AZ-VER-01-blob-version-ids",
-            reason: "no x-ms-version-id returned: blob versioning not enabled/emulated for this account",
-        }],
+    );
+
+    let (old, cur) = match &id1 {
+        Some(id) => (store.get_version(&container, "versioned.txt", id).await, store.get_object(&container, "versioned.txt").await),
+        None => (Err(CloudError::NotFound("no version id".into())), Err(CloudError::NotFound("skipped".into()))),
+    };
+    single(
+        "azure",
+        "cloud-azure-blob-versioning",
+        "azure-blob-azurite",
+        "AZ-VER-02-previous-version-readable",
+        old.as_ref().map(|b| b.as_ref() == b"v1").unwrap_or(false) && cur.as_ref().map(|b| b.as_ref() == b"v2").unwrap_or(false),
+        format!("old={:?} current={:?}", old.as_ref().map(|b| b.len()).map_err(|e| e.to_string()), cur.as_ref().map(|b| b.len()).map_err(|e| e.to_string())),
+    );
+
+    // Negative control: tenant B's account has versioning explicitly OFF, so no version id.
+    let b = BlobStore::new(&format!("{base}/{AZURITE_ACCOUNT_B}"), azurite_sas("AXIOM_TEST_AZURITE_KEY_B", AZURITE_ACCOUNT_B)).unwrap();
+    let cb = format!("axiom-nover-{}", short_id());
+    b.create_container(&cb).await.expect("create container B");
+    let nv = b.put_returning_version(&cb, "plain.txt", Bytes::from_static(b"x")).await;
+    single(
+        "azure",
+        "cloud-azure-blob-versioning",
+        "azure-blob-azurite",
+        "AZ-VER-03-negative-control-versioning-off",
+        matches!(nv, Ok(None)),
+        format!("put on versioning-off account -> {nv:?}"),
     );
 }
 

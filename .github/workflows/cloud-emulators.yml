@@ -142,7 +142,7 @@ jobs:
 
   azure-emulators-contract:
     # Shared contract suite against floci-az 0.20.0 (Blob, Key Vault secrets + keys, Storage
-    # Queues) and Azurite 3.38.0 (Blob incl. versioning probe, Queues, BYOC account separation).
+    # Queues) and Azurite 3.38.0 (Blob incl. required versioning checks, Queues, BYOC account separation).
     # Azurite account keys are random per run; nothing secret is stored in the repository.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -170,7 +170,8 @@ jobs:
             --read-only --tmpfs /data:rw,size=256m $common \
             -e AZURITE_ACCOUNTS="axiomci:${AXIOM_TEST_AZURITE_KEY};axiomtenantb:${AXIOM_TEST_AZURITE_KEY_B}" \
             "$AZURITE_IMAGE" azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --location /data \
-            --skipApiVersionCheck --disableTelemetry
+            --skipApiVersionCheck --disableTelemetry \
+            --accountConfigAsJson 'axiomci:{"isBlobVersioningEnabled":true},axiomtenantb:{"isBlobVersioningEnabled":false}' 
       - name: Toolchain
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

@@ -314,6 +314,20 @@ impl BlobStore {
         let resp = check("blob.put", resp).await?;
         Ok(resp.headers().get("x-ms-version-id").and_then(|v| v.to_str().ok()).map(str::to_string))
     }
+
+    /// Read one specific (possibly previous) version of a blob: `GET ...?versionid=<id>`
+    /// (https://learn.microsoft.com/rest/api/storageservices/get-blob, `versionid` URI parameter,
+    /// x-ms-version 2019-12-12 or later). Requires blob versioning on the account.
+    pub async fn get_version(&self, container: &str, key: &str, version_id: &str) -> CloudResult<Bytes> {
+        validate_name("container", container, false)?;
+        validate_name("key", key, true)?;
+        if version_id.is_empty() || version_id.len() > 64 || version_id.chars().any(|c| c.is_control()) {
+            return Err(CloudError::InvalidArgument("invalid blob version id".into()));
+        }
+        let path = format!("{}?versionid={}", Self::path(container, key), pct(version_id, false));
+        let resp = self.c.req(reqwest::Method::GET, &path).await?.send().await.map_err(|e| map_reqwest("blob.getVersion", e))?;
+        check("blob.getVersion", resp).await?.bytes().await.map_err(|e| map_reqwest("blob.getVersion(body)", e))
+    }
 }
 
 #[async_trait]
