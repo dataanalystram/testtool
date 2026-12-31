@@ -1,0 +1,22 @@
+# Interface version register (owner: INT)
+
+| Interface | Version | Defined in | Snapshot / spec | Status | Since |
+|---|---|---|---|---|---|
+| Shared contracts (`axiom-contracts`) | **0.1.0** | `crates/contracts` | `crates/contracts/schema/contracts.schema.json` (61 schemas) | PR #4 | 2026-12-30 |
+| HTTP API | v1 (`x-axiom-api-version: 1`, `/api/v1`) | `axiom_contracts::api` | RFC 9457 errors | PR #4 (API crate on PR #3) | 2026-12-30 |
+| Connector manifest | `manifest_version` x.y.z per manifest | `schemas/connectors/manifest.schema.json` | mirrored by `axiom_contracts::connectors` | main | M0 |
+| Event envelope | v1 (implicit) | `axiom_events::EventEnvelope` | mirrored by `axiom_contracts::EventEnvelope` (+ optional `payload_schema`) | main | M0 |
+| Evidence record | v1 (implicit) | `axiom_evidence::EvidenceRecord`, `compliance/evidence/evidence.schema.json` | mirrored | main | M0 |
+| Audit canonical form | v1 (`axiom.audit_canonical`, byte-identical Rust `canonical`) | `crates/audit`, migration 20261230000004 | — | main | M0 |
+| Tenant binding token | `v1.` prefix | `crates/tenancy` (`TenantBinder::mint`) | — | main; R1 transaction-bound variant on PR #3 | M0 |
+| Permit binding | M0.1 | `axiom_authorization::PermitBinding` (PR #3) | mirrored by `axiom_contracts::PermitBinding` | open | — |
+| Cloud provider traits | M0/§3 | `crates/cloud` | `axiom_cloud::contract` suite | main | PR #2 |
+
+## Change log — `axiom-contracts`
+
+| Version | Date | Change | Breaking | PR |
+|---|---|---|---|---|
+| 0.1.0 | 2026-12-30 | Initial contract set (see `CONTRACTS.md`) | — | #4 |
+
+Bump rules: additive → MINOR; breaking → MAJOR (MINOR while 0.x). Doc-comment-only changes
+regenerate the snapshot but need no bump (the guard ignores `description`/`title`).

@@ -1,0 +1,298 @@
+# Integration guards (owner: workstream INT, axiom-int). Cheap structural checks that keep
+# parallel workstreams from colliding. Third-party actions pinned by full commit SHA.
+#
+#   migrations        migration versions unique, inside a reserved block, listed in the register
+#   test-impls        no `test-impls` feature reachable from a production (non-dev) graph
+#   contracts         contract crate fmt/lock/snapshot are current; schema change => version bump
+#   skip-report       after ci-stage-a: a required (local) check reported `skipped` fails when
+#                     AXIOM_REQUIRE_INTEGRATION=1; passed / failed / skipped are counted separately
+name: integration-guards
+
+on:
+  push:
+    branches: ["main", "integration/**"]
+  pull_request:
+  workflow_run:
+    workflows: ["ci-stage-a"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  migrations:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Migration versions unique, in reserved blocks, registered
+        shell: python
+        run: |
+          import pathlib, re, sys
+          # Reserved blocks (docs/integration/MIGRATION_REGISTER.md). Inclusive ranges.
+          blocks = {
+              "A (security, King)": (20261230000000, 20261231999999),
+              "INT (contracts)": (20270101000000, 20270101009999),
+              "C (ontology)": (20270102000000, 20270102009999),
+              "D (connectors)": (20270103000000, 20270103009999),
+              "E (catalog)": (20270104000000, 20270104009999),
+              "F (intelligence)": (20270105000000, 20270105009999),
+              "G (agentic)": (20270106000000, 20270106009999),
+              "H (outcomes)": (20270107000000, 20270107009999),
+              "I (automation)": (20270108000000, 20270108009999),
+              "K (assurance)": (20270109000000, 20270109009999),
+              "B (cloud)": (20270110000000, 20270110009999),
+          }
+          register = pathlib.Path("docs/integration/MIGRATION_REGISTER.md")
+          registered = register.read_text() if register.exists() else ""
+          errors, seen = [], {}
+          files = sorted(pathlib.Path("migrations").glob("*.sql"))
+          for f in files:
+              m = re.fullmatch(r"(\d{14})_[a-z0-9_]+\.sql", f.name)
+              if not m:
+                  errors.append(f"{f.name}: name must be <14-digit version>_<snake_case>.sql")
+                  continue
+              v = int(m.group(1))
+              if v in seen:
+                  errors.append(f"{f.name}: version {v} duplicates {seen[v]}")
+              seen[v] = f.name
+              owner = [k for k, (lo, hi) in blocks.items() if lo <= v <= hi]
+              if not owner:
+                  errors.append(f"{f.name}: version {v} is outside every reserved block")
+              if register.exists() and m.group(1) not in registered:
+                  errors.append(f"{f.name}: not recorded in {register}")
+              print(f"{f.name}: block {owner[0] if owner else '-'}")
+          if not register.exists():
+              errors.append(f"{register} missing")
+          for e in errors:
+              print(f"::error::{e}")
+          print(f"{len(files)} migrations checked, {len(errors)} problems")
+          sys.exit(1 if errors else 0)
+
+  test-impls:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No crate enables test-impls by default or through a normal dependency
+        shell: python
+        run: |
+          import pathlib, sys, tomllib
+          errors = []
+          for p in sorted(pathlib.Path(".").glob("**/Cargo.toml")):
+              if "target" in p.parts:
+                  continue
+              t = tomllib.loads(p.read_text())
+              feats = t.get("features", {})
+              if "test-impls" in feats.get("default", []):
+                  errors.append(f"{p}: default features include test-impls")
+              for k, v in feats.items():
+                  if k != "test-impls" and any(str(x).endswith("/test-impls") for x in v):
+                      errors.append(f"{p}: feature {k!r} turns on a dependency's test-impls")
+              for section in ("dependencies", "build-dependencies"):
+                  for name, spec in t.get(section, {}).items():
+                      if isinstance(spec, dict) and "test-impls" in spec.get("features", []):
+                          errors.append(f"{p}: [{section}] {name} enables test-impls (allowed only in dev-dependencies)")
+              ws = t.get("workspace", {}).get("dependencies", {})
+              for name, spec in ws.items():
+                  if isinstance(spec, dict) and "test-impls" in spec.get("features", []):
+                      errors.append(f"{p}: [workspace.dependencies] {name} enables test-impls for every user")
+          for e in errors:
+              print(f"::error::{e}")
+          print(f"{len(errors)} problems")
+          sys.exit(1 if errors else 0)
+      - name: Toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Resolved production feature graph has no test-impls (cargo tree, no dev edges)
+        run: |
+          cargo tree --workspace --locked --target all -e normal,build,features --prefix none > tree.txt
+          if grep -n 'feature "test-impls"' tree.txt; then
+            echo "::error::test-impls is enabled in the production (non-dev) feature graph"
+            exit 1
+          fi
+          echo "no test-impls in $(wc -l < tree.txt) production feature-graph lines"
+
+  contracts:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Regenerate fmt, Cargo.lock and the contract schema snapshot
+        # Produces bootstrap.patch: everything a contributor without a local toolchain must
+        # commit. The job fails if the patch is not empty.
+        run: |
+          cargo fmt --all
+          cargo metadata --format-version 1 > /dev/null
+          AXIOM_UPDATE_CONTRACT_SNAPSHOT=1 cargo test -p axiom-contracts --test schema_snapshot \
+            || echo "::warning::snapshot not regenerated (contract crate did not build); patch holds fmt + lock only"
+          git add -N crates/contracts/schema || true
+          git diff > bootstrap.patch
+          git diff --stat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contracts-bootstrap-patch
+          path: bootstrap.patch
+          if-no-files-found: error
+      - name: Fail if fmt, Cargo.lock or the snapshot were stale
+        run: |
+          if [ -s bootstrap.patch ]; then
+            echo "::error::fmt / Cargo.lock / contract snapshot out of date: apply artifact contracts-bootstrap-patch"
+            exit 1
+          fi
+      - name: Contract tests
+        run: cargo test -p axiom-contracts --locked
+      - name: Schema change requires a CONTRACTS_VERSION bump (semver)
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        shell: python
+        run: |
+          import json, os, re, subprocess, sys, tomllib
+          SNAP = "crates/contracts/schema/contracts.schema.json"
+          lib = open("crates/contracts/src/lib.rs").read()
+          const = re.search(r'pub const CONTRACTS_VERSION: &str = "([^"]+)";', lib).group(1)
+          crate = tomllib.loads(open("crates/contracts/Cargo.toml").read())["package"]["version"]
+          head = json.load(open(SNAP))
+          errors = []
+          if not (const == crate == head["contracts_version"]):
+              errors.append(f"version mismatch: CONTRACTS_VERSION={const} Cargo.toml={crate} snapshot={head['contracts_version']}")
+          base_ref = os.environ.get("BASE_REF") or ""
+          base = None
+          if base_ref and not set(base_ref) <= {"0"}:
+              r = subprocess.run(["git", "show", f"{base_ref}:{SNAP}"], capture_output=True, text=True)
+              if r.returncode == 0:
+                  base = json.loads(r.stdout)
+          def ver(s):
+              return tuple(int(x) for x in s.split("."))
+          def strip(x):
+              # Doc-comment edits (description/title) are not contract changes.
+              if isinstance(x, dict):
+                  return {k: strip(v) for k, v in x.items() if k not in ("description", "title")}
+              if isinstance(x, list):
+                  return [strip(v) for v in x]
+              return x
+          def props(schema):
+              out = {}
+              for name, s in schema.get("schemas", {}).items():
+                  out[name] = (set(s.get("properties", {})), set(s.get("required", [])))
+              return out
+          if base is None:
+              print("no base snapshot: first contract version, nothing to compare")
+          elif strip(base["schemas"]) != strip(head["schemas"]):
+              bv, hv = ver(base["contracts_version"]), ver(head["contracts_version"])
+              if hv <= bv:
+                  errors.append(f"contract schema changed but version {head['contracts_version']} is not above {base['contracts_version']}")
+              bp, hp = props(base), props(head)
+              breaking = [f"type {n} removed" for n in bp if n not in hp]
+              for n in bp.keys() & hp.keys():
+                  breaking += [f"{n}.{f} removed" for f in bp[n][0] - hp[n][0]]
+                  breaking += [f"{n}.{f} newly required" for f in hp[n][1] - bp[n][1]]
+              if breaking:
+                  # Breaking: MAJOR bump, or MINOR bump while 0.x.
+                  need = (bv[0] + 1, 0, 0) if bv[0] > 0 else (0, bv[1] + 1, 0)
+                  if hv < need:
+                      errors.append(f"breaking contract change ({'; '.join(breaking)}) needs version >= {'.'.join(map(str, need))}")
+              print(f"schema changed {base['contracts_version']} -> {head['contracts_version']}; breaking: {breaking or 'none'}")
+          else:
+              print("contract schema unchanged")
+          for e in errors:
+              print(f"::error::{e}")
+          sys.exit(1 if errors else 0)
+
+  skip-report:
+    # Runs after ci-stage-a finishes, on its JUnit + evidence artifact (treated as untrusted data:
+    # parsed only, never executed). No checkout of PR code, read-only token.
+    if: github.event_name == 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      AXIOM_REQUIRE_INTEGRATION: "1"
+    steps:
+      - name: Download ci-stage-a evidence artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p art
+          gh run download "$RUN_ID" --repo "$REPO" --name evidence-stage-a --dir art || echo "no evidence-stage-a artifact on run $RUN_ID"
+          find art -type f | head -50
+      - name: Passed / failed / skipped (skip is never a pass)
+        shell: python
+        run: |
+          import glob, json, os, sys, xml.etree.ElementTree as ET
+          require = os.environ.get("AXIOM_REQUIRE_INTEGRATION") == "1"
+          passed = failed = skipped = 0
+          required_skips = []
+          for path in glob.glob("art/**/junit.xml", recursive=True):
+              for tc in ET.parse(path).getroot().iter("testcase"):
+                  name = f"{tc.get('classname')}::{tc.get('name')}"
+                  if tc.find("skipped") is not None:
+                      skipped += 1
+                      required_skips.append(f"junit {name}")
+                  elif tc.find("failure") is not None or tc.find("error") is not None:
+                      failed += 1
+                  else:
+                      passed += 1
+          # Known, reviewed skips of local checks: suite/test_id -> reason. Keep short; every
+          # entry names its exit condition.
+          ALLOW = {
+              "selftest/EVD-002": "self-test of the evidence harness's skipped path (permanent)",
+              "pool-isolation/PI-005-pgbouncer-transaction-mode": "no PgBouncer in Stage A on main; remove when PR #3 adds it",
+          }
+          ev = {"pass": 0, "fail": 0, "skipped": 0}
+          allowed = []
+          for path in glob.glob("art/**/*.jsonl", recursive=True):
+              for line in open(path, encoding="utf-8"):
+                  line = line.strip()
+                  if not line:
+                      continue
+                  try:
+                      r = json.loads(line)
+                  except json.JSONDecodeError:
+                      continue
+                  st = r.get("status")
+                  if st in ev:
+                      ev[st] += 1
+                  if st == "skipped":
+                      rid = f"evidence {r.get('suite')}/{r.get('test_id')} [{r.get('target')}]: {(r.get('limitations') or '')[:100]}"
+                      # Stage A has PostgreSQL and Keycloak: a skipped LOCAL check is a missing
+                      # required dependency. Emulator/real-cloud checks are Stage B's job.
+                      key = f"{r.get('suite')}/{r.get('test_id')}"
+                      if key in ALLOW:
+                          allowed.append(f"{rid} (allowlisted: {ALLOW[key]})")
+                      else:
+                          (required_skips if r.get("target") == "local" else allowed).append(rid)
+          print(f"JUnit: {passed} passed, {failed} failed, {skipped} skipped")
+          print(f"Evidence: {ev['pass']} passed, {ev['fail']} failed, {ev['skipped']} skipped")
+          for a in allowed:
+              print(f"allowed skip (not required in Stage A): {a}")
+          for s in required_skips:
+              print(f"::error::required check skipped: {s}")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a") as f:
+                  f.write(f"| source | passed | failed | skipped |\n|---|---|---|---|\n")
+                  f.write(f"| junit | {passed} | {failed} | {skipped} |\n| evidence | {ev['pass']} | {ev['fail']} | {ev['skipped']} |\n")
+                  f.write(f"\nRequired skips: {len(required_skips)}; allowed (emulator/real) skips: {len(allowed)}\n")
+          sys.exit(1 if (require and required_skips) else 0)

@@ -1,0 +1,5196 @@
+{
+  "contracts_version": "0.1.0",
+  "schemas": {
+    "ActionTypeDef": {
+      "$defs": {
+        "DataType": {
+          "description": "Property value type.",
+          "oneOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "string",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "integer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "decimal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "boolean",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "enum",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "values"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "entity_ref",
+                  "type": "string"
+                },
+                "object_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "object_type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "kind": {
+                  "const": "array",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "ParameterDef": {
+          "description": "A typed parameter of an action or function.",
+          "properties": {
+            "data_type": {
+              "$ref": "#/$defs/DataType"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "required": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "data_type"
+          ],
+          "type": "object"
+        },
+        "Verb": {
+          "description": "Action verb. Same strings as `axiom_authorization::Verb`.",
+          "enum": [
+            "read",
+            "list",
+            "create",
+            "update",
+            "delete",
+            "export",
+            "execute",
+            "approve",
+            "administer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "An action type: a governed operation on objects of one type. Executing it always requires an\nauthorization decision for (`verb`, `object_type`) and, when `requires_approval`, a recorded\nhuman approval.",
+      "properties": {
+        "api_name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "function": {
+          "description": "Api name of the function implementing the action, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "object_type": {
+          "type": "string"
+        },
+        "parameters": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ParameterDef"
+          },
+          "type": "array"
+        },
+        "requires_approval": {
+          "default": false,
+          "type": "boolean"
+        },
+        "verb": {
+          "$ref": "#/$defs/Verb"
+        }
+      },
+      "required": [
+        "api_name",
+        "display_name",
+        "object_type",
+        "verb"
+      ],
+      "title": "ActionTypeDef",
+      "type": "object"
+    },
+    "AgentTool": {
+      "$defs": {
+        "Classification": {
+          "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "type": "string"
+        },
+        "ToolCapability": {
+          "description": "What a tool can do, coarsest first. Anything above `read` is mutating.",
+          "oneOf": [
+            {
+              "const": "read",
+              "description": "Reads data the caller may see.",
+              "type": "string"
+            },
+            {
+              "const": "propose",
+              "description": "Proposes a change for human approval; changes nothing itself.",
+              "type": "string"
+            },
+            {
+              "const": "write",
+              "description": "Changes data inside Axiom.",
+              "type": "string"
+            },
+            {
+              "const": "execute",
+              "description": "Acts on an external system (connector write-back, workflow step).",
+              "type": "string"
+            },
+            {
+              "const": "admin",
+              "description": "Administrative change (policy, configuration).",
+              "type": "string"
+            }
+          ]
+        },
+        "Verb": {
+          "description": "Action verb. Same strings as `axiom_authorization::Verb`.",
+          "enum": [
+            "read",
+            "list",
+            "create",
+            "update",
+            "delete",
+            "export",
+            "execute",
+            "approve",
+            "administer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A tool exposed to agents (MCP or internal).",
+      "properties": {
+        "capability": {
+          "$ref": "#/$defs/ToolCapability"
+        },
+        "description": {
+          "type": "string"
+        },
+        "input_schema": {
+          "description": "JSON Schema of the input."
+        },
+        "max_classification": {
+          "$ref": "#/$defs/Classification",
+          "description": "Highest classification of data the tool may return or touch."
+        },
+        "name": {
+          "description": "`^[a-z][a-z0-9_]*$`; the authorization resource type is `tool:<name>`.",
+          "type": "string"
+        },
+        "output_schema": {
+          "description": "JSON Schema of the output."
+        },
+        "requires_approval": {
+          "default": false,
+          "description": "Mutating tools default to requiring a recorded human approval.",
+          "type": "boolean"
+        },
+        "verb": {
+          "$ref": "#/$defs/Verb",
+          "description": "Verb checked against `tool:<name>`."
+        },
+        "version": {
+          "description": "Semver of the tool contract.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "description",
+        "capability",
+        "verb",
+        "max_classification",
+        "input_schema",
+        "output_schema"
+      ],
+      "title": "AgentTool",
+      "type": "object"
+    },
+    "ApiVersion": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Supported API versions.",
+      "enum": [
+        "1"
+      ],
+      "title": "ApiVersion",
+      "type": "string"
+    },
+    "AuditDecision": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Same strings as `axiom_audit::Decision`.",
+      "enum": [
+        "allow",
+        "deny",
+        "not_applicable"
+      ],
+      "title": "AuditDecision",
+      "type": "string"
+    },
+    "AuditOutcome": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Same strings as `axiom_audit::Outcome`.",
+      "enum": [
+        "success",
+        "failure",
+        "error",
+        "denied"
+      ],
+      "title": "AuditOutcome",
+      "type": "string"
+    },
+    "AuditRecord": {
+      "$defs": {
+        "AuditDecision": {
+          "description": "Same strings as `axiom_audit::Decision`.",
+          "enum": [
+            "allow",
+            "deny",
+            "not_applicable"
+          ],
+          "type": "string"
+        },
+        "AuditOutcome": {
+          "description": "Same strings as `axiom_audit::Outcome`.",
+          "enum": [
+            "success",
+            "failure",
+            "error",
+            "denied"
+          ],
+          "type": "string"
+        },
+        "PrincipalKind": {
+          "description": "Kind of principal. Same strings as `axiom_tenancy::ActorType` and (minus `system`)\n`axiom_authorization::SubjectKind`.",
+          "enum": [
+            "human",
+            "service",
+            "agent",
+            "workload",
+            "system"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One hash-chained audit record.",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "actor_id": {
+          "type": "string"
+        },
+        "actor_type": {
+          "$ref": "#/$defs/PrincipalKind"
+        },
+        "approval_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "correlation_id": {
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/AuditDecision"
+        },
+        "decision_policy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "evidence_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hash": {
+          "description": "Hex SHA-256 chain hash of this record (`sha256(prev_hash || canonical)`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/AuditOutcome"
+        },
+        "prev_state_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_type": {
+          "type": "string"
+        },
+        "result_state_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seq": {
+          "description": "Per-tenant chain position, assigned by the database.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "seq",
+        "event_id",
+        "occurred_at",
+        "actor_id",
+        "actor_type",
+        "resource_type",
+        "action",
+        "decision",
+        "correlation_id",
+        "outcome"
+      ],
+      "title": "AuditRecord",
+      "type": "object"
+    },
+    "AuthzAction": {
+      "$defs": {
+        "Verb": {
+          "description": "Action verb. Same strings as `axiom_authorization::Verb`.",
+          "enum": [
+            "read",
+            "list",
+            "create",
+            "update",
+            "delete",
+            "export",
+            "execute",
+            "approve",
+            "administer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "What is being done: a verb on a resource type (`entity`, `object_type`, `tool:<name>`, ...).",
+      "properties": {
+        "resource_type": {
+          "type": "string"
+        },
+        "verb": {
+          "$ref": "#/$defs/Verb"
+        }
+      },
+      "required": [
+        "verb",
+        "resource_type"
+      ],
+      "title": "AuthzAction",
+      "type": "object"
+    },
+    "AuthzDecision": {
+      "$defs": {
+        "AuthzReason": {
+          "description": "Decision reason. Same strings as `axiom_authorization::Reason`; a reason added there later\ndeserializes as `unknown` here until the contract is bumped.",
+          "enum": [
+            "allowed",
+            "no_matching_grant",
+            "explicit_deny",
+            "cross_tenant_denied",
+            "policy_tenant_mismatch",
+            "clearance_exceeded",
+            "field_not_permitted",
+            "agent_unknown",
+            "agent_suspended",
+            "agent_action_not_allowed",
+            "agent_tool_not_allowed",
+            "agent_classification_exceeded",
+            "agent_read_only",
+            "approval_required",
+            "delegator_denied",
+            "delegation_depth_exceeded",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "Obligations": {
+          "description": "Obligations the executing code must honour.",
+          "properties": {
+            "dry_run_only": {
+              "default": false,
+              "description": "Execute as a dry run only (no side effects may commit).",
+              "type": "boolean"
+            },
+            "visible_fields": {
+              "description": "`None` means every requested field is visible.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "uniqueItems": true
+            }
+          },
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A decision made by `axiom-authorization`, in wire form.\n\n`matched` names policy rules and is for audit and internal diagnostics only: it must never be\nreturned to an API client (use [`crate::ErrorResponse::forbidden`]).",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "matched": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "obligations": {
+          "$ref": "#/$defs/Obligations",
+          "default": {
+            "dry_run_only": false
+          }
+        },
+        "policy_version": {
+          "description": "Version of the tenant policy the decision was made under (M0.1 permits carry it).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/AuthzReason"
+        }
+      },
+      "required": [
+        "allowed",
+        "reason"
+      ],
+      "title": "AuthzDecision",
+      "type": "object"
+    },
+    "AuthzReason": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Decision reason. Same strings as `axiom_authorization::Reason`; a reason added there later\ndeserializes as `unknown` here until the contract is bumped.",
+      "enum": [
+        "allowed",
+        "no_matching_grant",
+        "explicit_deny",
+        "cross_tenant_denied",
+        "policy_tenant_mismatch",
+        "clearance_exceeded",
+        "field_not_permitted",
+        "agent_unknown",
+        "agent_suspended",
+        "agent_action_not_allowed",
+        "agent_tool_not_allowed",
+        "agent_classification_exceeded",
+        "agent_read_only",
+        "approval_required",
+        "delegator_denied",
+        "delegation_depth_exceeded",
+        "unknown"
+      ],
+      "title": "AuthzReason",
+      "type": "string"
+    },
+    "AuthzRequest": {
+      "$defs": {
+        "AuthzAction": {
+          "description": "What is being done: a verb on a resource type (`entity`, `object_type`, `tool:<name>`, ...).",
+          "properties": {
+            "resource_type": {
+              "type": "string"
+            },
+            "verb": {
+              "$ref": "#/$defs/Verb"
+            }
+          },
+          "required": [
+            "verb",
+            "resource_type"
+          ],
+          "type": "object"
+        },
+        "Channel": {
+          "description": "Entry point a request came through. Same strings as `axiom_authorization::Channel`.",
+          "enum": [
+            "rest",
+            "mcp",
+            "graph",
+            "search",
+            "export",
+            "job",
+            "cache"
+          ],
+          "type": "string"
+        },
+        "Classification": {
+          "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "type": "string"
+        },
+        "Principal": {
+          "description": "Who is acting: an authenticated principal of one tenant, optionally acting for another\nprincipal (an agent acting for a human). Built by the API layer from a verified token only.",
+          "properties": {
+            "acting_for": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PrincipalId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "id": {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            "kind": {
+              "$ref": "#/$defs/PrincipalKind"
+            },
+            "tenant_id": {
+              "$ref": "#/$defs/TenantId"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "id",
+            "kind"
+          ],
+          "type": "object"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "PrincipalKind": {
+          "description": "Kind of principal. Same strings as `axiom_tenancy::ActorType` and (minus `system`)\n`axiom_authorization::SubjectKind`.",
+          "enum": [
+            "human",
+            "service",
+            "agent",
+            "workload",
+            "system"
+          ],
+          "type": "string"
+        },
+        "ResourceRef": {
+          "description": "The resource an operation targets.",
+          "properties": {
+            "classification": {
+              "$ref": "#/$defs/Classification",
+              "default": "internal"
+            },
+            "fields": {
+              "description": "Fields read or written; empty means a whole-record operation.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resource_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "$ref": "#/$defs/TenantId"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "resource_type"
+          ],
+          "type": "object"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "Verb": {
+          "description": "Action verb. Same strings as `axiom_authorization::Verb`.",
+          "enum": [
+            "read",
+            "list",
+            "create",
+            "update",
+            "delete",
+            "export",
+            "execute",
+            "approve",
+            "administer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Description of one operation for transport and audit. Not a decision input (see module docs).",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/AuthzAction"
+        },
+        "approval_ref": {
+          "description": "Reference to a recorded human approval, for approval-gated operations.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "channel": {
+          "$ref": "#/$defs/Channel"
+        },
+        "principal": {
+          "$ref": "#/$defs/Principal"
+        },
+        "resource": {
+          "$ref": "#/$defs/ResourceRef"
+        }
+      },
+      "required": [
+        "principal",
+        "action",
+        "resource",
+        "channel"
+      ],
+      "title": "AuthzRequest",
+      "type": "object"
+    },
+    "Cardinality": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Link cardinality, read from source to target.",
+      "enum": [
+        "one_to_one",
+        "one_to_many",
+        "many_to_one",
+        "many_to_many"
+      ],
+      "title": "Cardinality",
+      "type": "string"
+    },
+    "Channel": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Entry point a request came through. Same strings as `axiom_authorization::Channel`.",
+      "enum": [
+        "rest",
+        "mcp",
+        "graph",
+        "search",
+        "export",
+        "job",
+        "cache"
+      ],
+      "title": "Channel",
+      "type": "string"
+    },
+    "Classification": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+      "enum": [
+        "public",
+        "internal",
+        "confidential",
+        "restricted"
+      ],
+      "title": "Classification",
+      "type": "string"
+    },
+    "CloudProviderKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Which adapter family a deployment uses.",
+      "enum": [
+        "local",
+        "aws",
+        "gcp",
+        "azure"
+      ],
+      "title": "CloudProviderKind",
+      "type": "string"
+    },
+    "ConnectorManifest": {
+      "$defs": {
+        "ApiVersionStatus": {
+          "enum": [
+            "current",
+            "supported",
+            "deprecated",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "AuthMethod": {
+          "additionalProperties": false,
+          "properties": {
+            "expires": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "header": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "method": {
+              "$ref": "#/$defs/AuthMethodKind"
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "security_notes": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "method",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "AuthMethodKind": {
+          "enum": [
+            "api_key_header",
+            "oauth2_authorization_code",
+            "oauth2_client_credentials",
+            "oauth2_jwt_bearer",
+            "private_app_token",
+            "basic",
+            "other"
+          ],
+          "type": "string"
+        },
+        "BackoffKind": {
+          "enum": [
+            "exponential_jitter",
+            "retry_after_header",
+            "fixed"
+          ],
+          "type": "string"
+        },
+        "ConfigurationOperation": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "name",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "ConnectorApiVersion": {
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ApiVersionStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "ConnectorObject": {
+          "additionalProperties": false,
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "canonical_mapping": {
+              "description": "Axiom canonical entity ids this object can map to.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "create": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delete": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/ObjectKind"
+            },
+            "notes": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "primary_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "query": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "read": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "source_schema": {
+              "description": "Relative path to the vendor-specific JSON Schema.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "update": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name",
+            "kind",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "DefaultMode": {
+          "description": "The only allowed default mode.",
+          "enum": [
+            "read_only"
+          ],
+          "type": "string"
+        },
+        "DeletionHandling": {
+          "additionalProperties": false,
+          "properties": {
+            "retention_days": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "strategy": {
+              "$ref": "#/$defs/DeletionStrategy"
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "strategy",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "DeletionStrategy": {
+          "enum": [
+            "deleted_records_api",
+            "tombstone_events",
+            "soft_delete_flag",
+            "reconcile_full_scan",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "Idempotency": {
+          "additionalProperties": false,
+          "properties": {
+            "native": {
+              "type": "boolean"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "strategy": {
+              "description": "e.g. Idempotency-Key header, external reference id, upsert by external key.",
+              "type": "string"
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "native",
+            "strategy",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "IncrementalStrategy": {
+          "enum": [
+            "modified_since_filter",
+            "change_feed",
+            "cdc_events",
+            "delta_token",
+            "full_refresh_only",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "IncrementalSync": {
+          "additionalProperties": false,
+          "properties": {
+            "cursor_field": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "notes": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "strategy": {
+              "$ref": "#/$defs/IncrementalStrategy"
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "strategy",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "ObjectKind": {
+          "enum": [
+            "standard",
+            "custom",
+            "system",
+            "derived"
+          ],
+          "type": "string"
+        },
+        "Operation": {
+          "additionalProperties": false,
+          "properties": {
+            "max_records_per_call": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "method": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "notes": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "description": "Path template relative to the tenant base URL. Never invented: absent if not documented.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requires_write_grant": {
+              "description": "Defaults to true when absent.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "supported": {
+              "type": "boolean"
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "supported",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "Pagination": {
+          "additionalProperties": false,
+          "properties": {
+            "applies_to": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "max_page_size": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "style": {
+              "$ref": "#/$defs/PaginationStyle"
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "style",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "PaginationStyle": {
+          "enum": [
+            "offset_limit",
+            "page_number",
+            "cursor",
+            "next_url",
+            "token",
+            "none"
+          ],
+          "type": "string"
+        },
+        "PermissionMode": {
+          "enum": [
+            "read",
+            "write",
+            "admin"
+          ],
+          "type": "string"
+        },
+        "RateLimit": {
+          "additionalProperties": false,
+          "properties": {
+            "algorithm": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RateLimitAlgorithm"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "limit": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "scope": {
+              "description": "e.g. sync, bulk, search, per-app, per-org.",
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            },
+            "window": {
+              "$ref": "#/$defs/RateLimitWindow"
+            }
+          },
+          "required": [
+            "scope",
+            "limit",
+            "window",
+            "verification"
+          ],
+          "type": "object"
+        },
+        "RateLimitAlgorithm": {
+          "enum": [
+            "fixed_window",
+            "sliding_window",
+            "token_bucket",
+            "points",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "RateLimitWindow": {
+          "enum": [
+            "second",
+            "10_seconds",
+            "minute",
+            "5_minutes",
+            "hour",
+            "day",
+            "24h_rolling"
+          ],
+          "type": "string"
+        },
+        "RequiredPermission": {
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/PermissionMode"
+            },
+            "permission": {
+              "type": "string"
+            },
+            "verification": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Verification"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "permission",
+            "mode"
+          ],
+          "type": "object"
+        },
+        "RetryPolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "backoff": {
+              "$ref": "#/$defs/BackoffKind"
+            },
+            "max_attempts": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "respect_retry_after": {
+              "description": "Defaults to true when absent.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "retry_on": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "retry_on",
+            "max_attempts",
+            "backoff"
+          ],
+          "type": "object"
+        },
+        "SchemaDiscovery": {
+          "additionalProperties": false,
+          "properties": {
+            "associations": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "objects": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "properties": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Operation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "SourceRef": {
+          "additionalProperties": false,
+          "properties": {
+            "note": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reviewed": {
+              "description": "ISO date (YYYY-MM-DD) the source was reviewed.",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "reviewed"
+          ],
+          "type": "object"
+        },
+        "Verification": {
+          "oneOf": [
+            {
+              "enum": [
+                "not_supported"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "verified",
+              "description": "Read on the official documentation page cited.",
+              "type": "string"
+            },
+            {
+              "const": "excerpt_only",
+              "description": "Seen in a search excerpt; the page was not opened.",
+              "type": "string"
+            },
+            {
+              "const": "unverified",
+              "description": "An assumption.",
+              "type": "string"
+            }
+          ]
+        },
+        "Webhooks": {
+          "additionalProperties": false,
+          "properties": {
+            "events": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "notes": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "signature": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "supported": {
+              "type": "boolean"
+            },
+            "verification": {
+              "$ref": "#/$defs/Verification"
+            }
+          },
+          "required": [
+            "supported",
+            "verification"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "One manifest per connector and API version.",
+      "properties": {
+        "api_versions": {
+          "items": {
+            "$ref": "#/$defs/ConnectorApiVersion"
+          },
+          "type": "array"
+        },
+        "auth": {
+          "items": {
+            "$ref": "#/$defs/AuthMethod"
+          },
+          "type": "array"
+        },
+        "configuration_operations": {
+          "items": {
+            "$ref": "#/$defs/ConfigurationOperation"
+          },
+          "type": "array"
+        },
+        "connector": {
+          "description": "`^[a-z][a-z0-9_]*$`.",
+          "type": "string"
+        },
+        "default_mode": {
+          "$ref": "#/$defs/DefaultMode"
+        },
+        "deletion_handling": {
+          "$ref": "#/$defs/DeletionHandling"
+        },
+        "idempotency": {
+          "$ref": "#/$defs/Idempotency"
+        },
+        "incremental_sync": {
+          "$ref": "#/$defs/IncrementalSync"
+        },
+        "known_limitations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "manifest_version": {
+          "description": "Semver `x.y.z`.",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ConnectorObject"
+          },
+          "type": "array"
+        },
+        "pagination": {
+          "items": {
+            "$ref": "#/$defs/Pagination"
+          },
+          "type": "array"
+        },
+        "rate_limits": {
+          "items": {
+            "$ref": "#/$defs/RateLimit"
+          },
+          "type": "array"
+        },
+        "required_permissions": {
+          "items": {
+            "$ref": "#/$defs/RequiredPermission"
+          },
+          "type": "array"
+        },
+        "retry_policy": {
+          "$ref": "#/$defs/RetryPolicy"
+        },
+        "reviewed": {
+          "description": "ISO date (YYYY-MM-DD) of the last review.",
+          "type": "string"
+        },
+        "schema_discovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaDiscovery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "type": "array"
+        },
+        "tenant_variation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "webhooks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Webhooks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "manifest_version",
+        "connector",
+        "vendor",
+        "api_versions",
+        "auth",
+        "default_mode",
+        "objects",
+        "pagination",
+        "rate_limits",
+        "incremental_sync",
+        "deletion_handling",
+        "retry_policy",
+        "idempotency",
+        "known_limitations",
+        "sources",
+        "reviewed"
+      ],
+      "title": "ConnectorManifest",
+      "type": "object"
+    },
+    "DataType": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Property value type.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "string",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "integer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "decimal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "boolean",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "timestamp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "json",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "enum",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "entity_ref",
+              "type": "string"
+            },
+            "object_type": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "object_type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "$ref": "#"
+            },
+            "kind": {
+              "const": "array",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "items"
+          ],
+          "type": "object"
+        }
+      ],
+      "title": "DataType"
+    },
+    "EntityId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Stable Axiom entity identifier. New ids are UUIDv7 (time-ordered); ids are never reused\nand never derived from source-system ids (those are kept in [`SourceSystemRef`]).",
+      "format": "uuid",
+      "title": "EntityId",
+      "type": "string"
+    },
+    "EntityRef": {
+      "$defs": {
+        "EntityId": {
+          "description": "Stable Axiom entity identifier. New ids are UUIDv7 (time-ordered); ids are never reused\nand never derived from source-system ids (those are kept in [`SourceSystemRef`]).",
+          "format": "uuid",
+          "type": "string"
+        },
+        "SourceSystemRef": {
+          "description": "Identity of a record in a source system (connector), e.g. `salesforce` / `Account` / `001...`.",
+          "properties": {
+            "api_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "external_id": {
+              "description": "The source system's own record id.",
+              "type": "string"
+            },
+            "object_type": {
+              "description": "Source object api name.",
+              "type": "string"
+            },
+            "system": {
+              "description": "Connector id as in the connector manifest (`^[a-z][a-z0-9_]*$`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "system",
+            "object_type",
+            "external_id"
+          ],
+          "type": "object"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Reference to an Axiom entity with the source-system records it was resolved from.",
+      "properties": {
+        "entity_id": {
+          "$ref": "#/$defs/EntityId"
+        },
+        "object_type": {
+          "description": "Ontology object type api name.",
+          "type": "string"
+        },
+        "source_ids": {
+          "items": {
+            "$ref": "#/$defs/SourceSystemRef"
+          },
+          "type": "array"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "entity_id",
+        "object_type"
+      ],
+      "title": "EntityRef",
+      "type": "object"
+    },
+    "ErrorResponse": {
+      "$defs": {
+        "FieldError": {
+          "description": "One invalid input field.",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "pointer": {
+              "description": "JSON Pointer (RFC 6901) to the offending member, e.g. `/properties/0/api_name`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "pointer",
+            "code",
+            "message"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "RFC 9457 problem details with Axiom extension members `code`, `correlation_id`, `errors`.",
+      "properties": {
+        "code": {
+          "description": "Stable machine-readable code (see [`codes`]).",
+          "type": "string"
+        },
+        "correlation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/FieldError"
+          },
+          "type": "array"
+        },
+        "instance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "default": "about:blank",
+          "description": "Problem type URI; `about:blank` when the HTTP status says it all.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "status",
+        "code"
+      ],
+      "title": "ErrorResponse",
+      "type": "object"
+    },
+    "EventEnvelope": {
+      "$defs": {
+        "SchemaId": {
+          "description": "`namespace/name@version`, e.g. `events/entity_upserted@1`.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "namespace": {
+              "type": "string"
+            },
+            "version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "namespace",
+            "name",
+            "version"
+          ],
+          "type": "object"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "What travels on the queue. `tenant_id` is set by the relay from the outbox row, never by the\nproducer's payload.",
+      "properties": {
+        "aggregate_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "aggregate_type": {
+          "type": "string"
+        },
+        "attempt": {
+          "description": "Delivery attempt (1-based).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "correlation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "event_type": {
+          "description": "Dotted, past tense: `ontology.object_type_published`, `connector.sync_completed`.",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Producer-side de-duplication key, unique per tenant.",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "payload": {
+          "description": "References and ids only; never secrets or raw customer records beyond what the\nconsumer is authorised to see."
+        },
+        "payload_schema": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Registered schema of `payload` (contract 0.1 addition; absent from older producers)."
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "event_id",
+        "tenant_id",
+        "event_type",
+        "aggregate_type",
+        "aggregate_id",
+        "idempotency_key",
+        "occurred_at",
+        "attempt",
+        "payload"
+      ],
+      "title": "EventEnvelope",
+      "type": "object"
+    },
+    "EvidenceRecord": {
+      "$defs": {
+        "EvidenceStatus": {
+          "enum": [
+            "pass",
+            "fail",
+            "skipped"
+          ],
+          "type": "string"
+        },
+        "EvidenceTarget": {
+          "description": "Where the check ran.",
+          "enum": [
+            "local",
+            "emulator",
+            "real"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "actual": {
+          "type": "string"
+        },
+        "artifact": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "component_version": {
+          "type": "string"
+        },
+        "controls": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "git_commit": {
+          "type": "string"
+        },
+        "limitations": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/EvidenceStatus"
+        },
+        "suite": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/EvidenceTarget"
+        },
+        "test_id": {
+          "type": "string"
+        },
+        "timestamp": {
+          "description": "RFC 3339 UTC with milliseconds.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "test_id",
+        "suite",
+        "controls",
+        "environment",
+        "provider",
+        "target",
+        "component_version",
+        "git_commit",
+        "timestamp",
+        "expected",
+        "actual",
+        "status"
+      ],
+      "title": "EvidenceRecord",
+      "type": "object"
+    },
+    "EvidenceStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "pass",
+        "fail",
+        "skipped"
+      ],
+      "title": "EvidenceStatus",
+      "type": "string"
+    },
+    "EvidenceTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Where the check ran.",
+      "enum": [
+        "local",
+        "emulator",
+        "real"
+      ],
+      "title": "EvidenceTarget",
+      "type": "string"
+    },
+    "FieldError": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One invalid input field.",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "pointer": {
+          "description": "JSON Pointer (RFC 6901) to the offending member, e.g. `/properties/0/api_name`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pointer",
+        "code",
+        "message"
+      ],
+      "title": "FieldError",
+      "type": "object"
+    },
+    "FunctionContract": {
+      "$defs": {
+        "DataType": {
+          "description": "Property value type.",
+          "oneOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "string",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "integer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "decimal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "boolean",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "enum",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "values"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "entity_ref",
+                  "type": "string"
+                },
+                "object_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "object_type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "kind": {
+                  "const": "array",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "ParameterDef": {
+          "description": "A typed parameter of an action or function.",
+          "properties": {
+            "data_type": {
+              "$ref": "#/$defs/DataType"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "required": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "data_type"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The signature of a function (computed property, derivation, action implementation).",
+      "properties": {
+        "api_name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deterministic": {
+          "default": false,
+          "type": "boolean"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ParameterDef"
+          },
+          "type": "array"
+        },
+        "output": {
+          "$ref": "#/$defs/DataType"
+        },
+        "side_effects": {
+          "default": false,
+          "description": "True when the function has side effects (then it is only callable through an action).",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "Semver of the function contract.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "api_name",
+        "version",
+        "output"
+      ],
+      "title": "FunctionContract",
+      "type": "object"
+    },
+    "InterfaceDef": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "An interface: a named set of shared properties that object types implement.",
+      "properties": {
+        "api_name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "extends": {
+          "description": "Interfaces this interface extends.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "properties": {
+          "default": [],
+          "description": "Shared property api names every implementing object type must have.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "api_name",
+        "display_name"
+      ],
+      "title": "InterfaceDef",
+      "type": "object"
+    },
+    "LinkTypeDef": {
+      "$defs": {
+        "Cardinality": {
+          "description": "Link cardinality, read from source to target.",
+          "enum": [
+            "one_to_one",
+            "one_to_many",
+            "many_to_one",
+            "many_to_many"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A relationship type between two object types.",
+      "properties": {
+        "api_name": {
+          "type": "string"
+        },
+        "cardinality": {
+          "$ref": "#/$defs/Cardinality"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "inverse_api_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_object_type": {
+          "type": "string"
+        },
+        "target_object_type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "api_name",
+        "display_name",
+        "source_object_type",
+        "target_object_type",
+        "cardinality"
+      ],
+      "title": "LinkTypeDef",
+      "type": "object"
+    },
+    "Metric": {
+      "$defs": {
+        "MetricDirection": {
+          "description": "Which direction of change is an improvement.",
+          "enum": [
+            "increase",
+            "decrease",
+            "maintain"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "definition": {
+          "description": "Human-readable definition of how the metric is computed.",
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/$defs/MetricDirection"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "unit": {
+          "description": "Unit, e.g. `EUR`, `percent`, `days`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "name",
+        "unit",
+        "direction",
+        "definition"
+      ],
+      "title": "Metric",
+      "type": "object"
+    },
+    "MetricDirection": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Which direction of change is an improvement.",
+      "enum": [
+        "increase",
+        "decrease",
+        "maintain"
+      ],
+      "title": "MetricDirection",
+      "type": "string"
+    },
+    "MetricId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
+    "ObjectTypeDef": {
+      "$defs": {
+        "Classification": {
+          "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "type": "string"
+        },
+        "DataType": {
+          "description": "Property value type.",
+          "oneOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "string",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "integer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "decimal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "boolean",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "enum",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "values"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "entity_ref",
+                  "type": "string"
+                },
+                "object_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "object_type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "kind": {
+                  "const": "array",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "PropertyDef": {
+          "description": "A property of an object type.",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "classification": {
+              "$ref": "#/$defs/Classification",
+              "default": "internal"
+            },
+            "data_type": {
+              "$ref": "#/$defs/DataType"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "required": {
+              "default": false,
+              "type": "boolean"
+            },
+            "shared_property": {
+              "description": "Api name of the shared property this property instantiates, if any.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name",
+            "data_type"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "An object type (entity type).",
+      "properties": {
+        "api_name": {
+          "type": "string"
+        },
+        "classification": {
+          "$ref": "#/$defs/Classification",
+          "default": "internal"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "implements": {
+          "description": "Interface api names this type implements.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "primary_key": {
+          "description": "Api name of the primary key property.",
+          "type": "string"
+        },
+        "properties": {
+          "items": {
+            "$ref": "#/$defs/PropertyDef"
+          },
+          "type": "array"
+        },
+        "title_property": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "api_name",
+        "display_name",
+        "primary_key",
+        "properties"
+      ],
+      "title": "ObjectTypeDef",
+      "type": "object"
+    },
+    "Objective": {
+      "$defs": {
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "due": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "metrics": {
+          "default": [],
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "owner": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "title",
+        "owner"
+      ],
+      "title": "Objective",
+      "type": "object"
+    },
+    "ObjectiveId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
+    "Obligations": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Obligations the executing code must honour.",
+      "properties": {
+        "dry_run_only": {
+          "default": false,
+          "description": "Execute as a dry run only (no side effects may commit).",
+          "type": "boolean"
+        },
+        "visible_fields": {
+          "description": "`None` means every requested field is visible.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
+        }
+      },
+      "title": "Obligations",
+      "type": "object"
+    },
+    "OntologyVersion": {
+      "$defs": {
+        "ActionTypeDef": {
+          "description": "An action type: a governed operation on objects of one type. Executing it always requires an\nauthorization decision for (`verb`, `object_type`) and, when `requires_approval`, a recorded\nhuman approval.",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "function": {
+              "description": "Api name of the function implementing the action, if any.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "object_type": {
+              "type": "string"
+            },
+            "parameters": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ParameterDef"
+              },
+              "type": "array"
+            },
+            "requires_approval": {
+              "default": false,
+              "type": "boolean"
+            },
+            "verb": {
+              "$ref": "#/$defs/Verb"
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name",
+            "object_type",
+            "verb"
+          ],
+          "type": "object"
+        },
+        "Cardinality": {
+          "description": "Link cardinality, read from source to target.",
+          "enum": [
+            "one_to_one",
+            "one_to_many",
+            "many_to_one",
+            "many_to_many"
+          ],
+          "type": "string"
+        },
+        "Classification": {
+          "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "type": "string"
+        },
+        "DataType": {
+          "description": "Property value type.",
+          "oneOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "string",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "integer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "decimal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "boolean",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "enum",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "values"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "entity_ref",
+                  "type": "string"
+                },
+                "object_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "object_type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "kind": {
+                  "const": "array",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "FunctionContract": {
+          "description": "The signature of a function (computed property, derivation, action implementation).",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "deterministic": {
+              "default": false,
+              "type": "boolean"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ParameterDef"
+              },
+              "type": "array"
+            },
+            "output": {
+              "$ref": "#/$defs/DataType"
+            },
+            "side_effects": {
+              "default": false,
+              "description": "True when the function has side effects (then it is only callable through an action).",
+              "type": "boolean"
+            },
+            "version": {
+              "description": "Semver of the function contract.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "api_name",
+            "version",
+            "output"
+          ],
+          "type": "object"
+        },
+        "InterfaceDef": {
+          "description": "An interface: a named set of shared properties that object types implement.",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "extends": {
+              "description": "Interfaces this interface extends.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "properties": {
+              "default": [],
+              "description": "Shared property api names every implementing object type must have.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name"
+          ],
+          "type": "object"
+        },
+        "LinkTypeDef": {
+          "description": "A relationship type between two object types.",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "cardinality": {
+              "$ref": "#/$defs/Cardinality"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "inverse_api_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source_object_type": {
+              "type": "string"
+            },
+            "target_object_type": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name",
+            "source_object_type",
+            "target_object_type",
+            "cardinality"
+          ],
+          "type": "object"
+        },
+        "ObjectTypeDef": {
+          "description": "An object type (entity type).",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "classification": {
+              "$ref": "#/$defs/Classification",
+              "default": "internal"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "implements": {
+              "description": "Interface api names this type implements.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "primary_key": {
+              "description": "Api name of the primary key property.",
+              "type": "string"
+            },
+            "properties": {
+              "items": {
+                "$ref": "#/$defs/PropertyDef"
+              },
+              "type": "array"
+            },
+            "title_property": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name",
+            "primary_key",
+            "properties"
+          ],
+          "type": "object"
+        },
+        "OntologyVersionState": {
+          "enum": [
+            "draft",
+            "published"
+          ],
+          "type": "string"
+        },
+        "ParameterDef": {
+          "description": "A typed parameter of an action or function.",
+          "properties": {
+            "data_type": {
+              "$ref": "#/$defs/DataType"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "required": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "data_type"
+          ],
+          "type": "object"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "PropertyDef": {
+          "description": "A property of an object type.",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "classification": {
+              "$ref": "#/$defs/Classification",
+              "default": "internal"
+            },
+            "data_type": {
+              "$ref": "#/$defs/DataType"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "required": {
+              "default": false,
+              "type": "boolean"
+            },
+            "shared_property": {
+              "description": "Api name of the shared property this property instantiates, if any.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name",
+            "data_type"
+          ],
+          "type": "object"
+        },
+        "SharedProperty": {
+          "description": "A property defined once and reused by several object types and interfaces.",
+          "properties": {
+            "api_name": {
+              "type": "string"
+            },
+            "classification": {
+              "$ref": "#/$defs/Classification",
+              "default": "internal"
+            },
+            "data_type": {
+              "$ref": "#/$defs/DataType"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display_name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "api_name",
+            "display_name",
+            "data_type"
+          ],
+          "type": "object"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "Verb": {
+          "description": "Action verb. Same strings as `axiom_authorization::Verb`.",
+          "enum": [
+            "read",
+            "list",
+            "create",
+            "update",
+            "delete",
+            "export",
+            "execute",
+            "approve",
+            "administer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One version of a tenant's ontology.",
+      "properties": {
+        "action_types": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ActionTypeDef"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "functions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FunctionContract"
+          },
+          "type": "array"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "interfaces": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/InterfaceDef"
+          },
+          "type": "array"
+        },
+        "link_types": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LinkTypeDef"
+          },
+          "type": "array"
+        },
+        "number": {
+          "description": "Monotonic per tenant, starting at 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "object_types": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ObjectTypeDef"
+          },
+          "type": "array"
+        },
+        "published_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "published_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shared_properties": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SharedProperty"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/OntologyVersionState"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "number",
+        "state",
+        "created_at"
+      ],
+      "title": "OntologyVersion",
+      "type": "object"
+    },
+    "OntologyVersionId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
+    "OntologyVersionState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "draft",
+        "published"
+      ],
+      "title": "OntologyVersionState",
+      "type": "string"
+    },
+    "Outcome": {
+      "$defs": {
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A measured outcome of an objective on one metric. Measurements cite evidence; an outcome\nwithout an observation is not reported as achieved.",
+      "properties": {
+        "baseline": {
+          "format": "double",
+          "type": "number"
+        },
+        "evidence_refs": {
+          "default": [],
+          "description": "References to evidence records or audit events supporting the observation.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "measured_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metric_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "objective_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "observed": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "target": {
+          "format": "double",
+          "type": "number"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "objective_id",
+        "metric_id",
+        "baseline",
+        "target"
+      ],
+      "title": "Outcome",
+      "type": "object"
+    },
+    "OutcomeId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
+    "Page": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One page of a cursor-paginated list. `next_cursor` is opaque and bound to the tenant and\nquery that produced it.",
+      "properties": {
+        "items": {
+          "items": true,
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "Page",
+      "type": "object"
+    },
+    "ParameterDef": {
+      "$defs": {
+        "DataType": {
+          "description": "Property value type.",
+          "oneOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "string",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "integer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "decimal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "boolean",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "enum",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "values"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "entity_ref",
+                  "type": "string"
+                },
+                "object_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "object_type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "kind": {
+                  "const": "array",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A typed parameter of an action or function.",
+      "properties": {
+        "data_type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "data_type"
+      ],
+      "title": "ParameterDef",
+      "type": "object"
+    },
+    "PermitBinding": {
+      "$defs": {
+        "Channel": {
+          "description": "Entry point a request came through. Same strings as `axiom_authorization::Channel`.",
+          "enum": [
+            "rest",
+            "mcp",
+            "graph",
+            "search",
+            "export",
+            "job",
+            "cache"
+          ],
+          "type": "string"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "PrincipalKind": {
+          "description": "Kind of principal. Same strings as `axiom_tenancy::ActorType` and (minus `system`)\n`axiom_authorization::SubjectKind`.",
+          "enum": [
+            "human",
+            "service",
+            "agent",
+            "workload",
+            "system"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "Verb": {
+          "description": "Action verb. Same strings as `axiom_authorization::Verb`.",
+          "enum": [
+            "read",
+            "list",
+            "create",
+            "update",
+            "delete",
+            "export",
+            "execute",
+            "approve",
+            "administer"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Everything an M0.1 permit is bound to (mirror of `axiom_authorization::PermitBinding` on\n`hardening/m0.1`, PR #3). A permit is only valid for exactly this principal, tenant,\nresource, field set, action, policy version, constraints digest, approval and channel.\nThe permit itself (with its MAC) never leaves the process; only the binding is recorded.",
+      "properties": {
+        "acting_for": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "action_resource_type": {
+          "type": "string"
+        },
+        "approval_ref": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "channel": {
+          "$ref": "#/$defs/Channel"
+        },
+        "constraints_digest": {
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "issued_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "permit_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "policy_version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "principal": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "principal_kind": {
+          "$ref": "#/$defs/PrincipalKind"
+        },
+        "principal_tenant": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "requested_fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "resource_id": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_tenant": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "resource_type": {
+          "type": "string"
+        },
+        "verb": {
+          "$ref": "#/$defs/Verb"
+        }
+      },
+      "required": [
+        "permit_id",
+        "principal",
+        "principal_kind",
+        "principal_tenant",
+        "resource_tenant",
+        "resource_type",
+        "verb",
+        "action_resource_type",
+        "policy_version",
+        "constraints_digest",
+        "channel",
+        "issued_at",
+        "expires_at"
+      ],
+      "title": "PermitBinding",
+      "type": "object"
+    },
+    "Principal": {
+      "$defs": {
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "PrincipalKind": {
+          "description": "Kind of principal. Same strings as `axiom_tenancy::ActorType` and (minus `system`)\n`axiom_authorization::SubjectKind`.",
+          "enum": [
+            "human",
+            "service",
+            "agent",
+            "workload",
+            "system"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Who is acting: an authenticated principal of one tenant, optionally acting for another\nprincipal (an agent acting for a human). Built by the API layer from a verified token only.",
+      "properties": {
+        "acting_for": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "kind": {
+          "$ref": "#/$defs/PrincipalKind"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "id",
+        "kind"
+      ],
+      "title": "Principal",
+      "type": "object"
+    },
+    "PrincipalId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+      "title": "PrincipalId",
+      "type": "string"
+    },
+    "PrincipalKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Kind of principal. Same strings as `axiom_tenancy::ActorType` and (minus `system`)\n`axiom_authorization::SubjectKind`.",
+      "enum": [
+        "human",
+        "service",
+        "agent",
+        "workload",
+        "system"
+      ],
+      "title": "PrincipalKind",
+      "type": "string"
+    },
+    "PropertyDef": {
+      "$defs": {
+        "Classification": {
+          "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "type": "string"
+        },
+        "DataType": {
+          "description": "Property value type.",
+          "oneOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "string",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "integer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "decimal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "boolean",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "enum",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "values"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "entity_ref",
+                  "type": "string"
+                },
+                "object_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "object_type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "kind": {
+                  "const": "array",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A property of an object type.",
+      "properties": {
+        "api_name": {
+          "type": "string"
+        },
+        "classification": {
+          "$ref": "#/$defs/Classification",
+          "default": "internal"
+        },
+        "data_type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "shared_property": {
+          "description": "Api name of the shared property this property instantiates, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "api_name",
+        "display_name",
+        "data_type"
+      ],
+      "title": "PropertyDef",
+      "type": "object"
+    },
+    "ResourceRef": {
+      "$defs": {
+        "Classification": {
+          "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The resource an operation targets.",
+      "properties": {
+        "classification": {
+          "$ref": "#/$defs/Classification",
+          "default": "internal"
+        },
+        "fields": {
+          "description": "Fields read or written; empty means a whole-record operation.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_type": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "resource_type"
+      ],
+      "title": "ResourceRef",
+      "type": "object"
+    },
+    "SchemaCompatibility": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Compatibility rule enforced when a new version of a schema is registered.",
+      "enum": [
+        "backward",
+        "forward",
+        "full",
+        "none"
+      ],
+      "title": "SchemaCompatibility",
+      "type": "string"
+    },
+    "SchemaFormat": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "json_schema"
+      ],
+      "title": "SchemaFormat",
+      "type": "string"
+    },
+    "SchemaId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "`namespace/name@version`, e.g. `events/entity_upserted@1`.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "namespace",
+        "name",
+        "version"
+      ],
+      "title": "SchemaId",
+      "type": "object"
+    },
+    "SchemaRef": {
+      "$defs": {
+        "SchemaCompatibility": {
+          "description": "Compatibility rule enforced when a new version of a schema is registered.",
+          "enum": [
+            "backward",
+            "forward",
+            "full",
+            "none"
+          ],
+          "type": "string"
+        },
+        "SchemaFormat": {
+          "enum": [
+            "json_schema"
+          ],
+          "type": "string"
+        },
+        "SchemaId": {
+          "description": "`namespace/name@version`, e.g. `events/entity_upserted@1`.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "namespace": {
+              "type": "string"
+            },
+            "version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "namespace",
+            "name",
+            "version"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A registered schema version.",
+      "properties": {
+        "compatibility": {
+          "$ref": "#/$defs/SchemaCompatibility"
+        },
+        "format": {
+          "$ref": "#/$defs/SchemaFormat"
+        },
+        "id": {
+          "$ref": "#/$defs/SchemaId"
+        },
+        "sha256": {
+          "description": "Hex SHA-256 of the canonical schema document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "compatibility",
+        "sha256"
+      ],
+      "title": "SchemaRef",
+      "type": "object"
+    },
+    "SharedProperty": {
+      "$defs": {
+        "Classification": {
+          "description": "Data classification, lowest to highest. Same strings and order as\n`axiom_authorization::Classification`.",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "type": "string"
+        },
+        "DataType": {
+          "description": "Property value type.",
+          "oneOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "string",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "integer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "decimal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "boolean",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "enum",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "values"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "kind": {
+                  "const": "entity_ref",
+                  "type": "string"
+                },
+                "object_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "object_type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "kind": {
+                  "const": "array",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A property defined once and reused by several object types and interfaces.",
+      "properties": {
+        "api_name": {
+          "type": "string"
+        },
+        "classification": {
+          "$ref": "#/$defs/Classification",
+          "default": "internal"
+        },
+        "data_type": {
+          "$ref": "#/$defs/DataType"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "api_name",
+        "display_name",
+        "data_type"
+      ],
+      "title": "SharedProperty",
+      "type": "object"
+    },
+    "SourceSystemRef": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Identity of a record in a source system (connector), e.g. `salesforce` / `Account` / `001...`.",
+      "properties": {
+        "api_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external_id": {
+          "description": "The source system's own record id.",
+          "type": "string"
+        },
+        "object_type": {
+          "description": "Source object api name.",
+          "type": "string"
+        },
+        "system": {
+          "description": "Connector id as in the connector manifest (`^[a-z][a-z0-9_]*$`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "system",
+        "object_type",
+        "external_id"
+      ],
+      "title": "SourceSystemRef",
+      "type": "object"
+    },
+    "StepStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "pending",
+        "running",
+        "succeeded",
+        "failed",
+        "skipped",
+        "compensated"
+      ],
+      "title": "StepStatus",
+      "type": "string"
+    },
+    "TenantId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+      "format": "uuid",
+      "title": "TenantId",
+      "type": "string"
+    },
+    "ToolCapability": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "What a tool can do, coarsest first. Anything above `read` is mutating.",
+      "oneOf": [
+        {
+          "const": "read",
+          "description": "Reads data the caller may see.",
+          "type": "string"
+        },
+        {
+          "const": "propose",
+          "description": "Proposes a change for human approval; changes nothing itself.",
+          "type": "string"
+        },
+        {
+          "const": "write",
+          "description": "Changes data inside Axiom.",
+          "type": "string"
+        },
+        {
+          "const": "execute",
+          "description": "Acts on an external system (connector write-back, workflow step).",
+          "type": "string"
+        },
+        {
+          "const": "admin",
+          "description": "Administrative change (policy, configuration).",
+          "type": "string"
+        }
+      ],
+      "title": "ToolCapability"
+    },
+    "Verb": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Action verb. Same strings as `axiom_authorization::Verb`.",
+      "enum": [
+        "read",
+        "list",
+        "create",
+        "update",
+        "delete",
+        "export",
+        "execute",
+        "approve",
+        "administer"
+      ],
+      "title": "Verb",
+      "type": "string"
+    },
+    "WorkflowExecution": {
+      "$defs": {
+        "ErrorResponse": {
+          "description": "RFC 9457 problem details with Axiom extension members `code`, `correlation_id`, `errors`.",
+          "properties": {
+            "code": {
+              "description": "Stable machine-readable code (see [`codes`]).",
+              "type": "string"
+            },
+            "correlation_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "errors": {
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              },
+              "type": "array"
+            },
+            "instance": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "default": "about:blank",
+              "description": "Problem type URI; `about:blank` when the HTTP status says it all.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "status",
+            "code"
+          ],
+          "type": "object"
+        },
+        "FieldError": {
+          "description": "One invalid input field.",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "pointer": {
+              "description": "JSON Pointer (RFC 6901) to the offending member, e.g. `/properties/0/api_name`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "pointer",
+            "code",
+            "message"
+          ],
+          "type": "object"
+        },
+        "Principal": {
+          "description": "Who is acting: an authenticated principal of one tenant, optionally acting for another\nprincipal (an agent acting for a human). Built by the API layer from a verified token only.",
+          "properties": {
+            "acting_for": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PrincipalId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "id": {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            "kind": {
+              "$ref": "#/$defs/PrincipalKind"
+            },
+            "tenant_id": {
+              "$ref": "#/$defs/TenantId"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "id",
+            "kind"
+          ],
+          "type": "object"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "PrincipalKind": {
+          "description": "Kind of principal. Same strings as `axiom_tenancy::ActorType` and (minus `system`)\n`axiom_authorization::SubjectKind`.",
+          "enum": [
+            "human",
+            "service",
+            "agent",
+            "workload",
+            "system"
+          ],
+          "type": "string"
+        },
+        "StepStatus": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "skipped",
+            "compensated"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "WorkflowStatus": {
+          "enum": [
+            "pending",
+            "running",
+            "waiting_for_approval",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "compensating",
+            "compensated"
+          ],
+          "type": "string"
+        },
+        "WorkflowStep": {
+          "properties": {
+            "approval_ref": {
+              "description": "Human approval this step executed under, if approval-gated.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ErrorResponse"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "finished_at": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "started_at": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "$ref": "#/$defs/StepStatus"
+            }
+          },
+          "required": [
+            "name",
+            "status"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One run of a workflow definition. Every step that changes data is individually authorised\nand audited; the execution record is not itself an authorization.",
+      "properties": {
+        "correlation_id": {
+          "type": "string"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "started_by": {
+          "$ref": "#/$defs/Principal"
+        },
+        "status": {
+          "$ref": "#/$defs/WorkflowStatus"
+        },
+        "steps": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkflowStep"
+          },
+          "type": "array"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "workflow": {
+          "type": "string"
+        },
+        "workflow_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "workflow",
+        "workflow_version",
+        "status",
+        "started_by",
+        "started_at",
+        "correlation_id"
+      ],
+      "title": "WorkflowExecution",
+      "type": "object"
+    },
+    "WorkflowExecutionId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
+    "WorkflowStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "pending",
+        "running",
+        "waiting_for_approval",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "compensating",
+        "compensated"
+      ],
+      "title": "WorkflowStatus",
+      "type": "string"
+    },
+    "WorkflowStep": {
+      "$defs": {
+        "ErrorResponse": {
+          "description": "RFC 9457 problem details with Axiom extension members `code`, `correlation_id`, `errors`.",
+          "properties": {
+            "code": {
+              "description": "Stable machine-readable code (see [`codes`]).",
+              "type": "string"
+            },
+            "correlation_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "errors": {
+              "items": {
+                "$ref": "#/$defs/FieldError"
+              },
+              "type": "array"
+            },
+            "instance": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "default": "about:blank",
+              "description": "Problem type URI; `about:blank` when the HTTP status says it all.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "status",
+            "code"
+          ],
+          "type": "object"
+        },
+        "FieldError": {
+          "description": "One invalid input field.",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "pointer": {
+              "description": "JSON Pointer (RFC 6901) to the offending member, e.g. `/properties/0/api_name`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "pointer",
+            "code",
+            "message"
+          ],
+          "type": "object"
+        },
+        "StepStatus": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "skipped",
+            "compensated"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "approval_ref": {
+          "description": "Human approval this step executed under, if approval-gated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/StepStatus"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "title": "WorkflowStep",
+      "type": "object"
+    }
+  }
+}

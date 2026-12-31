@@ -1,0 +1,44 @@
+# Migration register (owner: INT, axiom-int)
+
+sqlx migrations in `migrations/`, integer versions `YYYYMMDDNNNNNN`, applied to a fresh database
+per test run. Every new migration is added here **in the same PR** that adds it;
+`.github/workflows/integration-guards.yml` (job `migrations`) fails a PR whose migration is
+unregistered, duplicated, badly named or outside its workstream's block.
+
+## Reserved blocks
+
+| Workstream | Owner handle | Block (inclusive) | Notes |
+|---|---|---|---|
+| A Security (King) | axiom-m01-core | 20261230000000 – 20261231999999 | keeps its existing 2026123x numbers |
+| INT Contracts | axiom-int | 20270101000000 – 20270101009999 | none planned (contracts are pure types) |
+| C Ontology M1 | axiom-ws-ontology | 20270102000000 – 20270102009999 | |
+| D Connectors M2 | axiom-ws-connectors | 20270103000000 – 20270103009999 | |
+| E Catalog M3 | wave 2 | 20270104000000 – 20270104009999 | |
+| F Intelligence M4 | wave 2 | 20270105000000 – 20270105009999 | |
+| G Agentic M5 | wave 2 | 20270106000000 – 20270106009999 | |
+| H Outcomes M6 | wave 2 | 20270107000000 – 20270107009999 | |
+| I Automation M7 | wave 2 | 20270108000000 – 20270108009999 | |
+| K Assurance M9 | wave 2 | 20270109000000 – 20270109009999 | |
+| B Cloud/BYOC | axiom-ws-cloud | 20270110000000 – 20270110009999 | only if needed |
+| J Frontend | axiom-ws-frontend | none | no database migrations |
+
+Rules: tenant tables have RLS enabled **and forced** and are covered by the catalog conformance
+test; a migration never edits another block's objects without a recorded decision in
+`OUTSTANDING_DECISIONS.md`; merged migrations are immutable (fix forward).
+
+## On `main` (a1b73b5)
+
+| Version | File | Block | Owner | Status |
+|---|---|---|---|---|
+| 20261230000001 | 20261230000001_tenancy_foundation.sql | A | King | merged (PR #1) |
+| 20261230000002 | 20261230000002_tenant_data.sql | A | King | merged (PR #1) |
+| 20261230000003 | 20261230000003_events_outbox.sql | A | King | merged (PR #1) |
+| 20261230000004 | 20261230000004_audit_and_policies.sql | A | King | merged (PR #1) |
+
+## Open branches (not on main)
+
+| Version | File | Branch / PR | Block | Status |
+|---|---|---|---|---|
+| 20261231000005 | 20261231000005_r1_transaction_bound_binding.sql | hardening/m0.1 / PR #3 (draft) | A | open |
+| 20261231000006 | 20261231000006_principal_binding_and_policy_approvals.sql | hardening/m0.1 / PR #3 (draft) | A | open |
+| 20261231000007 | 20261231000007_ontology_engine.sql | hardening/m0.1 / PR #3 (draft) | A number, **ontology content** | open; ownership decision OD-1 (ontology tables belong to C) |
