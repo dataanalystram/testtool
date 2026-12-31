@@ -7,16 +7,11 @@ import { formatValue, missingMarkings, objectTitle, typeLabel } from "./access";
 import { AccessLens, ApiProblem, Loading, typeIndex, useAccess, useOntology } from "./common";
 import { ObjectPreview } from "./ObjectPreview";
 
-const FAV_KEY = "axiom.ontology.favourite-types";
-
-function readFavs(): string[] {
-  try {
-    const v: unknown = JSON.parse(window.localStorage.getItem(FAV_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
+/**
+ * Favourite types live in memory for this session only: tenant schema names are not written to web
+ * storage (src/security.test.ts). Persisting them needs a per-user preference API (requested).
+ */
+let sessionFavs: string[] = [];
 
 function useDebounced<T>(v: T, ms: number): T {
   const [d, setD] = useState(v);
@@ -41,7 +36,7 @@ export function ExplorerView() {
   const typeFilter = params.get("type") ?? "";
   const [q, setQ] = useState(params.get("q") ?? "");
   const dq = useDebounced(q.trim(), 250);
-  const [favs, setFavs] = useState<string[]>(readFavs);
+  const [favs, setFavs] = useState<string[]>(() => sessionFavs);
   const inputId = useId();
   const types = useMemo(() => onto.data?.definition?.object_types ?? [], [onto.data]);
   const idx = typeIndex(onto.data?.definition);
@@ -52,11 +47,7 @@ export function ExplorerView() {
   });
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(FAV_KEY, JSON.stringify(favs));
-    } catch {
-      /* UI preference only */
-    }
+    sessionFavs = favs;
   }, [favs]);
 
   const set = (k: string, v: string | null) => {
