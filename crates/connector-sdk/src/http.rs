@@ -54,12 +54,7 @@ pub struct HttpClientConfig {
 
 impl HttpClientConfig {
     pub fn new(base_url: Url) -> Self {
-        Self {
-            base_url,
-            retry: RetryPolicy::default(),
-            quota_markers: Vec::new(),
-            timeout: Duration::from_secs(60),
-        }
+        Self { base_url, retry: RetryPolicy::default(), quota_markers: Vec::new(), timeout: Duration::from_secs(60) }
     }
 }
 

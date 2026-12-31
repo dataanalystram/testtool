@@ -294,7 +294,10 @@ impl EgressPolicy {
     /// reason and an approver; it is written to the audit log target when applied.
     pub fn with_private_allowlist_entry(mut self, entry: PrivateAllowlistEntry) -> Result<Self, ConnectorError> {
         if !(self.profile.is_byoc() || self.profile.is_local()) {
-            return Err(ConnectorError::Egress(format!("private-network allowlists are only available in BYOC profiles, not {}", self.profile)));
+            return Err(ConnectorError::Egress(format!(
+                "private-network allowlists are only available in BYOC profiles, not {}",
+                self.profile
+            )));
         }
         if entry.reason.trim().is_empty() || entry.approved_by.trim().is_empty() {
             return Err(ConnectorError::Egress("allowlist entries need a reason and an approver".into()));

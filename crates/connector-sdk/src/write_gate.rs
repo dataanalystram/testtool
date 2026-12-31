@@ -109,8 +109,10 @@ impl WriteGate {
                 if !compiled {
                     return Err(ConnectorError::WriteDisabled("connection is read-only".into()));
                 }
-                let t = target.ok_or_else(|| ConnectorError::WriteDisabled("write request does not name its object and operation".into()))?;
-                let m = self.manifest.as_deref().ok_or_else(|| ConnectorError::WriteDisabled("write gate has no connector manifest".into()))?;
+                let t =
+                    target.ok_or_else(|| ConnectorError::WriteDisabled("write request does not name its object and operation".into()))?;
+                let m =
+                    self.manifest.as_deref().ok_or_else(|| ConnectorError::WriteDisabled("write gate has no connector manifest".into()))?;
                 self.check_with(compiled, m, &t.object, &t.operation)
             }
         }
@@ -172,8 +174,11 @@ sources: [{url: "https://support.gainsight.com/docs/company-api-documentation", 
             assert!(matches!(gate.guard_with(true, Access::Write, Some(&t(o, op))), Err(ConnectorError::WriteDisabled(_))), "{o}/{op}");
         }
         assert!(gate.guard_with(true, Access::Write, None).is_err(), "an unnamed write is refused");
-        let no_manifest =
-            WriteGate::read_only().with_grant(WriteGrant { connector: "gainsight".into(), object: "Company".into(), operation: "create".into() });
+        let no_manifest = WriteGate::read_only().with_grant(WriteGrant {
+            connector: "gainsight".into(),
+            object: "Company".into(),
+            operation: "create".into(),
+        });
         assert!(no_manifest.guard_with(true, Access::Write, Some(&t("Company", "create"))).is_err());
         assert!(gate.guard_with(false, Access::Write, Some(&t("Company", "create"))).is_err());
     }

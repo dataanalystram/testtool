@@ -49,7 +49,11 @@ fn build(http: GuardedClient, base: &str, auth: AuthConfig, store: Arc<MemorySec
 }
 
 async fn mock_ok(server: &MockServer) {
-    Mock::given(method("GET")).and(path("/v1/x")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true}))).mount(server).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/x"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
+        .mount(server)
+        .await;
 }
 
 #[tokio::test]
