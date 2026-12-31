@@ -10,9 +10,10 @@ publish.workspace = true
 [dependencies]
 axiom-config = { workspace = true }
 axiom-identity = { workspace = true }
-axiom-authorization = { workspace = true }
+axiom-authorization = { workspace = true, features = ["pg"] }
 axiom-tenancy = { workspace = true }
 axiom-audit = { workspace = true }
+axiom-contracts = { workspace = true }
 axiom-ontology = { workspace = true }
 axiom-ontology-store-pg = { workspace = true }
 axiom-catalog = { workspace = true }
@@ -32,6 +33,8 @@ thiserror = { workspace = true }
 axiom-testkit = { workspace = true }
 axiom-evidence = { workspace = true }
 reqwest = { workspace = true }
+axiom-identity = { workspace = true, features = ["test-support"] }
+tower = { workspace = true }
 hmac = "0.12"
 sha2 = { workspace = true }
 
