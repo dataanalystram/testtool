@@ -27,7 +27,7 @@ use axiom_agents::AgentError;
 use axiom_agents::definition::{AgentDefinition, AgentMode, Budgets, HumanSnapshot, session};
 use axiom_agents::drafts::{Actor, DraftEvent, DraftStatus, transition};
 use axiom_agents::eval::{ScriptTurn, evaluate, golden_tasks};
-use axiom_agents::executor::{ActorInfo, Compensation, Edit, ObjectState, compensation, plan_action, required_authz};
+use axiom_agents::executor::{ActorInfo, Compensation, Edit, ObjRef, ObjectState, compensation, plan_action, required_authz};
 use axiom_agents::planner::{KillSwitch, NoKillSwitch, PlanInput, RunStatus, ToolError, ToolHost, plan};
 use axiom_agents::policy::agent_grants;
 use axiom_agents::tools::{ONTOLOGY_GET, ONTOLOGY_SEARCH, PROPOSE_ACTION, ToolOutput, ToolRegistry, builtin_tools};
@@ -412,8 +412,10 @@ fn link_endpoints_resolve_only_through_visible_objects() {
         assert!(matches!(p(action, c, c), Err(AgentError::Invalid(_))), "{action} visible wrong type");
     }
     let created = p("link_owns", c, a).unwrap();
-    assert!(matches!(&created.edits[0], Edit::CreateLink { source: axiom_agents::executor::ObjRef::Existing(s),
-        target: axiom_agents::executor::ObjRef::Existing(t), .. } if *s == c && *t == a));
+    assert_eq!(
+        created.edits[0],
+        Edit::CreateLink { link_type: "owns".into(), source: ObjRef::Existing(c), target: ObjRef::Existing(a) }
+    );
     assert!(matches!(&compensation(&created, &BTreeMap::new(), &BTreeMap::new())[0], Compensation::Unlink { .. }));
     let deleted = p("unlink_owns", c, a).unwrap();
     assert_eq!(deleted.edits[0], Edit::DeleteLink { link_type: "owns".into(), source: c, target: a });
