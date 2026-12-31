@@ -230,8 +230,9 @@ export function GraphExplorer() {
                 key: "x",
                 header: "Expand",
                 render: (n) => (
-                  <Button size="sm" variant="ghost" onClick={() => void expand(n.id)} disabled={busy || g.expanded.has(n.id)} aria-label={`Expand ${title(n)}`}>
+                  <Button size="sm" variant="ghost" onClick={() => void expand(n.id)} disabled={busy || g.expanded.has(n.id)}>
                     {g.expanded.has(n.id) ? "done" : "+"}
+                    <span className="ax-vh"> {g.expanded.has(n.id) ? "expanded" : "expand"} {title(n)}</span>
                   </Button>
                 ),
               },

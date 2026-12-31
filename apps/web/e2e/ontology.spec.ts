@@ -99,7 +99,7 @@ test("analyst: explorer search over visible values, preview split, source eviden
   invoiceId = (await preview.getAttribute("data-object-id")) ?? "";
   expect(invoiceId).toMatch(/^[0-9a-f-]{36}$/);
 
-  await page.getByTestId("explorer-search").fill("");
+  // Back to the list (on phones the preview replaces it), filtered to the customer type.
   await clientNav(page, "/ontology/entities?type=customer");
   await page.getByTestId("explorer-search").fill("Customer November");
   await page.getByTestId("result-row").filter({ hasText: CUSTOMER_N }).first().click();

@@ -238,3 +238,4 @@ a.ax-btn { text-decoration: none; }
   .ax-graph--lg { height: 420px; }
   .ax-pad { padding-right: 0; }
 }
+.ax-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
