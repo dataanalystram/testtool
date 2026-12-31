@@ -11,7 +11,7 @@ release gate and stays **closed** until the owner authorises it (checklist at th
 |---|---|---|
 | `axiom-server` | `crates/server/src/main.rs` | `serve` (API), `migrate` (migration role, advisory lock), `check-config` |
 | `axiom-worker` | `crates/server/src/bin/axiom-worker.rs` | outbox relay (lease-based claim), daily permit-ledger purge, automation runs (lease-based job queue) |
-| server / worker images | `deployment/docker/rust.Dockerfile` | multi-stage; runtime `distroless/cc-debian12:nonroot` pinned by digest; uid 65532; no shell |
+| server / worker images | `deployment/docker/rust.Dockerfile` | multi-stage; runtime `distroless/cc-debian13:nonroot` pinned by digest (M0.5; debian12 is deprecated upstream); uid 65532; no shell |
 | web image | `deployment/docker/web.Dockerfile`, `nginx.conf.template` | static build, unprivileged nginx; CSP + `frame-ancestors 'none'` + HSTS as HTTP headers; same-origin `/api/` proxy |
 | full-stack compose | `deployment/compose/compose.full.yaml`, `full/` | PG18 + PgBouncer + Keycloak + server + worker + web (+ Floci GCP/AWS, floci-az, Azurite profiles) |
 | Helm chart | `deployment/helm/axiom` | pooled / silo / BYOC values, NetworkPolicies, restricted pod security, ExternalSecret refs, migration hook |
@@ -87,9 +87,14 @@ claims are reclaimed by another worker if one dies mid-cycle).
   manager (`secrets.externalSecret.remoteRefs` are entry **names**), or any pre-created Secret.
 * Cloud access uses workload identity only (`serviceAccount.annotations`, e.g. GKE
   `iam.gke.io/gcp-service-account`); `automountServiceAccountToken: false` everywhere.
-* Database URLs arrive as environment variables from `secretKeyRef` because `axiom-config` reads
-  them from the environment (checkov CKV_K8S_35 is skipped with that reason in the manifests).
-  The binding key is a read-only file mount (mode 0440).
+* Secrets are files only (M0.5): the runtime Secret's keys are mounted read-only at
+  `/run/secrets/axiom` (mode 0440) and the workloads set `AXIOM_DATABASE_URL_FILE`,
+  `AXIOM_RELAY_DATABASE_URL_FILE` (worker, outbox on), `AXIOM_MIGRATOR_DATABASE_URL_FILE`
+  (migration Job) and `AXIOM_BINDING_KEY_FILE`. `axiom-config` reads each `*_FILE` once, trims it,
+  refuses a file other users may read or non-owners may write (mode & 0o026), an empty, oversized
+  (> 64 KiB) or non-UTF-8 file, and setting both `KEY` and `KEY_FILE`; the value then passes the
+  same production guard as an inline value. No `secretKeyRef` environment variables remain (CI
+  asserts it) and the checkov CKV_K8S_35 skips are gone.
 
 ## Kubernetes hardening
 
@@ -100,6 +105,37 @@ controller, server <- web/ingress controller, admin ports <- monitoring namespac
 DNS, the database CIDR, the identity provider CIDRs and the Google APIs VIP
 (`199.36.153.4/30`, matching the deploy stack firewall). TLS is mandatory when ingress is enabled.
 
+* **GKE metadata server** (M0.5): with Workload Identity Federation for GKE under default-deny,
+  server and worker need egress to `169.254.169.252/32:988` and, on GKE Dataplane V2,
+  `169.254.169.254/32:80`
+  (<https://docs.cloud.google.com/kubernetes-engine/docs/how-to/network-policy#network-policy-and-workload-identity>).
+  `networkPolicy.gkeMetadataServer`: `auto` (default; on for `byoc-gcp`, off otherwise), `on`, `off`.
+  Turn it `on` for `production-gcp`/`staging-gcp` on GKE with Workload Identity. Web and the
+  migration Job never get it.
+* **Migration Job ordering**: its NetworkPolicy (`axiom-migrate`, DNS + database only) is a
+  pre-install/pre-upgrade hook with weight -10, lower than the Job (-5), so it exists before the
+  Job's pod on the first install too (regular release objects, including the default deny, are
+  created only after pre-install hooks). It is kept between releases (`before-hook-creation`) and,
+  like every hook object, is not deleted by `helm uninstall`.
+* **Namespace ownership** is optional: `podSecurity.createNamespace=false` (default) expects an
+  existing namespace labelled for PSA `restricted`; `true` renders the Namespace with those labels
+  (only when no other tool creates it).
+
+## Rate limiting behind proxies (M0.5)
+
+The API keeps a token bucket per client address before authentication and per principal after it
+(`AXIOM_RATE_LIMIT_BURST`, default 120; `AXIOM_RATE_LIMIT_PER_SEC`, default 20). Behind the web
+tier or an ingress controller the TCP peer is a proxy, so the client address comes from the
+forwarding header, believed ONLY from peers in `AXIOM_TRUSTED_PROXY_CIDRS` (Helm
+`config.trustedProxyCidrs`, default empty = trust nobody) and ONLY from the header named by
+`AXIOM_FORWARDED_HEADER` (`x-forwarded-for`, the default, written by the web nginx with
+`$proxy_add_x_forwarded_for`; or `forwarded`, RFC 7239). The chain is walked from the right and the
+first untrusted hop is the client; a header from any other peer is ignored; `/0` is refused. IPv6
+clients share a bucket per /64. Production checklist: set the pod CIDR of the web tier and of the
+ingress controller (e.g. the GKE cluster's pod range); leave it empty only when the API is reached
+directly. Compose pins the web container to `10.231.0.10` on the edge network and trusts only that
+address.
+
 ## Observability
 
 `/metrics` (admin port): `axiom_build_info`, `axiom_ready`, `axiom_draining`,
@@ -109,14 +145,17 @@ stdout with correlation ids from the API; configuration errors log the violation
 
 ## Known gaps (honest list)
 
-* **Agents queue not started by the worker**: no hosted model adapter in this build makes live
-  calls (`axiom_model_gateway::StubAdapter`), so planning jobs would only fail. The smoke e2e
-  therefore checks agent registration/approval **refusals** without MFA, not a planned draft.
-* **Automation runs park at action execution**: the worker advances automation runs (triggers,
-  insight polling, timers, approvals), but approved action drafts are executed by the M5 agents
-  worker, which cannot be started without a model (it claims plan and execute jobs together).
-  Request to the agents owner: an execute-only claim so approved drafts run without a model.
-  Outcomes has no background queue (nothing to run).
+* **Agents planning not started**: no hosted model adapter in this build makes live calls
+  (`axiom_model_gateway::StubAdapter`). Since M0.5 the worker runs the agents queue in
+  **execute-only** mode (`AXIOM_WORKER_AGENTS`, Helm `worker.agentsExecutor.enabled`, default on):
+  approved drafts (agent runs and automation drafts) execute under the single-use approval permit,
+  kill switch, session and reviewed-diff checks; `plan` jobs stay queued. The worker hydrates each
+  tenant's durable agent profiles (written by agent registration since M0.5) before every cycle;
+  agents registered before M0.5 have no durable profile and must be re-registered by an MFA admin
+  or their executions are refused (fail closed). The smoke e2e still checks registration/approval
+  refusals without MFA; the positive execute path is covered by the agents PG suite
+  (`AG-PG-M05-execute-only-worker`), because producing a draft end-to-end needs a model or an
+  automation workflow fixture. Outcomes has no background queue (nothing to run).
 * **Outbox publisher wired for GCP Pub/Sub only.** AWS/Azure profiles must set
   `AXIOM_WORKER_OUTBOX=off` (the worker refuses otherwise). Pooled deployments need a shared topic;
   the tenant-data module creates per-tenant topics (fits silo/BYOC).
@@ -125,9 +164,11 @@ stdout with correlation ids from the API; configuration errors log the violation
 * Full-stack compose runs `local-core` (no message bus); the emulators run alongside but the
   server does not use them. Cloud adapter coverage stays in Stage B (`ci-stage-b-emulators`).
 * No real Kubernetes cluster: manifests are validated by kubeconform/checkov/trivy only.
-* **Time-boxed image scan exceptions (server/worker only)**: the newest published
-  `distroless/cc-debian12:nonroot` digest (re-checked 31 Dec 2026) still ships libc6 and libssl3
-  versions with a Debian fix available (CVE-2026-136270, CVE-2026-84782). Both are recorded in
+* **Time-boxed image scan exceptions (server/worker only)**: the `distroless/cc-debian12:nonroot`
+  digest shipped libc6 and libssl3 versions with a Debian fix available (CVE-2026-136270,
+  CVE-2026-84782), and distroless no longer rebuilds Debian 12 images (deprecated Sept 2026), so
+  M0.5 moved the runtime to `cc-debian13:nonroot`; the exceptions stay only while a scan of the new
+  base still reports them. Both are recorded in
   `deployment/docker/trivyignore-distroless.yaml` with a reachability statement (no setuid
   binaries, no privilege escalation, binaries use rustls and never load OpenSSL) and expire on
   2027-01-31, after which the image scan fails again. Bump the base digest as soon as distroless
