@@ -17,6 +17,15 @@ Crates many workstreams depend on. A breaking change to any of these needs a not
 | `axiom-evidence` (`Evidence`, `EvidenceRecord`) | OD-3 | cloud, authorization (dev), tests | record mirrored in contracts |
 | `axiom-cloud` (provider traits, contract suite) | B | contracts, events, cloud-* | traits re-exported by contracts |
 | `axiom-testkit` | A | tests | dev-only |
+| `axiom-ontology` (object/link types, objects, links, as-of traversal) | C | ontology-store-pg, intelligence, intelligence-store-pg, api | M1 (PR #7); reads markings from roles today, see OD-10 |
+| `axiom-ontology-store-pg` | C | intelligence-store-pg, api | migrations block C `20270102*` |
+| `axiom-connector-sdk` (connector runtime, manifests, sync state) | D | connectors-builtin | M2 (PR #9); manifest schema is a shared interface (OD-4) |
+| `axiom-connectors-builtin` (read-only built-in connectors) | D | — (leaf) | synthetic fixtures only |
+| `axiom-catalog` (datasets, lineage, glossary, access requests) | E | catalog-store-pg, api | M3 (PR #11); markings from groups `/axiom-markings/*` (OD-10) |
+| `axiom-catalog-store-pg` | E | api | migrations block E `20270104*` |
+| `axiom-intelligence` (deterministic engine, metric definitions, insights) | F | intelligence-store-pg, api | M4 (PR #13); depends on ontology only |
+| `axiom-intelligence-store-pg` | F | api | migrations block F `20270105*` |
+| `axiom-api` (HTTP surface) | A (authn/authz middleware) + route owners | apps/web e2e api-host | consumes every domain crate above |
 
 ## External dependencies with cross-workstream impact
 
@@ -38,4 +47,6 @@ Versions are resolved in `Cargo.lock`; workspace pins in root `Cargo.toml`.
 | `hmac`, `sha2`, `hex`, `rand` | — | authorization (M0.1), tenancy | `hmac = "0.12"` is pinned in the crate, not the workspace, on hardening/m0.1 |
 
 Frontend (`apps/web`, `packages/ui`): lockfile-only installs, no lifecycle scripts (per
-frontend workflow); registered by J when it lands.
+frontend workflow); merged (PR #5 shell, #12 ontology UI, #16 catalog UI). Contract types are
+generated into `apps/web/src/api/generated/contracts.ts` (`apps/web/build/gen-contracts.mjs`), so
+a contracts bump must regenerate it.
