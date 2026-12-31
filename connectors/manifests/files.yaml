@@ -1,0 +1,29 @@
+# CSV / JSON / JSON Lines files capability manifest (read-only).
+manifest_version: 1.0.0
+connector: files
+vendor: Local files (CSV, JSON, JSON Lines)
+reviewed: 2026-12-31
+default_mode: read_only
+api_versions:
+  - {version: "RFC 4180 CSV", status: current, verification: verified, source: {url: "https://www.rfc-editor.org/rfc/rfc4180", reviewed: 2026-12-31}}
+  - {version: "RFC 8259 JSON", status: current, verification: verified, source: {url: "https://www.rfc-editor.org/rfc/rfc8259", reviewed: 2026-12-31}}
+  - {version: "JSON Lines", status: current, verification: verified, source: {url: "https://jsonlines.org/", reviewed: 2026-12-31}}
+auth:
+  - {method: other, verification: verified, security_notes: "No credentials; only regular files directly inside the configured directory are readable (no symlinks, no traversal); size cap per file."}
+schema_discovery:
+  objects: {supported: true, verification: verified, notes: "directory listing"}
+  properties: {supported: true, verification: verified, notes: "CSV header + inferred types; JSON keys + JSON types"}
+objects: []
+pagination:
+  - {style: offset_limit, verification: verified}
+rate_limits: []
+incremental_sync: {strategy: full_refresh_only, verification: verified}
+deletion_handling: {strategy: reconcile_full_scan, verification: verified}
+retry_policy: {retry_on: [], max_attempts: 0, backoff: fixed}
+idempotency: {native: false, strategy: "configured key column, else content hash", verification: verified}
+known_limitations:
+  - "CSV values are kept as strings; types are inferred for the schema only."
+  - "Without a key column an edited row is a new record (content-hash id)."
+tenant_variation: "Columns and types are discovered from each file."
+sources:
+  - {url: "https://www.rfc-editor.org/rfc/rfc4180", reviewed: 2026-12-31}

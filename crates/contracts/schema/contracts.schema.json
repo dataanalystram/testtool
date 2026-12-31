@@ -1,5 +1,5 @@
 {
-  "contracts_version": "0.1.0",
+  "contracts_version": "0.2.0",
   "schemas": {
     "ActionTypeDef": {
       "$defs": {
@@ -180,7 +180,8 @@
             "export",
             "execute",
             "approve",
-            "administer"
+            "administer",
+            "expand_access"
           ],
           "type": "string"
         }
@@ -287,7 +288,8 @@
             "export",
             "execute",
             "approve",
-            "administer"
+            "administer",
+            "expand_access"
           ],
           "type": "string"
         }
@@ -525,7 +527,8 @@
             "export",
             "execute",
             "approve",
-            "administer"
+            "administer",
+            "expand_access"
           ],
           "type": "string"
         }
@@ -568,6 +571,9 @@
             "approval_required",
             "delegator_denied",
             "delegation_depth_exceeded",
+            "marking_not_held",
+            "purpose_action_not_allowed",
+            "expand_access_requires_human",
             "unknown"
           ],
           "type": "string"
@@ -653,6 +659,9 @@
         "approval_required",
         "delegator_denied",
         "delegation_depth_exceeded",
+        "marking_not_held",
+        "purpose_action_not_allowed",
+        "expand_access_requires_human",
         "unknown"
       ],
       "title": "AuthzReason",
@@ -794,7 +803,8 @@
             "export",
             "execute",
             "approve",
-            "administer"
+            "administer",
+            "expand_access"
           ],
           "type": "string"
         }
@@ -3532,7 +3542,8 @@
             "export",
             "execute",
             "approve",
-            "administer"
+            "administer",
+            "expand_access"
           ],
           "type": "string"
         }
@@ -3956,7 +3967,8 @@
             "export",
             "execute",
             "approve",
-            "administer"
+            "administer",
+            "expand_access"
           ],
           "type": "string"
         }
@@ -4771,7 +4783,8 @@
         "export",
         "execute",
         "approve",
-        "administer"
+        "administer",
+        "expand_access"
       ],
       "title": "Verb",
       "type": "string"

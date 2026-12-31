@@ -1,0 +1,31 @@
+# PostgreSQL source capability manifest (read-only).
+manifest_version: 1.0.0
+connector: postgres
+vendor: PostgreSQL
+reviewed: 2026-12-31
+default_mode: read_only
+api_versions:
+  - {version: "18", status: current, verification: verified, source: {url: "https://www.postgresql.org/docs/18/", reviewed: 2026-12-31}}
+auth:
+  - {method: other, verification: verified, security_notes: "Dedicated login role with SELECT only; the connector refuses superusers and roles with INSERT/UPDATE/DELETE/TRUNCATE in the configured schemas; TLS per connection string."}
+required_permissions:
+  - {permission: "USAGE on each configured schema and SELECT on each table or view read", mode: read, verification: verified}
+schema_discovery:
+  objects: {supported: true, verification: verified, notes: "information_schema.tables", source: {url: "https://www.postgresql.org/docs/18/infoschema-tables.html", reviewed: 2026-12-31}}
+  properties: {supported: true, verification: verified, notes: "information_schema.columns", source: {url: "https://www.postgresql.org/docs/18/infoschema-columns.html", reviewed: 2026-12-31}}
+  associations: {supported: true, verification: verified, notes: "foreign keys from pg_constraint (information_schema hides constraints on SELECT-only tables)", source: {url: "https://www.postgresql.org/docs/18/catalog-pg-constraint.html", reviewed: 2026-12-31}}
+objects: []
+pagination:
+  - {style: cursor, applies_to: "keyset over (cursor column, primary key) with row-wise comparison", verification: verified, source: {url: "https://www.postgresql.org/docs/18/functions-comparisons.html", reviewed: 2026-12-31}}
+rate_limits: []
+incremental_sync: {strategy: modified_since_filter, verification: verified, notes: "optional NOT NULL monotonic cursor column per table (integer or timestamp)"}
+deletion_handling: {strategy: reconcile_full_scan, verification: verified}
+retry_policy: {retry_on: ["connection errors"], max_attempts: 3, backoff: exponential_jitter}
+idempotency: {native: false, strategy: "client-side: primary key + content hash", verification: verified}
+known_limitations:
+  - "Tables without a primary key are discovered but not read (keyset paging needs a key)."
+  - "Deletes are only detected by a full reconcile run."
+tenant_variation: "Schemas, tables, columns and keys are discovered from the catalog."
+sources:
+  - {url: "https://www.postgresql.org/docs/18/sql-set-transaction.html", reviewed: 2026-12-31}
+  - {url: "https://www.postgresql.org/docs/18/infoschema-columns.html", reviewed: 2026-12-31}

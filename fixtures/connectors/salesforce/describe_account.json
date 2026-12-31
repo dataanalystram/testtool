@@ -1,0 +1,10 @@
+{"name": "Account", "label": "Account", "custom": false, "queryable": true,
+ "fields": [
+  {"name": "Id", "label": "Account ID", "type": "id", "nillable": false, "custom": false, "referenceTo": [], "relationshipName": null},
+  {"name": "Name", "label": "Account Name", "type": "string", "nillable": false, "custom": false, "referenceTo": [], "relationshipName": null},
+  {"name": "ParentId", "label": "Parent Account ID", "type": "reference", "nillable": true, "custom": false, "referenceTo": ["Account"], "relationshipName": "Parent"},
+  {"name": "BillingAddress", "label": "Billing Address", "type": "address", "nillable": true, "custom": false, "referenceTo": [], "relationshipName": null},
+  {"name": "Synthetic_Tier__c", "label": "Synthetic Tier", "type": "picklist", "nillable": true, "custom": true, "referenceTo": [], "relationshipName": null},
+  {"name": "SystemModstamp", "label": "System Modstamp", "type": "datetime", "nillable": false, "custom": false, "referenceTo": [], "relationshipName": null}
+ ],
+ "childRelationships": [{"childSObject": "Contact", "field": "AccountId", "relationshipName": "Contacts"}]}

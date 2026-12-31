@@ -1,0 +1,3 @@
+{"result": true, "errorCode": null, "errorDesc": null, "requestId": "00000000-0000-4000-8000-000000000004", "data": {"records": [
+ {"Gsid": "1P0SYNTHETIC00000000000003", "Name": "Example Gamma Ltd", "ModifiedDate": 1765000000000, "Synthetic_Score__gc": 67, "Csm": "1P0SYNTHETICUSER0000000002"}
+]}, "message": null}

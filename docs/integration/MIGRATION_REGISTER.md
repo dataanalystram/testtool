@@ -39,9 +39,13 @@ test; a migration never edits another block's objects without a recorded decisio
 
 | Version | File | Branch / PR | Block | Status |
 |---|---|---|---|---|
+| 20261231000008 | 20261231000008_durable_permits_and_approvals.sql | hardening/m0.2 / PR #10 | A | open (durable permit ledger + approval store; 000007 stays withdrawn, never reused) |
+| 20261231000009 | 20261231000009_session_revocations.sql | hardening/m0.2 / PR #10 | A | open (IdP session revocations shared across API instances; owner-locked) |
 | 20261231000005 | 20261231000005_r1_transaction_bound_binding.sql | hardening/m0.1 / PR #3 | A | open (in PR #3, merges with M0.1) |
 | 20261231000006 | 20261231000006_principal_binding_and_policy_approvals.sql | hardening/m0.1 / PR #3 | A | open (in PR #3, merges with M0.1) |
 | 20261231000007 | 20261231000007_ontology_engine.sql | ~~hardening/m0.1~~ removed from PR #3 (2d2e733); kept only on `ontology/king-handoff` | A number, ontology content | withdrawn by A; ontology tables are C's (OD-1) and use C's block |
 | 20270102000001 | 20270102000001_ontology_engine.sql | ontology/m1-engine | C | open (M1 PR): ontology versions, evidence, entity sources, relationship assertion/validity columns |
 | 20270102000002 | 20270102000002_ontology_history_events.sql | ontology/m1-engine | C | open (M1 PR): entity history trigger, append-only business events (FKs ON DELETE RESTRICT), one current relationship per (type, source, target), evidence reverse-lookup indexes. Drops block A's `relationships` unique constraint: decision [OD-9](OUTSTANDING_DECISIONS.md) |
+| 20270103000001 | 20270103000001_connector_sync_state.sql | connectors/sdk-v1 / PR #9 | D | open (in PR #9, merges with M2) |
+| 20270103000002 | 20270103000002_connector_webhook_deliveries.sql | connectors/sdk-v1 / PR #9 | D | open (in PR #9, merges with M2): durable webhook replay guard, RLS forced, no DELETE grant |
 | 20270105000001 | 20270105000001_intelligence_metric_definitions.sql | intelligence/m4 / PR #13 | F | open (M4 PR): per-tenant metric definitions, immutable versions, one-way certification with separation of duties (CHECK + trigger), no DELETE/TRUNCATE; RLS forced via `axiom.apply_tenant_rls` |

@@ -1,0 +1,42 @@
+# Salesforce REST API capability manifest (read-only). Every fact cites the official page it was read on.
+manifest_version: 1.0.0
+connector: salesforce
+vendor: Salesforce
+reviewed: 2026-12-31
+default_mode: read_only
+api_versions:
+  - {version: "vXX.X (configured per org; REST API 31.0+ required for Get Updated)", status: supported, verification: verified, source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_getupdated.htm", reviewed: 2026-12-31}}
+auth:
+  - {method: oauth2_jwt_bearer, verification: excerpt_only, security_notes: "Connected app + integration user with read-only permission sets; RS256 private key held in the tenant secret store; no refresh tokens stored."}
+  - {method: oauth2_client_credentials, verification: excerpt_only}
+required_permissions:
+  - {permission: "API Enabled; read access (object and field level) on every object read; Get Updated replication of all data needs View All Data on the object", mode: read, verification: verified}
+schema_discovery:
+  objects: {supported: true, method: GET, path: "/services/data/vXX.X/sobjects/", verification: verified, source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_describeGlobal.htm", reviewed: 2026-12-31}}
+  properties: {supported: true, method: GET, path: "/services/data/vXX.X/sobjects/{sObject}/describe/", verification: verified, source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_sobject_describe.htm", reviewed: 2026-12-31}}
+  associations: {supported: true, verification: verified, notes: "fields[].referenceTo / relationshipName and childRelationships[]", source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api.meta/api/sforce_api_calls_describesobjects_describesobjectresult.htm", reviewed: 2026-12-31}}
+objects:
+  - api_name: "*"
+    display_name: "Every queryable sObject (standard and custom, custom names end in __c)"
+    kind: standard
+    primary_id: Id
+    query: {supported: true, method: GET, path: "/services/data/vXX.X/query?q=", max_records_per_call: 2000, verification: verified, source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_query.htm", reviewed: 2026-12-31}}
+    verification: verified
+    source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_describeGlobal.htm", reviewed: 2026-12-31}
+pagination:
+  - {style: next_url, max_page_size: 2000, applies_to: "SOQL query (nextRecordsUrl until done)", verification: verified, source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_query.htm", reviewed: 2026-12-31}}
+rate_limits: []
+incremental_sync: {strategy: modified_since_filter, cursor_field: SystemModstamp, verification: verified, notes: "SOQL WHERE SystemModstamp >= watermark ORDER BY SystemModstamp (LastModifiedDate when SystemModstamp is absent); Get Updated (30 days) available via updated_ids()", source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_getupdated.htm", reviewed: 2026-12-31}}
+deletion_handling: {strategy: deleted_records_api, retention_days: 15, verification: verified, source: {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_getdeleted.htm", reviewed: 2026-12-31}}
+retry_policy: {retry_on: ["429", "5xx", "timeout"], max_attempts: 5, backoff: exponential_jitter, respect_retry_after: true}
+idempotency: {native: false, strategy: "client-side: outbox idempotency key from tenant, connection, object, record Id and content hash", verification: verified}
+known_limitations:
+  - "Request allocations depend on edition and licences; REQUEST_LIMIT_EXCEEDED stops the run (no retry) and is reported as rate limited."
+  - "Get Deleted covers 15 days and Get Updated 30 days; older gaps need a full reconcile run."
+  - "base64 fields are not selected in bulk reads; compound address/location fields are read through their component fields."
+  - "Batches can hold fewer than 2,000 records depending on record size."
+tenant_variation: "Every sObject is described at run time; custom objects and fields (__c) are preserved verbatim."
+sources:
+  - {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_query.htm", reviewed: 2026-12-31}
+  - {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_sobject_describe.htm", reviewed: 2026-12-31}
+  - {url: "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/resources_getdeleted.htm", reviewed: 2026-12-31}

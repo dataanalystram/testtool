@@ -18,6 +18,8 @@ members = [
     "crates/cloud-gcp",
     "crates/cloud-azure",
     "crates/contracts",
+    "crates/connector-sdk",
+    "crates/connectors-builtin",
     "crates/intelligence",
     "crates/intelligence-store-pg",
     "tests/recovery",

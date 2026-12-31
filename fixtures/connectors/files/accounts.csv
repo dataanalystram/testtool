@@ -1,0 +1,5 @@
+account_id,name,seats,active,notes
+A-1,Example Alpha Ltd,25,true,"Synthetic row, with a comma"
+A-2,Example Beta Ltd,7.5,false,"He said ""synthetic"""
+A-3,Example Gamma Ltd,,true,"multi
+line"

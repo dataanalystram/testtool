@@ -140,13 +140,14 @@ async fn get(http: &Client, url: String, bearer: &str) -> Resp {
 }
 
 fn code(r: &Resp) -> &str {
-    r.body["error"]["code"].as_str().unwrap_or("")
+    // RFC 9457 problem+json: `code` is a top-level extension member.
+    r.body["code"].as_str().unwrap_or("")
 }
 
 /// The response without its correlation id (the only part allowed to differ).
 fn sans_corr(r: &Resp) -> (u16, Value) {
     let mut b = r.body.clone();
-    if let Some(e) = b.get_mut("error").and_then(Value::as_object_mut) {
+    if let Some(e) = b.as_object_mut() {
         e.remove("correlation_id");
     }
     (r.status.as_u16(), b)
@@ -228,15 +229,17 @@ async fn intelligence_routes_http_security() {
     let olga_sub = sub(get(&http, format!("{api}/v1/me"), &olga).await);
 
     // Unauthenticated requests never reach the routes.
-    let unauth = http.get(format!("{api}/v1/intelligence/questions")).send().await.unwrap().status();
+    let unauth = http.get(format!("{api}/api/v1/intelligence/questions")).send().await.unwrap().status();
     let seeded = call(&http, Method::POST, format!("{api}/v1/demo/synthetic-dataset"), &olga, &[], None).await;
     assert_eq!(seeded.status, StatusCode::OK, "seed: {}", seeded.text);
 
     // IA-001 the five questions for two clearances, golden numbers, no hidden id, allow audit.
     let qf =
-        call(&http, Method::GET, format!("{api}/v1/intelligence/questions"), &fiona, &[("x-request-id", "corr-ia-q-fiona-01")], None).await;
+        call(&http, Method::GET, format!("{api}/api/v1/intelligence/questions"), &fiona, &[("x-request-id", "corr-ia-q-fiona-01")], None)
+            .await;
     let qa =
-        call(&http, Method::GET, format!("{api}/v1/intelligence/questions"), &alice, &[("x-request-id", "corr-ia-q-alice-01")], None).await;
+        call(&http, Method::GET, format!("{api}/api/v1/intelligence/questions"), &alice, &[("x-request-id", "corr-ia-q-alice-01")], None)
+            .await;
     let invoices = get(&http, format!("{api}/v1/objects?type=invoice"), &fiona).await;
     let invoice_ids: Vec<String> = invoices.body["items"]
         .as_array()
@@ -273,11 +276,12 @@ async fn intelligence_routes_http_security() {
     // id give the identical 404.
     let customer = exposure_of(&qa.body, "Customer November").and_then(|c| c["customer_id"].as_str()).unwrap_or_default().to_string();
     let random = Uuid::now_v7().to_string();
-    let visible = get(&http, format!("{api}/v1/intelligence/customers/{customer}"), &alice).await;
-    let hidden = get(&http, format!("{api}/v1/intelligence/customers/{}", invoice_ids.first().cloned().unwrap_or_default()), &alice).await;
-    let missing = get(&http, format!("{api}/v1/intelligence/customers/{random}"), &alice).await;
-    let cross = get(&http, format!("{api}/v1/intelligence/customers/{customer}"), &beth).await;
-    let cross_missing = get(&http, format!("{api}/v1/intelligence/customers/{random}"), &beth).await;
+    let visible = get(&http, format!("{api}/api/v1/intelligence/customers/{customer}"), &alice).await;
+    let hidden =
+        get(&http, format!("{api}/api/v1/intelligence/customers/{}", invoice_ids.first().cloned().unwrap_or_default()), &alice).await;
+    let missing = get(&http, format!("{api}/api/v1/intelligence/customers/{random}"), &alice).await;
+    let cross = get(&http, format!("{api}/api/v1/intelligence/customers/{customer}"), &beth).await;
+    let cross_missing = get(&http, format!("{api}/api/v1/intelligence/customers/{random}"), &beth).await;
     let ok = visible.status == StatusCode::OK
         && visible.body["exposure"]["customer_id"] == json!(customer)
         && hidden.status == StatusCode::NOT_FOUND
@@ -299,10 +303,10 @@ async fn intelligence_routes_http_security() {
 
     // IA-003 insights and analysis: the finance reader's feed has more items than alice's, and
     // none of alice's items carry the finance marking or an invoice id.
-    let fi = get(&http, format!("{api}/v1/intelligence/insights"), &fiona).await;
-    let ai = get(&http, format!("{api}/v1/intelligence/insights"), &alice).await;
-    let an = get(&http, format!("{api}/v1/intelligence/analysis"), &fiona).await;
-    let fl = get(&http, format!("{api}/v1/intelligence/formulas"), &alice).await;
+    let fi = get(&http, format!("{api}/api/v1/intelligence/insights"), &fiona).await;
+    let ai = get(&http, format!("{api}/api/v1/intelligence/insights"), &alice).await;
+    let an = get(&http, format!("{api}/api/v1/intelligence/analysis"), &fiona).await;
+    let fl = get(&http, format!("{api}/api/v1/intelligence/formulas"), &alice).await;
     let n = |r: &Resp| r.body["items"].as_array().map_or(0, Vec::len);
     let alice_marked = ai.body["items"]
         .as_array()
@@ -330,18 +334,18 @@ async fn intelligence_routes_http_security() {
     let created = call(
         &http,
         Method::POST,
-        format!("{api}/v1/intelligence/metrics"),
+        format!("{api}/api/v1/intelligence/metrics"),
         &olga,
         &[("x-request-id", "corr-ia-metric-ok-1")],
         Some(METRIC.into()),
     )
     .await;
     let joins =
-        call(&http, Method::POST, format!("{api}/v1/intelligence/metrics"), &olga, &[], Some(format!("{METRIC}joins:\n  - x\n"))).await;
+        call(&http, Method::POST, format!("{api}/api/v1/intelligence/metrics"), &olga, &[], Some(format!("{METRIC}joins:\n  - x\n"))).await;
     let sql = call(
         &http,
         Method::POST,
-        format!("{api}/v1/intelligence/metrics"),
+        format!("{api}/api/v1/intelligence/metrics"),
         &olga,
         &[],
         Some(METRIC.replace("paid = false AND days_overdue > 0", "amount > 0 UNION SELECT 1")),
@@ -350,16 +354,16 @@ async fn intelligence_routes_http_security() {
     let denied = call(
         &http,
         Method::POST,
-        format!("{api}/v1/intelligence/metrics"),
+        format!("{api}/api/v1/intelligence/metrics"),
         &alice,
         &[("x-request-id", "corr-ia-metric-deny")],
         Some(METRIC.into()),
     )
     .await;
-    let ef = get(&http, format!("{api}/v1/intelligence/metrics/overdue_by_segment/evaluate"), &fiona).await;
-    let ea = get(&http, format!("{api}/v1/intelligence/metrics/overdue_by_segment/evaluate"), &alice).await;
-    let read = get(&http, format!("{api}/v1/intelligence/metrics/overdue_by_segment"), &alice).await;
-    let unknown = get(&http, format!("{api}/v1/intelligence/metrics/no_such_metric/evaluate"), &alice).await;
+    let ef = get(&http, format!("{api}/api/v1/intelligence/metrics/overdue_by_segment/evaluate"), &fiona).await;
+    let ea = get(&http, format!("{api}/api/v1/intelligence/metrics/overdue_by_segment/evaluate"), &alice).await;
+    let read = get(&http, format!("{api}/api/v1/intelligence/metrics/overdue_by_segment"), &alice).await;
+    let unknown = get(&http, format!("{api}/api/v1/intelligence/metrics/no_such_metric/evaluate"), &alice).await;
     let rows = audit_rows(&db, T_ALPHA).await;
     let ok = created.status == StatusCode::CREATED
         && created.body["metric"]["version"] == json!(1)
@@ -408,7 +412,7 @@ async fn intelligence_routes_http_security() {
     let cert = call(
         &http,
         Method::POST,
-        format!("{api}/v1/intelligence/metrics/overdue_by_segment/versions/1/certify"),
+        format!("{api}/api/v1/intelligence/metrics/overdue_by_segment/versions/1/certify"),
         &olga,
         &[("x-request-id", "corr-ia-certify-deny")],
         None,

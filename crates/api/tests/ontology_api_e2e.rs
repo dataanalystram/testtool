@@ -126,13 +126,14 @@ async fn call(http: &Client, method: Method, url: String, bearer: &str, headers:
 }
 
 fn code(r: &Resp) -> &str {
-    r.body["error"]["code"].as_str().unwrap_or("")
+    // RFC 9457 problem+json (M0.2): `code` is a top-level extension member.
+    r.body["code"].as_str().unwrap_or("")
 }
 
 /// The response without its correlation id (the only part allowed to differ).
 fn sans_corr(r: &Resp) -> (u16, Value) {
     let mut b = r.body.clone();
-    if let Some(e) = b.get_mut("error").and_then(Value::as_object_mut) {
+    if let Some(e) = b.as_object_mut() {
         e.remove("correlation_id");
     }
     (r.status.as_u16(), b)

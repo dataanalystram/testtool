@@ -406,6 +406,51 @@ struct RuleInput<'a> {
     allow_insecure: bool,
 }
 
+/// True when an Azure Storage connection string embeds a shared account key (`AccountKey=`)
+/// or a SAS token (`SharedAccessSignature=`). Keys inside connection strings are long-lived
+/// static credentials (<https://learn.microsoft.com/azure/storage/common/storage-configure-connection-string>).
+pub fn azure_connection_string_has_static_key(v: &str) -> bool {
+    v.split(';').filter_map(|part| part.split_once('=')).any(|(k, val)| {
+        let k = k.trim();
+        (k.eq_ignore_ascii_case("AccountKey") || k.eq_ignore_ascii_case("SharedAccessSignature")) && !val.trim().is_empty()
+    })
+}
+
+/// True when an Azure Storage connection string targets the local development emulator.
+pub fn azure_connection_string_is_emulator(v: &str) -> bool {
+    v.split(';').filter_map(|part| part.split_once('=')).any(|(k, val)| {
+        let k = k.trim();
+        let val = val.trim();
+        (k.eq_ignore_ascii_case("UseDevelopmentStorage") && val.eq_ignore_ascii_case("true"))
+            || (k.eq_ignore_ascii_case("AccountName") && is_dummy_credential(val))
+            || (k.to_ascii_lowercase().ends_with("endpoint") && Url::parse(val).is_ok_and(|u| u.host_str().is_some_and(is_emulator_host)))
+    })
+}
+
+/// Static, long-lived cloud credentials (staging, production and BYOC).
+fn static_credential_violations(env: &EnvSnapshot, c: &mut Collector) {
+    if env.get("AWS_ACCESS_KEY_ID").is_some_and(|k| k.starts_with("AKIA")) {
+        c.push("static_credential", "AWS_ACCESS_KEY_ID", "long-lived IAM user keys are refused; use workload identity / STS");
+    }
+    for key in ["AZURE_STORAGE_KEY", "AZURE_CLIENT_SECRET", "AZURE_CLIENT_CERTIFICATE_PATH", "GOOGLE_APPLICATION_CREDENTIALS"] {
+        if env.get(key).is_some() {
+            c.push("static_credential", key, "static keys/key files are refused outside local profiles; use managed/workload identity");
+        }
+    }
+    if let Some(cs) = env.get("AZURE_STORAGE_CONNECTION_STRING") {
+        if azure_connection_string_has_static_key(cs) {
+            c.push(
+                "static_credential",
+                "AZURE_STORAGE_CONNECTION_STRING",
+                "connection string embeds an account key or SAS token; use managed identity",
+            );
+        }
+        if azure_connection_string_is_emulator(cs) {
+            c.push("emulator_endpoint", "AZURE_STORAGE_CONNECTION_STRING", "connection string targets the storage emulator");
+        }
+    }
+}
+
 fn check_profile_rules(r: &RuleInput<'_>, c: &mut Collector) {
     let env = r.env;
     let profile = r.profile;
@@ -495,16 +540,9 @@ fn check_profile_rules(r: &RuleInput<'_>, c: &mut Collector) {
                 c.push("dummy_credential", key, "well-known dummy/emulator credential");
             }
         }
-        if profile.is_production() {
-            if env.get("AWS_ACCESS_KEY_ID").is_some_and(|k| k.starts_with("AKIA")) {
-                c.push("static_credential", "AWS_ACCESS_KEY_ID", "long-lived IAM user keys are refused; use workload identity / STS");
-            }
-            for key in ["AZURE_STORAGE_KEY", "AZURE_CLIENT_SECRET", "GOOGLE_APPLICATION_CREDENTIALS"] {
-                if env.get(key).is_some() {
-                    c.push("static_credential", key, "static keys/key files are refused in production; use managed/workload identity");
-                }
-            }
-        }
+        // Static long-lived credentials are refused in staging as well as production/BYOC: staging
+        // must exercise the same workload-identity path production uses.
+        static_credential_violations(env, c);
         // 4. Insecure switches.
         if r.allow_insecure {
             c.push("insecure_setting", "AXIOM_ALLOW_INSECURE", "insecure mode is refused outside local profiles");

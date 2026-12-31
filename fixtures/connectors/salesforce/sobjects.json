@@ -1,0 +1,5 @@
+{"encoding": "UTF-8", "maxBatchSize": 200, "sobjects": [
+ {"name": "Account", "label": "Account", "custom": false, "queryable": true},
+ {"name": "Synthetic_Renewal__c", "label": "Synthetic Renewal", "custom": true, "queryable": true},
+ {"name": "SyntheticNonQueryable", "label": "Not queryable", "custom": false, "queryable": false}
+]}

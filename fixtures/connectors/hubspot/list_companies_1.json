@@ -1,0 +1,5 @@
+{"results": [
+ {"id": "1001", "properties": {"name": "Example Alpha Ltd", "hs_object_id": "1001", "hs_lastmodifieddate": "2026-11-01T10:00:00.000Z", "synthetic_tier": "gold"}, "createdAt": "2026-10-01T10:00:00.000Z", "updatedAt": "2026-11-01T10:00:00.000Z", "archived": false},
+ {"id": "1002", "properties": {"name": "Example Beta Ltd", "hs_object_id": "1002", "hs_lastmodifieddate": "2026-11-02T10:00:00.000Z", "synthetic_tier": null}, "createdAt": "2026-10-02T10:00:00.000Z", "updatedAt": "2026-11-02T10:00:00.000Z", "archived": false}
+],
+ "paging": {"next": {"after": "1003", "link": "https://api.hubapi.com/crm/v3/objects/companies?limit=2&after=1003"}}}

@@ -1,7 +1,7 @@
 {
   "realm": "axiom",
   "enabled": true,
-  "displayName": "Wigmore Axiom",
+  "displayName": "Axiom",
   "sslRequired": "all",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,

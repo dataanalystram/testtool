@@ -68,6 +68,9 @@ pub enum Verb {
     Execute,
     Approve,
     Administer,
+    // Widen access (grant/share, fulfil an access request, add to a marking). Humans only.
+    #[serde(rename = "expand_access")]
+    ExpandAccess,
 }
 
 impl Verb {
@@ -88,6 +91,7 @@ impl From<axiom_authorization::Verb> for Verb {
             axiom_authorization::Verb::Execute => Verb::Execute,
             axiom_authorization::Verb::Approve => Verb::Approve,
             axiom_authorization::Verb::Administer => Verb::Administer,
+            axiom_authorization::Verb::ExpandAccess => Verb::ExpandAccess,
         }
     }
 }
@@ -104,6 +108,7 @@ impl From<Verb> for axiom_authorization::Verb {
             Verb::Execute => axiom_authorization::Verb::Execute,
             Verb::Approve => axiom_authorization::Verb::Approve,
             Verb::Administer => axiom_authorization::Verb::Administer,
+            Verb::ExpandAccess => axiom_authorization::Verb::ExpandAccess,
         }
     }
 }
@@ -170,6 +175,9 @@ pub enum AuthzReason {
     ApprovalRequired,
     DelegatorDenied,
     DelegationDepthExceeded,
+    MarkingNotHeld,
+    PurposeActionNotAllowed,
+    ExpandAccessRequiresHuman,
     #[serde(other)]
     Unknown,
 }

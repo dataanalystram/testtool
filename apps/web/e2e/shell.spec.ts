@@ -128,8 +128,11 @@ test("REAL API: unauthenticated call is refused with 401 and a correlation id", 
   const r = await request.get("/api/v1/me");
   expect(r.status()).toBe(401);
   expect(r.headers()["x-request-id"]?.length ?? 0).toBeGreaterThanOrEqual(8);
-  const body = (await r.json()) as { error?: { code?: string } };
-  expect(body.error?.code).toBe("unauthenticated");
+  // RFC 9457 problem+json (API change in hardening/m0.2, coordinated with WS-J).
+  expect(r.headers()["content-type"]).toContain("application/problem+json");
+  const body = (await r.json()) as { code?: string; correlation_id?: string };
+  expect(body.code).toBe("unauthenticated");
+  expect(body.correlation_id).toBe(r.headers()["x-request-id"]);
 });
 
 test("keyboard-first: ? lists shortcuts, g s navigates, Ctrl+K reaches actions with hints", async ({ page }, info) => {

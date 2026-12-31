@@ -2,7 +2,7 @@
 
 | Interface | Version | Defined in | Snapshot / spec | Status | Since |
 |---|---|---|---|---|---|
-| Shared contracts (`axiom-contracts`) | **0.1.0** | `crates/contracts` | `crates/contracts/schema/contracts.schema.json` (61 schemas) | PR #4 | 2026-12-30 |
+| Shared contracts (`axiom-contracts`) | **0.2.0** | `crates/contracts` | `crates/contracts/schema/contracts.schema.json` | ratified on PR #10 (A acting for INT) | 2026-12-31 |
 | HTTP API | v1 (`x-axiom-api-version: 1`, `/api/v1`) | `axiom_contracts::api` | RFC 9457 errors | PR #4 (API crate on PR #3) | 2026-12-30 |
 | Connector manifest | `manifest_version` x.y.z per manifest | `schemas/connectors/manifest.schema.json` | mirrored by `axiom_contracts::connectors` | main | M0 |
 | Event envelope | v1 (implicit) | `axiom_events::EventEnvelope` | mirrored by `axiom_contracts::EventEnvelope` (+ optional `payload_schema`) | main | M0 |
@@ -17,6 +17,7 @@
 | Version | Date | Change | Breaking | PR |
 |---|---|---|---|---|
 | 0.1.0 | 2026-12-30 | Initial contract set (see `CONTRACTS.md`) | — | #4 |
+| 0.2.0 | 2026-12-31 | Additive: `Verb::ExpandAccess` (`expand_access`, humans only); deny reasons `MarkingNotHeld`, `PurposeActionNotAllowed`, `ExpandAccessRequiresHuman`. Ratified by A acting for INT (INT to countersign) | no (MINOR, additive enum variants; exhaustive matchers in consumers must add arms) | #10 |
 
 Bump rules: additive → MINOR; breaking → MAJOR (MINOR while 0.x). Doc-comment-only changes
 regenerate the snapshot but need no bump (the guard ignores `description`/`title`).

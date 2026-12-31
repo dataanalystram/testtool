@@ -26,6 +26,9 @@ use axiom_tenancy::{ActorType, TenantContext, TenantId};
 #[cfg(feature = "test-support")]
 pub mod testing;
 
+pub mod logout;
+pub use logout::{BACKCHANNEL_LOGOUT_EVENT, LogoutEvent, RevocationSet};
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum AuthError {
     #[error("malformed token")]
@@ -233,6 +236,11 @@ impl KeySource for RemoteJwks {
 /// Session / token revocation (Keycloak back-channel logout feeds this in production).
 pub trait RevocationList: Send + Sync {
     fn is_revoked(&self, session_id: Option<&str>, token_id: Option<&str>) -> bool;
+    /// Subject-wide revocation (a logout without `sid`): true when tokens of `subject` issued at
+    /// `issued_at` (or with no `iat`) are no longer accepted.
+    fn is_subject_revoked(&self, _subject: &str, _issued_at: Option<i64>) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Default)]
@@ -260,6 +268,7 @@ impl RevocationList for InMemoryRevocations {
 struct RawClaims {
     sub: Option<String>,
     exp: Option<i64>,
+    iat: Option<i64>,
     typ: Option<String>,
     azp: Option<String>,
     sid: Option<String>,
@@ -383,6 +392,9 @@ impl TokenValidator {
             return Err(AuthError::Revoked);
         }
         let subject = c.sub.ok_or(AuthError::MissingClaim("sub"))?;
+        if self.revocations.is_subject_revoked(&subject, c.iat) {
+            return Err(AuthError::Revoked);
+        }
         let tenant = c
             .extra
             .get(&self.cfg.tenant_claim)
