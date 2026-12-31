@@ -272,7 +272,6 @@ jobs:
           # entry names its exit condition.
           ALLOW = {
               "selftest/EVD-002": "self-test of the evidence harness's skipped path (permanent)",
-              "pool-isolation/PI-005-pgbouncer-transaction-mode": "no PgBouncer in Stage A on main; remove when PR #3 adds it",
           }
           ev = {"pass": 0, "fail": 0, "skipped": 0}
           allowed = []
