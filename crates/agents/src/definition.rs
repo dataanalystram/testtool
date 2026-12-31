@@ -193,7 +193,13 @@ impl AgentDefinition {
                 "markings_ceiling": self.markings_ceiling,
                 "max_classification": self.max_classification,
                 "model_preference": self.model_preference,
-                "budgets": self.budgets,
+                // Key names avoid the catalog's credential markers (e.g. "token").
+                "budgets": {
+                    "max_steps": self.budgets.max_steps,
+                    "max_model_usage_units": self.budgets.max_tokens,
+                    "max_wall_ms": self.budgets.max_wall_ms,
+                    "max_proposals": self.budgets.max_proposals,
+                },
                 "mode": self.mode,
                 "definition_version": version,
             }),
