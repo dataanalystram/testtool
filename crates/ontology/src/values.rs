@@ -44,10 +44,7 @@ pub fn parse(v: &Value) -> Result<Vec<SourcedValue>, String> {
 }
 
 fn later(a: &SourcedValue, b: &SourcedValue) -> std::cmp::Ordering {
-    a.recorded_at
-        .cmp(&b.recorded_at)
-        .then_with(|| a.source_system.cmp(&b.source_system))
-        .then_with(|| a.source_ref.cmp(&b.source_ref))
+    a.recorded_at.cmp(&b.recorded_at).then_with(|| a.source_system.cmp(&b.source_system)).then_with(|| a.source_ref.cmp(&b.source_ref))
 }
 
 /// The current value under the property's reducer, or `None` when the reducer keeps all values
@@ -60,7 +57,9 @@ pub fn reduce<'a>(p: &PropertyDef, values: &'a [SourcedValue]) -> Option<&'a Sou
     match reducer {
         Reducer::None => None,
         Reducer::MostRecent => pool.into_iter().max_by(|a, b| later(a, b)),
-        Reducer::ApprovedFirst => pool.into_iter().max_by(|a, b| a.approved_by.is_some().cmp(&b.approved_by.is_some()).then_with(|| later(a, b))),
+        Reducer::ApprovedFirst => {
+            pool.into_iter().max_by(|a, b| a.approved_by.is_some().cmp(&b.approved_by.is_some()).then_with(|| later(a, b)))
+        }
         Reducer::HighestAuthority => pool.into_iter().max_by(|a, b| a.authority.cmp(&b.authority).then_with(|| later(a, b))),
     }
 }
@@ -113,8 +112,12 @@ mod tests {
     #[test]
     fn parse_rejects_unknown_fields_and_non_lists() {
         assert!(parse(&json!(1)).is_err());
-        assert!(parse(&json!([{"value": 1, "source_system": "a", "source_ref": "r", "recorded_at": "2026-12-01T00:00:00Z", "bogus": 1}])).is_err());
-        let ok = parse(&json!([{"value": 1, "source_system": "a", "source_ref": "r", "recorded_at": "2026-12-01T00:00:00Z"}])).unwrap_or_default();
+        assert!(
+            parse(&json!([{"value": 1, "source_system": "a", "source_ref": "r", "recorded_at": "2026-12-01T00:00:00Z", "bogus": 1}]))
+                .is_err()
+        );
+        let ok = parse(&json!([{"value": 1, "source_system": "a", "source_ref": "r", "recorded_at": "2026-12-01T00:00:00Z"}]))
+            .unwrap_or_default();
         assert_eq!(ok.len(), 1);
         assert_eq!(ok[0].assertion, Assertion::Fact);
     }
