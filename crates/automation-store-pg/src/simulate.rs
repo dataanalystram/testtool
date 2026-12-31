@@ -234,3 +234,26 @@ pub async fn simulate(
     }
     Ok(sim)
 }
+
+/// Most simulations one principal may run per hour (all workflows of the tenant).
+pub const SIMULATIONS_PER_HOUR: i64 = 30;
+
+/// Simulations `principal` ran in the last hour (from the simulation log).
+pub async fn recent(tx: &mut TenantTx, principal: &str) -> Result<i64, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM axiom.automation_simulations WHERE principal_id = $1 AND at > clock_timestamp() - interval '1 hour'",
+    )
+    .bind(principal)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// Log one simulation for the bound principal (the database guard binds `principal`).
+pub async fn record(tx: &mut TenantTx, workflow_id: &str, principal: &str) -> Result<(), StoreError> {
+    sqlx::query("INSERT INTO axiom.automation_simulations (workflow_id, principal_id) VALUES ($1, $2)")
+        .bind(workflow_id)
+        .bind(principal)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
