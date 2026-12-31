@@ -24,6 +24,7 @@ axiom-outcomes = { workspace = true }
 axiom-outcomes-store-pg = { workspace = true }
 axiom-agents = { workspace = true }
 axiom-agents-store-pg = { workspace = true }
+axiom-assurance = { workspace = true }
 axiom-automation = { workspace = true }
 axiom-automation-store-pg = { workspace = true }
 axiom-events = { workspace = true }

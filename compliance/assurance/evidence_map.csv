@@ -1,0 +1,62 @@
+suite,test_id_prefix,controls,rationale
+tenant-isolation,,AX-TEN-001;AX-TEN-002;AX-TEN-007,"Two-tenant RLS attack suite (rls_attacks.rs): predicates cannot widen, foreign tenant_id inserts rejected, bypass attempts refused"
+tenant-context-switch,,AX-TEN-004;AX-TEN-007,Context-switch attacks on pooled connections (context_switch_attack.rs)
+pool-isolation,,AX-TEN-004,PgBouncer transaction-mode pool context isolation (pool_isolation.rs)
+tenant-binding-r1,,AX-TEN-001;AX-TEN-004,Transaction-bound tenant binding and replay refusal (r1_replay.rs)
+tenant-silo-mode,,AX-TEN-003,Silo-mode logins are not superuser / BYPASSRLS and cannot connect to other tenants (silo_mode.rs)
+schema-conformance,SC-001,AX-TEN-002,"Every tenant table has RLS enabled, forced and restrictive (catalog_conformance.rs SC-001)"
+schema-conformance,SC-002,AX-TEN-005,Tenant-composite foreign keys (SC-002)
+schema-conformance,SC-004,AX-TEN-003,Runtime role owns nothing (SC-004)
+audit-integrity,,AX-LOG-002,Hash-chained audit verification and tamper detection (audit_chain.rs)
+audit-integrity,AU-008,AX-SEC-004,Audit table has no payload columns (AU-008)
+audit-m01,AU-,AX-LOG-001;AX-LOG-002,M0.1 audit coverage and chain (audit_m01.rs)
+policy-approvals,,AX-GOV-003,Policy versions approved only by authenticated approvers (policy approvals suite PA-*)
+authorization-permit-binding,,AX-AUTHZ-001,Single-use bound permits from the central enforcer (permit_binding.rs)
+authz-m02-semantics,,AX-AUTHZ-001;AX-AUTHZ-002;AX-AUTHZ-003,"Default deny, markings, agent-session intersection, expiry (m02_semantics.rs)"
+authz-m03-resource-types,,AX-AUTHZ-001;AX-AUTHZ-002,M0.3 resource-type grants (m03_resource_types.rs)
+authz-m03-durable,PRF-,AX-AGT-003;AX-INC-006,Durable agent policy profiles written only by MFA humans; kill switch survives restart (m03_durable.rs PRF-*)
+authz-durable-store,DUR-,AX-AUTHZ-001,Durable single-use permit ledger shared across instances (durable_store.rs DUR-*)
+authz-durable-store,APR-,AX-GOV-004,Approval store integrity shared across instances (durable_store.rs APR-*)
+identity-token-validation,,AX-IAM-002,Server-side JWT validation (token_validation.rs)
+identity-keycloak-live,,AX-IAM-001;AX-IAM-002,Live Keycloak OIDC tokens validated (keycloak_live.rs)
+identity-keycloak-m01,KCM-001,AX-IAM-001,Human direct grant against the central IdP (KCM-001)
+identity-keycloak-m01,KCM-002,AX-IAM-001,Authorization code + PKCE (KCM-002)
+identity-keycloak-m01,KCM-003,AX-IAM-004,TOTP MFA enforced and visible to Axiom (KCM-003/003b)
+identity-keycloak-m01,KCM-004,AX-IAM-005,Customer IdP federation (KCM-004)
+identity-keycloak-m01,KCM-005,AX-IAM-008,IdP session revocation (KCM-005)
+identity-keycloak-m01,KCM-007,AX-IAM-008,"Disabling a user at the IdP ends access (KCM-007). Not mapped to AX-HR-005: leaver revocation across GitHub, cloud and secrets is not tested"
+identity-keycloak-m01,KCM-008,AX-IAM-006,Service-account restrictions (KCM-008)
+identity-keycloak-m01,KCM-009,AX-IAM-002,Signing-key rotation handled by validation (KCM-009)
+identity-backchannel-logout,,AX-IAM-008,Back-channel logout tokens revoke sessions (backchannel_logout.rs)
+api-session-revocation,,AX-IAM-008,Revocation propagates across API instances (revocation_propagation.rs)
+api-e2e,,AX-IAM-003;AX-AUTHZ-001,"API path: tenant only from the token, central authorization (api_e2e.rs)"
+api-e2e,E2E-007,AX-AUTHZ-008,Allowed and denied operations are in the tenant's audit chain (E2E-007)
+api-e2e,E2E-008,AX-NET-004,Per-principal rate limiting returns 429 (E2E-008)
+api-m03-mfa-markings,,AX-IAM-004;AX-AUTHZ-002,MFA login over HTTP and group-claim markings reach the policy (m03_mfa_and_markings.rs)
+ontology-api-e2e,,AX-AUTHZ-001,Ontology API authorization end to end (ontology_api_e2e.rs)
+ontology-m1-security,OM-001,AX-AUTHZ-006,Search returns visible values only (OM-001)
+catalog-store-pg,,AX-DATA-002,"Catalog, lineage and access-request store (catalog_pg.rs)"
+catalog-api-e2e,,AX-DATA-002;AX-AUTHZ-001,Catalog API end to end (catalog_api_e2e.rs)
+intelligence-m4-pg,,AX-AUTHZ-003,Metric reads respect record-level visibility (intelligence_pg.rs)
+intelligence-api-e2e,,AX-AUTHZ-001,Intelligence API authorization (intelligence_api_e2e.rs)
+outcomes-m6-pg,,AX-GOV-004,"Contract approval and ledger certification never by the author, MFA required (outcomes_pg.rs)"
+outcomes-api-e2e,,AX-AUTHZ-001,Outcomes API authorization (outcomes_api_e2e.rs)
+agents-pg,AG-PG-001,AX-EVAL-001;AX-AGT-001,Golden tasks incl. prompt injection on the seeded PostgreSQL dataset (AG-PG-001)
+agents-pg,AG-PG-003,AX-AGT-004;AX-GOV-004,No self or non-MFA approval of agent drafts (AG-PG-003)
+agents-pg,AG-PG-004,AX-AGT-004,Approved draft executes exactly once (AG-PG-004)
+agents-pg,AG-PG-006,AX-SEC-004,Model-call audit stores hashes only (AG-PG-006)
+agents-pg,AG-PG-008,AX-INC-006,Agent kill switch and its release (AG-PG-008/008b)
+agents-api-e2e,AGE-002,AX-IAM-007,Agent registration by MFA admins only (AGE-002)
+agents-api-e2e,AGE-006,AX-AGT-004,Second MFA human approves (AGE-006)
+agents-api-e2e,AGE-008,AX-AGT-004;AX-GOV-004,No self-approval even with MFA (AGE-008)
+agents-api-e2e,AGE-009,AX-INC-006,Kill switch over HTTP (AGE-009)
+cloud-byoc-portability,,AX-CLD-001,Same core code over provider adapters (byoc_portability.rs)
+cloud-endpoint-spoofing,,AX-CLD-007,Emulator adapters refuse non-loopback endpoints (endpoint_spoofing_parity.rs)
+cloud-e2e-outbox,,AX-CLD-002,Outbox to cloud queue contract test (emulator; min environment real)
+assurance-controls,ACC-RLS-STATIC,AX-TEN-002,Static check: every migration table with tenant_id gets RLS enabled + forced (tools/assurance/control_checks.py)
+assurance-controls,ACC-SECRETS,AX-SEC-002,gitleaks scan of the commit (checksum-verified binary)
+assurance-controls,ACC-DEPS-,AX-VUL-001,cargo audit (RustSec) and npm audit of the lockfiles
+assurance-controls,ACC-SBOM-,AX-SDLC-003,"CycloneDX SBOM generated per commit for the repository (Rust Cargo.lock + npm); per-release-artefact SBOMs are not produced yet"
+assurance-controls,ACC-LICENSE-,AX-SDLC-005,Licence policy for Rust (cargo deny licenses) and npm (compliance/assurance/license_policy.json)
+assurance-controls,ACC-NAMES,AX-SDLC-009,"Forbidden-name guard on added lines (hashed list; names never committed): one part of keeping real names out of the repo, fixtures included"
+assurance-api-e2e,,AX-GOV-011,"Assurance API: only authorised principals read readiness data; denials and reads audited (assurance_api_e2e.rs)"

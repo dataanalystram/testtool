@@ -1,0 +1,3 @@
+# Forbidden-name guard list (axiom-names-guard/v1). One entry per line: <length>:<sha256("axiom-names-guard/v1:" + lowercase name)>.
+# Names are never committed in clear text. More names may be supplied at CI time through the AXIOM_FORBIDDEN_NAMES secret (newline separated).
+7:c079819dc1aa1bf621355b6c637d449aba8538e4b1b85ff318523df38a90be99

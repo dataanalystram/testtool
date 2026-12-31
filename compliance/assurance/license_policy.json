@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "note": "npm licence policy for apps/web (lockfile 'license' fields, SPDX). Rust licences are enforced by cargo deny (deny.toml). 'review' licences pass but are listed in the evidence record; anything else, including a missing licence, fails. Engineering policy, not legal advice.",
+  "allow": ["MIT", "MIT-0", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "BlueOak-1.0.0", "CC0-1.0", "Zlib", "Unlicense"],
+  "review": ["MPL-2.0", "CC-BY-4.0", "Python-2.0", "PSF-2.0"],
+  "deny_patterns": ["GPL", "AGPL", "LGPL", "SSPL", "BUSL", "Commons-Clause", "CC-BY-NC"]
+}
