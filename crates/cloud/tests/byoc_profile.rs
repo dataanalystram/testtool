@@ -48,8 +48,16 @@ proptest! {
     }
 }
 
+/// A BYOC-shaped base configuration (synthetic hosts) so the profile rules actually run; the
+/// guard evaluates credential rules only once database, issuer and audience are present.
+const BASE: &[(&str, &str)] = &[
+    ("AXIOM_DATABASE_URL", "postgres://axiom_app@db.byoc.example.com:5432/axiom?sslmode=verify-full"),
+    ("AXIOM_OIDC_ISSUER", "https://id.byoc.example.com/realms/axiom"),
+    ("AXIOM_OIDC_AUDIENCE", "axiom-api"),
+];
+
 fn violations(pairs: &[(&str, &str)]) -> axiom_config::ConfigError {
-    match AppConfig::from_env(&EnvSnapshot::from_pairs(pairs.iter().copied())) {
+    match AppConfig::from_env(&EnvSnapshot::from_pairs(BASE.iter().chain(pairs.iter()).copied())) {
         Ok(_) => panic!("config unexpectedly accepted"),
         Err(e) => e,
     }
