@@ -28,7 +28,7 @@ This plan is how those claims get real evidence.
 - **No paid resources without the owner's explicit yes.** The stack uses only low-cost
   services (KMS software keys, GCS, Secret Manager, Pub/Sub, a VPC with no VMs). No Cloud SQL,
   GKE, Cloud Run or VMs in this first pass.
-- **Every resource is labelled** `environment=sandbox`, `system=wigmore-axiom`,
+- **Every resource is labelled** `environment=sandbox`, `system=axiom`,
   `owner=<owner_label>`, `expires-at=<YYYY-MM-DD>`, `managed-by=opentofu` (provider
   `default_labels`).
 
@@ -62,14 +62,13 @@ This plan is how those claims get real evidence.
 Read access to the state bucket, the billing budget (billing-account scope) and the VPC-SC
 perimeter (organisation scope) is granted by the owner bootstrap, outside this stack.
 
-**Known design gap (GSP-1), must be fixed before the first apply.** The sandbox stack creates the
-WIF pool/provider, the three SAs, project IAM bindings, org policies and the budget, but the
-deployer deliberately lacks `iam.*Admin`, `resourcemanager.projectIamAdmin`,
-`orgpolicy.policyAdmin` and billing roles. So a deployer-run apply or TTL destroy cannot manage
-those resources. Plan: split into `gcp-sandbox-bootstrap` (WIF, SAs, IAM, org policies, budget,
-VPC-SC; applied once by the owner with their own short-lived credentials, destroyed by the owner)
-and `gcp-sandbox` (network + tenants; applied/destroyed by the deployer). Not done in this PR
-because it changes the owner's bootstrap steps; tracked as an owner decision.
+**GSP-1 resolved (cloud/byoc-v2).** The stack is split: `gcp-sandbox-bootstrap` (APIs, WIF
+pool/provider, the three SAs, project IAM, org policies, VPC-SC perimeter, budget + kill-switch
+topic) is applied and destroyed once by the owner with their own short-lived credentials;
+`gcp-sandbox-deploy` (VPC, firewalls, access-log bucket, tenants) is applied and TTL-destroyed by
+the approval-gated workflow as the deployer, which holds no IAM-admin, WIF-admin, org-policy or
+billing roles and so cannot widen its own access. The deploy stack takes the runtime SA email as
+the input `runtime_service_account` (bootstrap output), set as `GCP_RUNTIME_SERVICE_ACCOUNT`.
 
 ## 4. Restricted networks
 
@@ -107,7 +106,7 @@ because it changes the owner's bootstrap steps; tracked as an owner decision.
   environment without reviewers. Recommended: unattended destroy, because cleanup failing open
   costs money.)
 - After destroy, the run must list remaining labelled resources (Cloud Asset Inventory search on
-  `labels.system=wigmore-axiom`) and fail if any remain — to add with the bootstrap split (GSP-1).
+  `labels.system=axiom`, the label value of the split stacks) and fail if any remain (open item, not yet implemented).
 
 ## 7. Explicit deployment approval
 
@@ -117,8 +116,8 @@ Nothing reaches Google Cloud until **all** of these hold:
 2. Owner creates GitHub environments `gcp-sandbox-plan` and `gcp-sandbox`; `gcp-sandbox` has a
    named required reviewer and "prevent self-review", deployment branch `main` only.
 3. Owner creates the project, billing link, state bucket (CMEK, versioned, europe-west1) and runs
-   the bootstrap (GSP-1), then sets `GCP_WIF_PROVIDER`, `GCP_PLAN_SERVICE_ACCOUNT`,
-   `GCP_DEPLOYER_SERVICE_ACCOUNT`, `GCP_SANDBOX_PROJECT`, `GCP_SANDBOX_BILLING_ACCOUNT`,
+   `infrastructure/tofu/gcp-sandbox-bootstrap` (GSP-1), then sets `GCP_WIF_PROVIDER`, `GCP_PLAN_SERVICE_ACCOUNT`,
+   `GCP_DEPLOYER_SERVICE_ACCOUNT`, `GCP_RUNTIME_SERVICE_ACCOUNT`, `GCP_SANDBOX_PROJECT`,
    `GCP_SANDBOX_STATE_BUCKET`, `GCP_SANDBOX_EXPIRES_AT`, `GCP_SANDBOX_OWNER` as environment variables.
 4. A run is started by `workflow_dispatch` on `main`. The plan job (read-only SA) uploads the
    plan; the apply job waits for the reviewer and applies **only that saved plan**.
@@ -147,7 +146,7 @@ Each result is an evidence record with `target = real`. A check counts only when
 
 | ID | Item | Owner |
 |---|---|---|
-| GSP-1 | Split bootstrap vs workload stacks (deployer cannot manage IAM/org policy/budget) | engineering, then owner bootstrap |
+| GSP-1 | Split bootstrap vs workload stacks (deployer cannot manage IAM/org policy/budget) | **done** in engineering (cloud/byoc-v2); owner bootstrap pending authorisation |
 | GSP-2 | Private DNS zone for restricted.googleapis.com; promote VPC-SC from dry-run | engineering + owner |
 | GSP-3 | Budget kill switch (disable billing or trigger destroy at 100 %) | engineering; owner approves the action |
 | D-1 | Authorise Stage C at all; budget amount; sandbox project and billing account | owner |
