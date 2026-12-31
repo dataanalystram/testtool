@@ -378,9 +378,8 @@ pub async fn execute(
                     synthetic: false,
                 };
                 ostore::link(tx.conn(), &def, &l).await.map_err(|e| match e {
-                    axiom_ontology::OntologyError::Cardinality(m) | axiom_ontology::OntologyError::Invalid(_) if !m_is_empty(&m) => {
-                        ExecError::Refused(format!("link refused: {m}"))
-                    }
+                    axiom_ontology::OntologyError::Cardinality(m) => ExecError::Refused(format!("link refused: {m}")),
+                    axiom_ontology::OntologyError::Invalid(_) => ExecError::Refused("link refused: invalid endpoints".into()),
                     other => ExecError::Store(StoreError::from(other)),
                 })?;
             }
@@ -438,10 +437,6 @@ pub async fn execute(
     let comp_json = serde_json::to_value(&comp).map_err(StoreError::from)?;
     crate::store::finish(tx, draft.id, DraftStatus::Executed, Some(&execution), Some(&comp_json), None).await?;
     Ok(Executed { created, compensation: comp, policy_ref })
-}
-
-fn m_is_empty(m: &str) -> bool {
-    m.is_empty()
 }
 
 /// Apply a draft's compensation record (inverse edits, reverse order). The caller authorises
