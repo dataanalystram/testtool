@@ -174,7 +174,7 @@ async fn list_controls(
         .map(|c| {
             json!({
                 "control_id": c.control_id, "title": c.title, "domain": c.domain, "status": c.status,
-                "declared": c.declared, "counts": c.counts, "reason": c.reason,
+                "coverage": c.coverage, "declared": c.declared, "counts": c.counts, "reason": c.reason,
             })
         })
         .collect();
