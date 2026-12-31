@@ -306,8 +306,8 @@ proptest! {
         let mut hidden_action = action(base + Duration::days(10), ActionStatus::Completed, 77);
         hidden_action.event.markings = ["board".to_string()].into_iter().collect();
         let visible_action = action(base + Duration::days(20), ActionStatus::Completed, 78);
-        let acts_all = vec![hidden_action, visible_action.clone()];
-        let acts_vis = vec![visible_action];
+        let acts_all = [hidden_action, visible_action.clone()];
+        let acts_vis = [visible_action];
         let r = fiona();
         let only: Vec<&Observation> = visible(&r, &visible_obs);
         let with: Vec<&Observation> = visible(&r, &all);
