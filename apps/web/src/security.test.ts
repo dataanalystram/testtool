@@ -2,6 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const SRC = join(__dirname);
+/** Source with comments removed, so documentation that mentions storage does not count as use. */
+const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 function files(d: string): string[] {
   return readdirSync(d).flatMap((f) => {
     const p = join(d, f);
@@ -10,7 +12,7 @@ function files(d: string): string[] {
 }
 
 test("web storage is used only for the theme preference and the transient OIDC state store", () => {
-  const offenders = files(SRC).filter((f) => /\b(localStorage|sessionStorage)\b/.test(readFileSync(f, "utf8")));
+  const offenders = files(SRC).filter((f) => /\b(localStorage|sessionStorage)\b/.test(code(f)));
   expect(offenders.map((f) => f.slice(SRC.length + 1)).sort()).toEqual(["auth/oidc.ts", "theme/theme.tsx"]);
 });
 

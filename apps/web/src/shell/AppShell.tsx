@@ -71,8 +71,7 @@ export function AppShell() {
         <aside className="ax-sidebar">
           <SideNav id="ax-sidenav" onNavigate={() => setNavOpen(false)} />
         </aside>
-        {/* Pointer-only convenience; keyboard users close via Escape or the menu button. */}
-        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+        {/* Pointer-only convenience (aria-hidden); keyboard users close via Escape or the menu button. */}
         {navOpen && <div className="ax-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />}
         <main id="main" className="ax-main" tabIndex={-1}>
           <Breadcrumbs />

@@ -6,9 +6,10 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "**/test-results/**", "**/playwright-report/**", "**/public/mockServiceWorker.js"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/test-results/**", "**/playwright-report/**", "**/public/mockServiceWorker.js", "**/src/api/generated/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  { files: ["**/*.mjs"], languageOptions: { ecmaVersion: 2022, sourceType: "module", globals: { ...globals.node } } },
   {
     files: ["**/*.{ts,tsx}"],
     languageOptions: { ecmaVersion: 2022, sourceType: "module", globals: { ...globals.browser } },
@@ -17,12 +18,17 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       ...jsxA11y.flatConfigs.strict.rules,
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      // Recommended-config role allowances (strict omits them): ARIA listbox/option on ul/li is valid.
+      "jsx-a11y/no-noninteractive-element-to-interactive-role": [
+        "error",
+        { ul: ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"], ol: ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"], li: ["menuitem", "option", "row", "tab", "treeitem"], table: ["grid"], td: ["gridcell"] },
+      ],
       "no-restricted-globals": ["error", { name: "eval", message: "eval is forbidden (CSP)." }],
       "no-new-func": "error",
     },
   },
   {
-    files: ["apps/web/build/**/*.ts", "apps/web/e2e/**/*.ts", "apps/web/*.config.ts", "apps/web/*.config.js", "build/**/*.ts", "e2e/**/*.ts", "*.config.ts", "*.config.js"],
+    files: ["**/*.mjs", "apps/web/build/**/*.ts", "apps/web/e2e/**/*.ts", "apps/web/*.config.ts", "apps/web/*.config.js", "build/**/*.ts", "e2e/**/*.ts", "*.config.ts", "*.config.js"],
     languageOptions: { globals: { ...globals.node } },
   },
   {
