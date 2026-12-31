@@ -12,7 +12,7 @@ use axiom_intelligence::Label;
 use axiom_intelligence::insight::{INSIGHT_SCHEMA, Insight, InsightKind, Severity, SubjectRef};
 use axiom_outcomes::actions::{ACTION_TAKEN_EVENT_TYPE, ACTION_TAKEN_SCHEMA, ActionSource, ActionStatus, ActionTaken, ActionTakenEvent};
 use axiom_outcomes::attribution::{Confidence, Method, attribute};
-use axiom_outcomes::contract::OutcomeContractSpec;
+use axiom_outcomes::contract::{OutcomeContractSpec, UnitCurrency, unit_currency};
 use axiom_outcomes::feed::{self, FeedStatus};
 use axiom_outcomes::ledger::{self, EntryKind, MemLedger};
 use axiom_outcomes::observe::{Observation, Reader, Series, visible};
@@ -67,6 +67,7 @@ fn obs(series: Series, value: &str, at: DateTime<Utc>, label: Label, markings: &
         value: d(value),
         label,
         complete: true,
+        exact: true,
         observed_at: at,
         metric: "overdue_by_segment".into(),
         metric_version: 1,
@@ -95,7 +96,7 @@ fn action(at: DateTime<Utc>, status: ActionStatus, n: u128) -> ActionTaken {
             insight_id: Some(format!("ins_{}", "a".repeat(32))),
             targets: vec![],
             evidence: vec![],
-            markings: BTreeSet::new(),
+            markings: ["finance".to_string()].into_iter().collect(),
             approval_ref: None,
         },
         reported_by: "olga".into(),
@@ -304,7 +305,7 @@ proptest! {
             all.push(o);
         }
         let mut hidden_action = action(base + Duration::days(10), ActionStatus::Completed, 77);
-        hidden_action.event.markings = ["board".to_string()].into_iter().collect();
+        hidden_action.event.markings = ["finance".to_string(), "board".to_string()].into_iter().collect();
         let visible_action = action(base + Duration::days(20), ActionStatus::Completed, 78);
         let acts_all = [hidden_action, visible_action.clone()];
         let acts_vis = [visible_action];
@@ -481,4 +482,107 @@ fn reader_visibility_rule() {
     r.clearance = Classification::Restricted;
     assert!(!r.visible_to(&fiona()));
     assert_eq!(money::currency_exponent("EUR"), Some(2));
+}
+
+fn contract_with(patch: serde_json::Value) -> Result<OutcomeContractSpec, Vec<axiom_outcomes::Issue>> {
+    let mut v = json!({
+        "format": "axiom.outcome_contract/v1", "name": "overdue_recovery_fee", "title": "Overdue recovery success fee (synthetic)",
+        "outcome": "reduce_overdue_eur", "outcome_version": 1, "currency": "EUR",
+        "success_fee": {"rate": "0.02", "kpi_unit_value": "0.01"}, "cap": "5000",
+        "basis": "measured_improvement", "billing_period": {"start": "2027-01-01", "end": "2027-03-31"}
+    });
+    for (k, x) in patch.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+    OutcomeContractSpec::parse_json(v.to_string().as_bytes())
+}
+
+#[test]
+fn contract_fee_base_fee_cap_and_minor_units() {
+    // base_fee is billed with the success share: 100.00 + 960.00.
+    let c = contract_with(json!({"base_fee": "100"})).unwrap();
+    let f = c.fee_for(d("4800000")).unwrap();
+    assert_eq!((f.base_fee, f.success_share, f.fee, f.cap_applied), (d("100"), d("960"), d("1060"), false));
+    // No improvement: the base fee alone.
+    assert_eq!(c.fee_for(d("-5")).unwrap().fee, d("100"));
+    assert_eq!(c.fee_for(Decimal::ZERO).unwrap().fee, d("100"));
+    // Cap applied at full precision before rounding: never above the cap, always whole cents.
+    let c = contract_with(json!({"base_fee": "100", "cap": "1000.50"})).unwrap();
+    let f = c.fee_for(d("4800000")).unwrap();
+    assert_eq!((f.fee, f.cap_applied), (d("1000.50"), true));
+    // Sub-cent share is truncated, never rounded up: 12345 * 0.01 * 0.02 = 2.469 -> 2.46.
+    let c = contract_with(json!({})).unwrap();
+    assert_eq!(c.fee_for(d("12345")).unwrap().fee.to_string(), "2.460000");
+    // cap / base_fee must be whole minor units; cap not below base_fee.
+    assert!(contract_with(json!({"cap": "5000.123456"})).is_err());
+    assert!(contract_with(json!({"base_fee": "0.001"})).is_err());
+    assert!(contract_with(json!({"base_fee": "10", "cap": "5"})).is_err());
+    assert!(contract_with(json!({"currency": "JPY", "cap": "10.5"})).is_err(), "JPY has no minor unit");
+    assert!(contract_with(json!({"base_fee": 1.5})).is_err(), "floats refused");
+}
+
+#[test]
+fn contract_currency_must_match_kpi_unit() {
+    let s = spec();
+    assert_eq!(unit_currency("EUR_minor"), UnitCurrency::Currency { code: "EUR".into(), minor: true });
+    assert_eq!(unit_currency("days"), UnitCurrency::None);
+    assert_eq!(unit_currency("XYZ"), UnitCurrency::Unsupported);
+    assert!(contract().check_outcome(&s, 1).is_ok());
+    // USD contract on a EUR KPI: kpi_unit_value would silently be an FX rate -> refused.
+    let usd = contract_with(json!({"currency": "USD"})).unwrap();
+    assert!(usd.check_outcome(&s, 1).is_err());
+    // Same currency but a non-conversion unit value -> refused.
+    let wrong = contract_with(json!({"success_fee": {"rate": "0.02", "kpi_unit_value": "0.011"}})).unwrap();
+    assert!(wrong.check_outcome(&s, 1).is_err());
+    // Through the ledger: refused as a term mismatch.
+    let b = obs(Series::Kpi, "4800000", t0() - Duration::hours(1), Label::Derived, &["finance"]);
+    let a = obs(Series::Kpi, "0", t0() + Duration::hours(1), Label::Derived, &["finance"]);
+    let act = action(t0(), ActionStatus::Completed, 1);
+    let r = attribute(&s, &[&b, &a], &[&act], &[]);
+    assert!(matches!(ledger::contracted(&s, 1, &usd, 1, &r), Err(ledger::LedgerError::Terms(_))));
+    // A non-monetary KPI: kpi_unit_value is the agreed price per unit.
+    let mut days = spec();
+    days.unit = "days".into();
+    assert!(usd.check_outcome(&days, 1).is_ok());
+}
+
+#[test]
+fn contracted_fee_refuses_inexact_values_and_unattested_actions() {
+    let s = spec();
+    let b = obs(Series::Kpi, "4800000", t0() - Duration::hours(1), Label::Derived, &["finance"]);
+    let mut a = obs(Series::Kpi, "0.5", t0() + Duration::hours(1), Label::Derived, &["finance"]);
+    a.exact = false;
+    let act = action(t0(), ActionStatus::Completed, 1);
+    let r = attribute(&s, &[&b, &a], &[&act], &[]);
+    assert_eq!(r.measured_exact, Some(false));
+    assert!(matches!(ledger::contracted(&s, 1, &contract(), 1, &r), Err(ledger::LedgerError::Inexact)));
+    // An action that does not carry the outcome's markings is not attested: no intervention.
+    let mut unmarked = action(t0() - Duration::days(20), ActionStatus::Completed, 2);
+    unmarked.event.markings.clear();
+    let a = obs(Series::Kpi, "0", t0() + Duration::hours(1), Label::Derived, &["finance"]);
+    let r = attribute(&s, &[&b, &a], &[&unmarked], &[]);
+    assert_eq!(r.method, Method::NoIntervention);
+    let r = attribute(&s, &[&b, &a], &[&unmarked, &act], &[]);
+    assert_eq!(r.intervention_at, Some(t0()), "an unattested earlier action cannot move t0");
+    let p = evaluate(&s, &[&b, &a], &[&unmarked, &act], NaiveDate::from_ymd_opt(2027, 1, 20).unwrap());
+    assert_eq!(p.actions_completed, 1);
+}
+
+#[test]
+fn progress_markings_include_actions() {
+    let s = spec();
+    let o = obs(Series::Kpi, "4000000", t0(), Label::Derived, &["finance"]);
+    let mut act = action(t0(), ActionStatus::Completed, 1);
+    act.event.markings.insert("ops".into());
+    act.clearance = Classification::Restricted;
+    let p = evaluate(&s, &[&o], &[&act], NaiveDate::from_ymd_opt(2027, 1, 20).unwrap());
+    assert!(p.markings.contains("ops"));
+    assert_eq!(p.clearance, Classification::Restricted);
+}
+
+#[test]
+fn action_back_dating_is_bounded() {
+    let ev = action(t0(), ActionStatus::Completed, 1).event;
+    assert!(ev.validate(t0() + Duration::days(6)).is_ok());
+    assert!(ev.validate(t0() + Duration::days(8)).is_err(), "more than 7 days old");
 }
