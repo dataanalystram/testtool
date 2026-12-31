@@ -1,6 +1,6 @@
-# AIUC-1 Readiness — Wigmore Axiom (standard release reviewed: Q4-2026)
+# AIUC-1 Readiness — Axiom (standard release reviewed: Q4-2026)
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that Wigmore or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (Wigmore tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that the provider or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (the provider tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
 
 ## 1. Facts (verified 2026-12-30)
 

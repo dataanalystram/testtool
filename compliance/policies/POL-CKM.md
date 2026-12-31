@@ -11,7 +11,7 @@
 | Last edited | 2026-12-30 |
 | Related controls | AX-CRY-001, AX-CRY-002, AX-CRY-003, AX-CRY-004, AX-CRY-005, AX-CRY-006, AX-SEC-001, AX-SEC-002, AX-SEC-003, AX-SEC-004, AX-SEC-005 |
 
-> This is a template prepared for Wigmore management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
+> This is a template prepared for the provider's management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
 
 ## 1. Purpose and scope
 

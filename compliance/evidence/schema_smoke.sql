@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP 0
-INSERT INTO compliance.organizations VALUES ('11111111-1111-1111-1111-111111111111','Wigmore','wigmore'),('22222222-2222-2222-2222-222222222222','Other','customer');
+INSERT INTO compliance.organizations VALUES ('11111111-1111-1111-1111-111111111111','Provider','provider'),('22222222-2222-2222-2222-222222222222','Other','customer');
 INSERT INTO compliance.frameworks VALUES ('soc2','SOC 2','TSC 2017 (PoF 2022)',NULL,'2026-12-30');
 SET ROLE compliance_app;
 BEGIN; SET LOCAL app.org_id='11111111-1111-1111-1111-111111111111';

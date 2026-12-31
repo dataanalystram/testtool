@@ -17,6 +17,6 @@ migrations, security blockers, dependency map, merge queue, decisions).
 | E/F/G/H/I/K | wave 2 | — | — | M3–M9 | — | — | — | not started |
 
 ## Open blockers (top)
-- SB-1/SB-2: `main` unprotected, repository public — report-only, Ram decides (OD-6, OD-7).
+- SB-1/SB-2: `main` unprotected, repository public — report-only, the owner decides (OD-6, OD-7).
 - SB-4: M0.1 (PR #3) red; M1+ security dependencies wait on it.
 - OD-1/OD-2: PR #3 also carries ontology (C) and web (J) code.

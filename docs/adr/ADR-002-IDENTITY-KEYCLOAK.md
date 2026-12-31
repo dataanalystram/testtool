@@ -33,7 +33,7 @@ revoked session, principal kinds, oversized token, tenant from body) and `keyclo
 Realm export is validated only by importing it into Keycloak in CI; a production realm needs
 SMTP, real IdP metadata, admin-console hardening and HA — M1/M8.
 
-## Owner decision 2026-12-30 (Ram, directive M0_1_M1 §1)
+## Owner decision 2026-12-30 (owner, directive M0_1_M1 §1)
 Confirmed: **Keycloak is the identity broker**, including customer SSO federation. M0.1 adds:
 - separate realm configurations for development (`deployment/keycloak/axiom-realm.json`, imported
   in CI, test-only secrets) and production (`deployment/keycloak/prod/axiom-realm.prod.json`: no

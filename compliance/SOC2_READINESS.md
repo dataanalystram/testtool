@@ -1,6 +1,6 @@
-# SOC 2 Readiness — Wigmore Axiom
+# SOC 2 Readiness — Axiom
 
-> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that Wigmore or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (Wigmore tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
+> **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** Every control referenced here is **Not tested**. Nothing in this document states or implies that the provider or Axiom is compliant, certified or attested. Readiness (controls designed and documented) ≠ internal control testing (the provider tests its own controls and keeps evidence) ≠ independent assessment (performed only by an external, qualified auditor or certification body). Standard requirements are paraphrased; consult the purchased standard for authoritative text.
 
 Machine-readable control source: `compliance/control_matrix.csv` (201 controls, AX-* IDs). Sources: `docs/research/COMPLIANCE_SOURCES.md`.
 
@@ -8,17 +8,17 @@ Machine-readable control source: `compliance/control_matrix.csv` (201 controls, 
 
 - A SOC 2 examination is an attestation engagement performed by an independent licensed CPA firm under AICPA attestation standards, reporting on controls at a service organisation relevant to the Trust Services Criteria (TSC, 2017 edition with points of focus revised 2022).
 - **Type 1** reports on the suitability of control *design* as of a single date. **Type 2** additionally reports on *operating effectiveness* across a period (commonly 3–12 months; a first period is often 3–6 months).
-- There is no SOC 2 "certification". Wigmore may say only that it is *preparing for* a SOC 2 examination until a CPA firm issues a report; the report itself is restricted-use and is shared under NDA (trust portal, gated).
-- Internal source (Ram, 28 Dec 2026): "SOC 2 or any other certificate … usually takes 6 to 14 months"; an outside auditor's report is planned "when a large company asks".
+- There is no SOC 2 "certification". The provider may say only that it is *preparing for* a SOC 2 examination until a CPA firm issues a report; the report itself is restricted-use and is shared under NDA (trust portal, gated).
+- Internal source (owner, 28 Dec 2026): "SOC 2 or any other certificate … usually takes 6 to 14 months"; an outside auditor's report is planned "when a large company asks".
 
-## 2. Proposed scope (for Wigmore management decision)
+## 2. Proposed scope (for the provider's management decision)
 
 | Item | Proposal | Reason |
 |---|---|---|
 | Categories | Security (Common Criteria, mandatory) + Availability + Confidentiality | Enterprise buyers of a customer-data platform ask for these; Processing Integrity and Privacy add cost — revisit after first Type 2 |
-| System | Axiom control plane + Wigmore-managed SaaS data planes on Google Cloud europe-west1 (one Cloud Run service/worker + Cloud SQL per customer) | Matches the April-2027 architecture (MOTHER_E2E §Security) |
+| System | Axiom control plane + provider-managed SaaS data planes on Google Cloud europe-west1 (one Cloud Run service/worker + Cloud SQL per customer) | Matches the April-2027 architecture (MOTHER_E2E §Security) |
 | Carve-outs | Google Cloud (infrastructure, physical — AX-PHY-001), model providers via Vertex AI, Keycloak hosting if managed | Subservice organisations: carve-out method with complementary subservice organisation controls (CSOCs) listed |
-| Excluded | BYOC data planes run in customer clouds | Customer-operated; Wigmore supplies complementary user entity controls (CUECs) list |
+| Excluded | BYOC data planes run in customer clouds | Customer-operated; the provider supplies complementary user entity controls (CUECs) list |
 | Path | Readiness → internal testing (≥1 quarter of evidence) → Type 1 → Type 2 (6-month first period) | Avoids a Type 2 period starting before evidence automation exists |
 
 ## 3. Readiness sequence
@@ -32,7 +32,7 @@ Machine-readable control source: `compliance/control_matrix.csv` (201 controls, 
 
 ## 4. Criterion → AX control mapping
 
-Criterion topics are short paraphrases written by Wigmore. Result for every row: **Not tested**.
+Criterion topics are short paraphrases written by the provider. Result for every row: **Not tested**.
 
 | Criterion | Area | Topic (paraphrased) | AX controls | Result |
 |---|---|---|---|---|
@@ -101,7 +101,7 @@ Criterion topics are short paraphrases written by Wigmore. Result for every row:
 ## 5. Gaps found by the mapping
 
 - Criteria with **no AX control mapped**: CC1.2, CC1.5, CC5.2, PI1.2, PI1.4, P3.2, P6.2, P6.4, P6.5, P6.6, P6.7, P7.1, P8.1.
-- CC1.2 (oversight body) and CC1.5 (accountability): Wigmore has no board-level security oversight record or performance-accountability process yet — add to AX-GOV-002/AX-GOV-007 when the governance structure exists.
+- CC1.2 (oversight body) and CC1.5 (accountability): the provider has no board-level security oversight record or performance-accountability process yet — add to AX-GOV-002/AX-GOV-007 when the governance structure exists.
 - CC5.2 (technology general controls): covered in substance by IAM/SDLC/CHG controls but not explicitly mapped — map AX-SDLC-002, AX-CHG-001, AX-IAM-010 at next matrix revision.
 - Processing Integrity and Privacy gaps are acceptable only if those categories stay out of scope (Section 2).
 - Every mapped control is still **Not tested**; most are not implemented (see `gaps` column of the CSV).

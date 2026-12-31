@@ -1,4 +1,4 @@
-# Floci Evaluation for Wigmore Axiom multi-cloud testing
+# Floci Evaluation for Axiom multi-cloud testing
 
 **Date reviewed:** 2026-12-30 · **Method:** source code, docs and issue review at pinned commits, plus video transcripts and frame analysis. **No live emulator calls were executed** because the sandbox had no Docker daemon. Operation-level detail is in [`docs/CLOUD_COMPATIBILITY_MATRIX.md`](../CLOUD_COMPATIBILITY_MATRIX.md), and pins are in [`infrastructure/emulators/versions.lock.yaml`](../../infrastructure/emulators/versions.lock.yaml).
 
@@ -61,7 +61,7 @@ Reviewed commits (`main`): floci `41d5d71dc9ee00786999551fde82e008759f551e`, flo
 | CLI image | floci-cli defaults to `floci/floci:latest`. Always pass `--image=floci/floci:2.7.0@sha256:a1e1…8687` (full digest in the lock file). |
 | Credentials | Use only dummy credentials (`test`/`test` is the documented root bypass, fine locally). The app must **refuse to start in production mode** if it detects an emulator endpoint or dummy credentials (spec requirement). |
 | Metadata discovery | Block 169.254.169.254 and the cloud SDK credential chains in test containers. Point SDKs at the emulator explicitly. |
-| Data | Synthetic data only, including the two synthetic tenants and the Wigmore internal tenant. |
+| Data | Synthetic data only, including the two synthetic tenants and the provider's internal tenant. |
 | Telemetry | Floci: none found in review (assumption, not verified). The AWS Emulator has anonymous telemetry **on by default**, so disable it if adopted. |
 
 ## 4. Newer alternatives (watch list)

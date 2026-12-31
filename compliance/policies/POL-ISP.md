@@ -11,15 +11,15 @@
 | Last edited | 2026-12-30 |
 | Related controls | AX-GOV-001, AX-GOV-002, AX-GOV-003, AX-GOV-004, AX-GOV-005, AX-GOV-006, AX-GOV-007, AX-GOV-008, AX-GOV-009, AX-GOV-010, AX-GOV-011, AX-RISK-001, AX-RISK-002, AX-RISK-003, AX-RISK-004, AX-RISK-005, AX-RISK-006, AX-HR-001, AX-HR-002, AX-HR-003, AX-HR-004, AX-HR-005, AX-HR-006, AX-HR-007, AX-LOG-001, AX-LOG-002, AX-LOG-003, AX-LOG-004, AX-LOG-005, AX-LOG-006, AX-LOG-007, AX-NET-001, AX-NET-002, AX-NET-003, AX-NET-004, AX-NET-005, AX-CLD-001, AX-CLD-002, AX-CLD-003, AX-CLD-004, AX-CLD-005, AX-CLD-006, AX-CLD-007, AX-CLD-008, AX-CLD-009, AX-PHY-001, AX-PHY-002, AX-CLD-010, AX-CLD-011 |
 
-> This is a template prepared for Wigmore management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
+> This is a template prepared for the provider's management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
 
 ## 1. Purpose and scope
 
-Set Wigmore's information security objectives and the rules every other policy follows. Applies to the Axiom platform, Wigmore-managed SaaS data planes, Wigmore-supplied BYOC artefacts, and the people and suppliers that support them.
+Set the provider's information security objectives and the rules every other policy follows. Applies to the Axiom platform, provider-managed SaaS data planes, provider-supplied BYOC artefacts, and the people and suppliers that support them.
 
 ## 2. Policy statements
 
-1. Wigmore runs one information security management system (ISMS) that is integrated with the AI management system and the privacy programme, with a single scope statement, risk method, internal audit and management review.
+1. The provider runs one information security management system (ISMS) that is integrated with the AI management system and the privacy programme, with a single scope statement, risk method, internal audit and management review.
 2. Security is designed in before features are built (directive Phase 0). No real customer data is used before the gate in MOTHER_E2E is met: contract and DPA signed, database patched, break-in tests pass on Google Cloud, an outside pen test is done with serious findings fixed, switch-off/delete/restore tried for real, and sign-in limited to people who may already see every pilot account.
 3. Each customer gets a separate data plane: its own service instance, database server, key and identity. Mother may read a customer's tools but never change them unless a written, approved write-back scope exists.
 4. Security controls that matter run outside the AI model, as deterministic code.
@@ -28,7 +28,7 @@ Set Wigmore's information security objectives and the rules every other policy f
 7. Topic policies POL-ACC, POL-AUP, POL-AIG, POL-DCR, POL-IR, POL-VM, POL-SDLC, POL-SUP, POL-BCDR, POL-CHG and POL-CKM are binding parts of this policy.
 8. Logging: important operations create audit events (tenant, actor, actor type, resource, action, decision, time, correlation ID, approval and evidence reference, outcome) in an append-only store, with no unnecessary sensitive data.
 9. Network: no public address on databases; outbound traffic blocked except to an allowlist; private endpoints where available.
-10. Cloud: Google Cloud europe-west1 (Belgium) is the primary region for Wigmore-managed SaaS. Resource location is enforced by organisation policy.
+10. Cloud: Google Cloud europe-west1 (Belgium) is the primary region for provider-managed SaaS. Resource location is enforced by organisation policy.
 11. Physical security of data centres is inherited from the cloud provider and verified through its reports. Endpoints are encrypted, managed and screen-locked.
 12. Compliance status is described honestly: readiness, internal testing and independent certification are never confused, and no certification is claimed before it is issued.
 

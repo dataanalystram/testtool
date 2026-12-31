@@ -2,7 +2,7 @@
 
 > **Status: READINESS WORKING DRAFT — reviewed 2026-12-30.** This matrix defines planned tests and the controls they will provide evidence for. **Update 30 Dec 2026:** the provider contract tests marked below are written and pass on emulators (functional evidence only, `docs/CLOUD_EVIDENCE.md`); no `real`-environment test has run, so every control whose minimum evidence is `real` remains Not tested. A test "exists" only when its code is merged and it has run in CI with an `evidence_items` record (see `EVIDENCE_MODEL.md`).
 
-Sources: `USER_MULTICLOUD_SPEC.md` (Ram, 30 Dec 2026), directive "(2)" §6, §9, §27–28, branch `research/floci` (`docs/research/FLOCI_EVALUATION.md`, `docs/CLOUD_COMPATIBILITY_MATRIX.md`, `infrastructure/emulators/versions.lock.yaml`, commit 7ba3e64). Control IDs: `compliance/control_matrix.csv`.
+Sources: `USER_MULTICLOUD_SPEC.md` (owner, 30 Dec 2026), directive "(2)" §6, §9, §27–28, branch `research/floci` (`docs/research/FLOCI_EVALUATION.md`, `docs/CLOUD_COMPATIBILITY_MATRIX.md`, `infrastructure/emulators/versions.lock.yaml`, commit 7ba3e64). Control IDs: `compliance/control_matrix.csv`.
 
 ## 1. Environment designation and what counts as evidence
 
@@ -61,7 +61,7 @@ Same test body runs against each adapter (AWS/GCP/Azure) through the Rust traits
 | BY-001 | Data plane keeps serving reads when control plane disconnected; queues changes | local, real | AX-CLD-004, AX-CLD-003 | Not written |
 | BY-002 | Telemetry restricted to configured allowlist; no customer payload in telemetry | local, real | AX-CLD-005, AX-SEC-004 | Not written |
 | BY-003 | Signed upgrade applies; unsigned/tampered image rejected; rollback works | local, real | AX-CHG-003, AX-SDLC-004 | Not written |
-| BY-004 | Customer-managed secrets/keys used; Wigmore has no standing access | **real** | AX-CLD-009, AX-IAM-012 | Not written |
+| BY-004 | Customer-managed secrets/keys used; the provider has no standing access | **real** | AX-CLD-009, AX-IAM-012 | Not written |
 | BY-005 | Credential rotation without downtime | real | AX-SEC-005 | Not written |
 | BY-006 | Support access is time-boxed, approved and logged | **real** | AX-IAM-012, AX-LOG-007 | Not written |
 
@@ -106,6 +106,6 @@ Each run writes one `test_runs` row and one or more `evidence_items` (schema in 
 ## 8. Gaps
 
 - None of the tests above have run; directories `tests/cloud-contracts`, `tests/cloud-security`, `tests/byoc`, `tests/agent-security` do not yet exist on `main`.
-- Real-cloud staging accounts/projects not provisioned; real `apply` requires Ram's approval.
+- Real-cloud staging accounts/projects not provisioned; real `apply` requires the owner's approval.
 - DR region not chosen (blocks RC-DR-001, CS-RES-001 completeness).
 - Docker availability in CI must be confirmed; the Docker socket is privileged and must not be exposed to test containers.

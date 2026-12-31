@@ -1,4 +1,4 @@
-# Wigmore Axiom — architecture (M0)
+# Axiom — architecture (M0)
 
 Status: M0 security foundations. This describes what exists in this repository today and the
 target it is built toward. Anything not implemented is marked **planned**.
@@ -39,9 +39,9 @@ target it is built toward. Anything not implemented is marked **planned**.
 
 The CI run URLs and their real status are recorded in docs/BUILD_ROADMAP.md.
 
-## Lessons from Ram's 28 Dec research
+## Lessons from the owner's 28 Dec research
 
-Source: `MOTHER_E2E_ARCHITECTURE` (Ram, 28 Dec 2026). What it taught, and what this repo does about it:
+Source: `MOTHER_E2E_ARCHITECTURE` (owner, 28 Dec 2026). What it taught, and what this repo does about it:
 
 1. **A shared database with a session-variable tenant filter failed one of 16 attacks.** An
    attacker running their own SQL set the tenant variable and crossed tenants. → Policies never read

@@ -11,7 +11,7 @@
 | Last edited | 2026-12-30 |
 | Related controls | AX-TEN-001, AX-TEN-002, AX-TEN-003, AX-TEN-004, AX-TEN-005, AX-TEN-006, AX-TEN-007, AX-SEC-001, AX-SEC-002, AX-SEC-003, AX-SEC-004, AX-SEC-005, AX-SDLC-001, AX-SDLC-002, AX-SDLC-003, AX-SDLC-004, AX-SDLC-005, AX-SDLC-006, AX-SDLC-007, AX-SDLC-008, AX-SDLC-009, AX-SDLC-010, AX-SDLC-011, AX-AGT-001, AX-AGT-002, AX-AGT-003, AX-AGT-004, AX-AGT-005, AX-AGT-006, AX-AGT-007, AX-AGT-008, AX-AGT-009, AX-AGT-010, AX-AGT-011, AX-AGT-012, AX-AGT-013, AX-AGT-014, AX-AGT-015, AX-AGT-016, AX-AGT-017 |
 
-> This is a template prepared for Wigmore management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
+> This is a template prepared for the provider's management. Values marked *(proposed)* are starting points, not decisions. Approval, acknowledgements and effective dates are recorded in PostgreSQL (`policy_approvals`, `policy_acknowledgements`, `policy_versions`; see `compliance/EVIDENCE_MODEL.md`). A draft policy is not evidence that a control operates.
 
 ## 1. Purpose and scope
 

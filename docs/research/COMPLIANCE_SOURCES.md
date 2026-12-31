@@ -1,6 +1,6 @@
-# Compliance Sources Register — Wigmore Axiom
+# Compliance Sources Register — Axiom
 
-Reviewed 2026-12-30. This register lists the sources behind `compliance/`. Standards are cited by clause or criterion ID only. ISO and AICPA texts are paid or licensed: nothing from them is reproduced, and all requirement wording in this repository is paraphrased. "Verified" means the source was opened during the compliance research runs on 2026-12-30. "Internal" means a Wigmore document.
+Reviewed 2026-12-30. This register lists the sources behind `compliance/`. Standards are cited by clause or criterion ID only. ISO and AICPA texts are paid or licensed: nothing from them is reproduced, and all requirement wording in this repository is paraphrased. "Verified" means the source was opened during the compliance research runs on 2026-12-30. "Internal" means a provider document.
 
 ## 1. Law and regulation (EU)
 
@@ -53,8 +53,8 @@ Reviewed 2026-12-30. This register lists the sources behind `compliance/`. Stand
 | Document | Sections used |
 |---|---|
 | `specs/AXIOM + ROSETTA — MASTER ENGINEERING AND PRODUCT DIRECTIVE (2)` | §6 (Phase 0 security), §7 (frameworks, evidence), §8 (AIUC-1, agent security), §24 (trust portal), §27 (testing), §28 (review/release) |
-| `specs/USER_MULTICLOUD_SPEC.md` (Ram, 30 Dec 2026) | Profiles, test suites, evidence fields, emulator vs real |
-| `specs/MOTHER_E2E_ARCHITECTURE_PDF.md` (Ram, 28 Dec 2026) | Security in plain words; Personal data; Bring your own; pre-real-data gate; 2027 rules; retention table; 24h breach promise; Belgium residency; Data Act exit plan |
+| `specs/USER_MULTICLOUD_SPEC.md` (owner, 30 Dec 2026) | Profiles, test suites, evidence fields, emulator vs real |
+| `specs/MOTHER_E2E_ARCHITECTURE_PDF.md` (owner, 28 Dec 2026) | Security in plain words; Personal data; Bring your own; pre-real-data gate; 2027 rules; retention table; 24h breach promise; Belgium residency; Data Act exit plan |
 
 ## 5. Known limitations
 
