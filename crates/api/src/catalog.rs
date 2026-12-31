@@ -207,13 +207,20 @@ impl Cx {
         }
     }
 
-    /// Type-level permit (route gate).
-    async fn require(&self, verb: Verb, rtype: &str, action: &str) -> Result<String, ApiError> {
+    /// Type-level permit (route gate). Every catalog area is authorised as an operation on the
+    /// shared `catalog_asset` resource type (access requests on `access_request`); `area` only
+    /// names the area for errors and audit.
+    async fn require(&self, verb: Verb, area: &str, action: &str) -> Result<String, ApiError> {
+        self.require_owned(verb, area, action, None).await
+    }
+
+    async fn require_owned(&self, verb: Verb, area: &str, action: &str, owner: Option<String>) -> Result<String, ApiError> {
+        let rtype = if area == ACCESS_REQUEST_RESOURCE { ACCESS_REQUEST_RESOURCE } else { ASSET_RESOURCE };
         let r = Resource {
             tenant_id: self.p.tenant_id.as_uuid(),
             resource_type: rtype.into(),
             id: None,
-            owner: None,
+            owner,
             classification: Classification::Internal,
             attributes: BTreeMap::new(),
             fields: BTreeSet::new(),
@@ -401,6 +408,7 @@ async fn get_asset(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiErr
     let mut v = summary(&a);
     v["classification"] = json!(class_str(a.classification));
     v["domain"] = json!(a.domain);
+    v["markings"] = json!(a.effective_markings);
     v["version"] = json!(a.version);
     v["certification_note"] = json!(a.certification_note);
     v["created_at"] = json!(a.created_at);
@@ -1033,7 +1041,8 @@ struct RequestBody {
 async fn create_request(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<(StatusCode, Json<Value>), ApiError> {
     let asset = cx.uuid(&id)?;
     let b: RequestBody = cx.body(&body)?;
-    let policy = cx.require(Verb::Create, ACCESS_REQUEST_RESOURCE, "request").await?;
+    // Requests are the requester's own records (owner-only grants apply).
+    let policy = cx.require_owned(Verb::Create, ACCESS_REQUEST_RESOURCE, "request", Some(cx.p.subject.clone())).await?;
     let mut tx = cx.tx().await?;
     tri!(tx, cx.visible_asset(&mut tx, asset).await);
     let id = match requests::create_request(tx.conn(), asset, cx.actor(), &b.reason).await {
@@ -1052,12 +1061,15 @@ struct RequestParams {
 
 /// Approvers see requests on assets they can see; everyone else sees only their own.
 async fn list_requests(cx: Cx, Query(rp): Query<RequestParams>) -> Result<Json<Value>, ApiError> {
-    cx.require(Verb::List, ACCESS_REQUEST_RESOURCE, "list").await?;
     let status = match rp.status.as_deref() {
         Some(s) => Some(RequestStatus::parse(s).ok_or_else(|| cx.bad("unknown status"))?),
         None => None,
     };
-    let approver = cx.viewer.may(Verb::Approve, ACCESS_REQUEST_RESOURCE);
+    let approver = cx.viewer.may(Verb::List, ACCESS_REQUEST_RESOURCE) && cx.viewer.may(Verb::Approve, ACCESS_REQUEST_RESOURCE);
+    if !approver {
+        // Everyone else lists only their own requests.
+        cx.require_owned(Verb::Read, ACCESS_REQUEST_RESOURCE, "list", Some(cx.p.subject.clone())).await?;
+    }
     let mut tx = cx.tx().await?;
     let rows = tri!(tx, requests::list_requests(tx.conn(), status, 500).await.map_err(|e| cx.internal(&e.to_string())));
     let ids: Vec<Uuid> = rows.iter().map(|r| r.asset_id).collect::<BTreeSet<_>>().into_iter().collect();
@@ -1098,7 +1110,7 @@ async fn decide_request(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<J
 
 async fn cancel_request(cx: Cx, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
     let rid = cx.uuid(&id)?;
-    let policy = cx.require(Verb::Create, ACCESS_REQUEST_RESOURCE, "cancel").await?;
+    let policy = cx.require_owned(Verb::Create, ACCESS_REQUEST_RESOURCE, "cancel", Some(cx.p.subject.clone())).await?;
     let mut tx = cx.tx().await?;
     let ok = tri!(tx, requests::cancel_request(tx.conn(), rid, cx.actor()).await.map_err(|e| cx.internal(&e.to_string())));
     if !ok {

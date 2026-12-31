@@ -446,10 +446,10 @@ async fn catalog_api_security_end_to_end() {
         has("catalog_asset", "create", "allow")
             && has("catalog_lineage", "create", "allow")
             && has("catalog_asset", "classify", "allow")
-            && has("catalog_access_request", "decide", "allow")
+            && has("access_request", "decide", "allow")
             && has("catalog_discovery", "ingest", "allow")
             && has("catalog_asset", "create", "deny")
-            && has("catalog_access_request", "decide", "deny")
+            && has("access_request", "decide", "deny")
             && has("catalog_discovery", "ingest", "deny")
             && allows >= 10
             && denies >= 4,
