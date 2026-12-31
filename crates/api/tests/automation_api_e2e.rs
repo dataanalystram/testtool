@@ -18,8 +18,8 @@ use axiom_agents::policy::agent_grants;
 use axiom_agents::tools::{ONTOLOGY_GET, ONTOLOGY_SEARCH, PROPOSE_ACTION};
 use axiom_agents_store_pg::worker::Worker;
 use axiom_api::{AppState, RateLimits, serve};
-use axiom_authorization::{Enforcer, default_policy};
-use axiom_automation::policy::automation_grants;
+use axiom_authorization::{Classification, Enforcer, FieldRule, RoleGrant, Verb, default_policy};
+use axiom_automation::policy::{WORKFLOW, WORKFLOW_RUN, automation_grants};
 use axiom_automation_store_pg::worker::AutomationWorker;
 use axiom_evidence::Evidence;
 use axiom_identity::{InMemoryRevocations, RemoteJwks, TokenValidator, ValidatorConfig};
@@ -255,6 +255,23 @@ fn enforcer() -> Enforcer {
         let mut p = default_policy(Uuid::parse_str(t).unwrap());
         p.roles.extend(agent_grants("ontology_admin", "axiom_admin", "axiom_admin", &[ONTOLOGY_SEARCH, ONTOLOGY_GET, PROPOSE_ACTION]));
         p.roles.extend(automation_grants("ontology_admin", "axiom_admin", "axiom_admin"));
+        // Data stewards (sid: data_steward + analyst) read workflows and start runs, and read
+        // customers through the analyst grant, which redacts `bank_account`: a reader whose view
+        // does NOT cover the workflow principal's.
+        for (id, rt, verbs) in [
+            ("e2e-steward-workflows", WORKFLOW, vec![Verb::Read, Verb::List]),
+            ("e2e-steward-runs", WORKFLOW_RUN, vec![Verb::Read, Verb::List, Verb::Create]),
+        ] {
+            p.roles.push(RoleGrant {
+                id: id.into(),
+                role: "data_steward".into(),
+                resource_type: rt.into(),
+                verbs: verbs.into_iter().collect(),
+                max_classification: Classification::Confidential,
+                conditions: vec![],
+                fields: FieldRule::All,
+            });
+        }
         e.bootstrap_policy(p).unwrap();
     }
     e
@@ -265,6 +282,9 @@ async fn seed(db: &TestDb) {
     let mut tx = db.begin(&ctx).await.unwrap();
     usecase::seed(tx.conn(), "seed").await.unwrap();
     let mut d = usecase::definition();
+    if let Some(c) = d.object_types.iter_mut().find(|o| o.api_name == "customer") {
+        c.properties.push(prop("bank_account", DataType::Integer, false));
+    }
     d.action_types.push(ActionType {
         api_name: "set_customer_health".into(),
         display_name: "Set customer health score".into(),
@@ -540,9 +560,9 @@ async fn automation_api_end_to_end() {
     let after = health(&db, &customer).await;
     record(
         "AE-006-governed-run",
-        "202 then 200 duplicate for the same Idempotency-Key; hidden input 404; the step waits as an M5 draft (nothing written); the owner's approval is refused; a second MFA human approves; the M5 worker executes; the run succeeds; others get 404",
+        "202 then 202 with the same run for the same Idempotency-Key; hidden input 404; the step waits as an M5 draft (nothing written); the owner's approval is refused; a second MFA human approves; the M5 worker executes; the run succeeds; others get 404",
         r1.status == StatusCode::ACCEPTED
-            && r1b.status == StatusCode::OK
+            && r1b.status == StatusCode::ACCEPTED
             && r1b.body["run_id"] == r1.body["run_id"]
             && hidden_run.status == StatusCode::NOT_FOUND
             && view.body["status"] == "waiting_for_approval"
@@ -736,5 +756,169 @@ async fn automation_api_end_to_end() {
         "refused operations are audited as denials; create / publish / start / complete are audited; each executed action step emitted one outcomes.action_taken",
         denials >= 4 && lifecycle >= 6 && action_taken == 2,
         format!("denials={denials} lifecycle={lifecycle} action_taken={action_taken}"),
+    );
+
+    // AE-011 (review M1) the run's starter never decides the draft their run proposed.
+    let mira = user_token(&http, &kc, "mira", "Mira-local-only-pass-1", true).await; // MFA admin + author role
+    let m = call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&mira), &[], Some(json!({"inputs": {"customer": customer}})))
+        .await;
+    let mid_run = m.body["run_id"].as_str().unwrap_or_default().to_string();
+    auto.run_until_idle(alpha, 5).await.unwrap();
+    let mv = call(&http, get.clone(), a(&format!("/runs/{mid_run}")), Some(&mira), &[], None).await;
+    let mdid = mv.body["steps"][0]["draft_id"].as_str().unwrap_or_default().to_string();
+    let decide = |who: String, dec: &'static str| {
+        let (http, url) = (http.clone(), format!("{api}/api/v1/agents/drafts/{mdid}/decision"));
+        async move { call(&http, Method::POST, url, Some(&who), &[], Some(json!({"decision": dec, "version": 1}))).await }
+    };
+    let by_starter = decide(mira.clone(), "approve").await;
+    let reject_starter = decide(mira.clone(), "reject").await;
+    let by_bob = decide(bob.clone(), "approve").await;
+    m5.run_until_idle(alpha, 5).await.unwrap();
+    auto.wake_waiting(alpha).await.unwrap();
+    auto.run_until_idle(alpha, 5).await.unwrap();
+    let mdone = call(&http, get.clone(), a(&format!("/runs/{mid_run}")), Some(&mira), &[], None).await;
+    record(
+        "AE-011-starter-cannot-decide",
+        "a non-owner MFA reviewer who started the run gets 403 problem+json approving or rejecting its draft (API check + DB guard); a different MFA human approves and the run succeeds",
+        m.status == StatusCode::ACCEPTED
+            && by_starter.status == StatusCode::FORBIDDEN
+            && by_starter.problem
+            && reject_starter.status == StatusCode::FORBIDDEN
+            && by_bob.status == StatusCode::OK
+            && mdone.body["status"] == "succeeded",
+        format!("start={} starter={} {} reject={} bob={} {} done={}", m.status, by_starter.status, by_starter.body, reject_starter.status, by_bob.status, by_bob.body, mdone.body["status"]),
+    );
+
+    // AE-012 (review M2) a reader cannot infer a field redacted for them: simulate and start give
+    // the same answers whatever the hidden value, the run's outcome is withheld from them, the
+    // owner sees everything; simulations are audited and rate-limited; key reuse is 409.
+    let sid = user_token(&http, &kc, "sid", "Sid-local-only-pass-1", false).await; // data steward (bank_account redacted)
+    sqlx::query("UPDATE axiom.entities SET properties = properties || '{\"bank_account\": 7}'::jsonb WHERE id = $1::uuid")
+        .bind(&customer)
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    for (id, cond) in [("probe_lo", "inputs.customer.properties.bank_account > 5"), ("probe_hi", "inputs.customer.properties.bank_account > 9")] {
+        let mut d = wf(id, json!([{"name": "tell", "kind": "notify", "recipients": ["owner", "initiator"], "message": "probe (synthetic)"}]));
+        d["condition"] = json!(cond);
+        call(&http, post.clone(), a("/workflows"), Some(&olga), &[], Some(d)).await;
+        call(&http, post.clone(), a(&format!("/workflows/{id}/versions/1/submit")), Some(&olga), &[], None).await;
+        call(&http, post.clone(), a(&format!("/workflows/{id}/versions/1/publish")), Some(&bob), &[], None).await;
+    }
+    let body = json!({"inputs": {"customer": customer}});
+    let s_lo = call(&http, post.clone(), a("/workflows/probe_lo/simulate"), Some(&sid), &[], Some(body.clone())).await;
+    let s_hi = call(&http, post.clone(), a("/workflows/probe_hi/simulate"), Some(&sid), &[], Some(body.clone())).await;
+    let o_lo = call(&http, post.clone(), a("/workflows/probe_lo/simulate"), Some(&olga), &[], Some(body.clone())).await;
+    let o_hi = call(&http, post.clone(), a("/workflows/probe_hi/simulate"), Some(&olga), &[], Some(body.clone())).await;
+    let shape = |r: &Resp| (r.status, r.body["result"].clone(), r.body["condition_holds"].clone(), r.body["steps"].clone(), r.body["withheld"].clone());
+    let st_lo = call(&http, post.clone(), a("/workflows/probe_lo/runs"), Some(&sid), &[], Some(body.clone())).await;
+    let st_hi = call(&http, post.clone(), a("/workflows/probe_hi/runs"), Some(&sid), &[], Some(body.clone())).await;
+    auto.run_until_idle(alpha, 10).await.unwrap();
+    let (rl, rh) = (st_lo.body["run_id"].as_str().unwrap_or_default().to_string(), st_hi.body["run_id"].as_str().unwrap_or_default().to_string());
+    let g_lo = call(&http, get.clone(), a(&format!("/runs/{rl}")), Some(&sid), &[], None).await;
+    let g_hi = call(&http, get.clone(), a(&format!("/runs/{rh}")), Some(&sid), &[], None).await;
+    let og_lo = call(&http, get.clone(), a(&format!("/runs/{rl}")), Some(&olga), &[], None).await;
+    let og_hi = call(&http, get.clone(), a(&format!("/runs/{rh}")), Some(&olga), &[], None).await;
+    let sid_cancelled = call(&http, get.clone(), a("/runs?status=cancelled"), Some(&sid), &[], None).await;
+    let vis = |r: &Resp| (r.status, r.body["status"].clone(), r.body["steps"].clone(), r.body.get("outcome").cloned(), r.body["outcome_withheld"].is_string());
+    let other_customer: Uuid = sqlx::query_scalar(
+        "SELECT e.id FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
+         WHERE e.tenant_id = $1::uuid AND t.api_name = 'customer' AND e.id <> $2::uuid ORDER BY e.id LIMIT 1",
+    )
+    .bind(T_ALPHA)
+    .bind(&customer)
+    .fetch_one(&db.admin)
+    .await
+    .unwrap();
+    let reuse = call(&http, post.clone(), a("/workflows/health_flow/runs"), Some(&olga), &key, Some(json!({"inputs": {"customer": other_customer}})))
+        .await;
+    let mut limited = None;
+    for i in 0..40 {
+        let r = call(&http, post.clone(), a("/workflows/probe_lo/simulate"), Some(&sid), &[], Some(body.clone())).await;
+        if r.status == StatusCode::TOO_MANY_REQUESTS {
+            limited = Some((i, r.body["code"].clone()));
+            break;
+        }
+    }
+    let sim_audit: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'workflow' AND action = 'simulate'")
+        .fetch_one(&db.admin)
+        .await
+        .unwrap_or(0);
+    let sim_log: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.automation_simulations").fetch_one(&db.admin).await.unwrap_or(0);
+    record(
+        "AE-012-no-inference-of-hidden-fields",
+        "with bank_account redacted for the reader: both simulations answer 200 withheld (no condition, no steps) and are identical; both starts are 202 with a run id; both runs read as accepted with the outcome withheld and are not selected by a status filter; the owner sees true/false, succeeded/cancelled; Idempotency-Key reuse with another body is 409; simulations are logged + audited and the reader is rate-limited (429)",
+        shape(&s_lo) == shape(&s_hi)
+            && s_lo.status == StatusCode::OK
+            && s_lo.body["result"] == "withheld"
+            && s_lo.body["condition_holds"].is_null()
+            && o_lo.body["condition_holds"] == true
+            && o_hi.body["condition_holds"] == false
+            && st_lo.status == StatusCode::ACCEPTED
+            && st_hi.status == StatusCode::ACCEPTED
+            && st_lo.body["status"] == st_hi.body["status"]
+            && vis(&g_lo) == vis(&g_hi)
+            && g_lo.body["status"] == "accepted"
+            && g_lo.body["outcome_withheld"].is_string()
+            && og_lo.body["status"] == "succeeded"
+            && og_hi.body["status"] == "cancelled"
+            && og_hi.body["outcome"] == "condition_false"
+            && sid_cancelled.body["items"].as_array().is_some_and(|i| !i.iter().any(|x| x["id"] == rh.as_str()))
+            && reuse.status == StatusCode::CONFLICT
+            && reuse.body["code"] == "idempotency_key_reused"
+            && limited.as_ref().is_some_and(|(_, c)| c == "rate_limited")
+            && sim_audit >= 30
+            && sim_log >= 30,
+        format!(
+            "s_lo={} {} s_hi={} {} o_lo={} o_hi={} st={} {} g_lo={} g_hi={} og={} {} cancelled={} reuse={} {} limited={limited:?} audit={sim_audit} log={sim_log}",
+            s_lo.status, s_lo.body, s_hi.status, s_hi.body, o_lo.body["condition_holds"], o_hi.body["condition_holds"], st_lo.status, st_hi.status,
+            g_lo.body, g_hi.body, og_lo.body["status"], og_hi.body["status"], sid_cancelled.body, reuse.status, reuse.body
+        ),
+    );
+
+    // AE-013 (review M3) owner authority freshness: an attestation older than 24 h (or followed by
+    // a session revocation of the owner) stops runs until the owner re-attests with MFA.
+    let mflow = wf("mira_flow", json!([{"name": "tell", "kind": "notify", "recipients": ["owner"], "message": "fresh (synthetic)"}]));
+    let mc = call(&http, post.clone(), a("/workflows"), Some(&mira), &[], Some(mflow)).await;
+    let mira_sub = mc.body["owner"].as_str().unwrap_or_default().to_string();
+    call(&http, post.clone(), a("/workflows/mira_flow/versions/1/submit"), Some(&mira), &[], None).await;
+    let mp = call(&http, post.clone(), a("/workflows/mira_flow/versions/1/publish"), Some(&bob), &[], None).await;
+    let mut c = db.admin.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *c).await.unwrap();
+    sqlx::query("UPDATE axiom.automation_owner_attestations SET attested_at = now() - interval '25 hours' WHERE workflow_id = 'mira_flow'")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    c.commit().await.unwrap();
+    let stale = call(&http, post.clone(), a("/workflows/mira_flow/runs"), Some(&mira), &[], Some(body.clone())).await;
+    let stale_view = call(&http, get.clone(), a("/workflows/mira_flow"), Some(&mira), &[], None).await;
+    let olga_attest = call(&http, post.clone(), a("/workflows/health_flow/attest"), Some(&olga), &[], None).await;
+    let bob_attest = call(&http, post.clone(), a("/workflows/mira_flow/attest"), Some(&bob), &[], None).await;
+    let mira_attest = call(&http, post.clone(), a("/workflows/mira_flow/attest"), Some(&mira), &[], None).await;
+    let fresh = call(&http, post.clone(), a("/workflows/mira_flow/runs"), Some(&mira), &[], Some(body.clone())).await;
+    let revoke = "SELECT axiom.record_session_revocation('https://idp.example.test/realms/axiom', NULL, $1, 'logout-ae013', clock_timestamp(), 3600)";
+    sqlx::query(revoke).bind(&mira_sub).execute(&db.admin).await.unwrap();
+    let revoked = call(&http, post.clone(), a("/workflows/mira_flow/runs"), Some(&mira), &[], Some(body.clone())).await;
+    let mira_attest2 = call(&http, post.clone(), a("/workflows/mira_flow/attest"), Some(&mira), &[], None).await;
+    let again = call(&http, post.clone(), a("/workflows/mira_flow/runs"), Some(&mira), &[], Some(body.clone())).await;
+    record(
+        "AE-013-owner-attestation",
+        "after 24 h the owner's attestation is stale: start is 409 owner_attestation_required and the workflow shows fresh=false; only the owner with MFA re-attests (olga without MFA 403, bob not owner 403); after it runs start (202); a session revocation of the owner stops runs again until the next attestation",
+        mp.status == StatusCode::OK
+            && stale.status == StatusCode::CONFLICT
+            && stale.body["code"] == "owner_attestation_required"
+            && stale_view.body["owner_attestation"]["fresh"] == false
+            && olga_attest.status == StatusCode::FORBIDDEN
+            && bob_attest.status.is_client_error()
+            && mira_attest.status == StatusCode::OK
+            && fresh.status == StatusCode::ACCEPTED
+            && revoked.status == StatusCode::CONFLICT
+            && mira_attest2.status == StatusCode::OK
+            && again.status == StatusCode::ACCEPTED,
+        format!(
+            "pub={} stale={} {} view={} olga={} bob={} mira={} fresh={} revoked={} {} mira2={} again={}",
+            mp.status, stale.status, stale.body, stale_view.body["owner_attestation"], olga_attest.status, bob_attest.status, mira_attest.status,
+            fresh.status, revoked.status, revoked.body, mira_attest2.status, again.status
+        ),
     );
 }
