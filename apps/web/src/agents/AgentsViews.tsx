@@ -179,7 +179,7 @@ export function ApprovalsView() {
         <SplitPane
           label="Resize drafts list"
           storageKey="axiom.split.approvals"
-          mobileView="primary"
+          mobileView={selected ? "secondary" : "primary"}
           primary={
             items.length === 0 ? (
               <p className="ax-muted" role="status" data-testid="drafts-empty">
@@ -207,7 +207,18 @@ export function ApprovalsView() {
               </ul>
             )
           }
-          secondary={shown ? <DraftReview draft={shown} /> : <p className="ax-muted">Select a draft.</p>}
+          secondary={
+            shown ? (
+              <div>
+                <Button variant="ghost" size="sm" className="ax-detail__back" onClick={() => setSelected(null)}>
+                  ← Back to drafts
+                </Button>
+                <DraftReview draft={shown} />
+              </div>
+            ) : (
+              <p className="ax-muted">Select a draft.</p>
+            )
+          }
         />
       )}
       {detail.error ? <Problem error={detail.error} what="Draft" /> : null}
