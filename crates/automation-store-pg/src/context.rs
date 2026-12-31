@@ -6,6 +6,13 @@
 //! ExpandAccess) in a session ON BEHALF OF the owner, with the owner narrowed by the workflow's
 //! own ceilings. The effective access is therefore agent ∩ purpose ∩ owner ∩ workflow ceiling,
 //! re-checked by the central policy engine on every read and write.
+//!
+//! Owner freshness: the owner part is NOT frozen at certification. It is the intersection of the
+//! version's snapshot and the owner's latest ATTESTATION (`axiom.automation_owner_attestations`,
+//! written only by the owner from their own validated token; refreshes need MFA). An attestation
+//! older than [`OWNER_ATTESTATION_MAX_AGE_HOURS`], or followed by a session revocation recorded for
+//! the owner (`axiom.session_revocations_since`), is not fresh: no trigger starts a run and the
+//! worker pauses in-flight runs until the owner re-attests (or the run times out).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -23,6 +30,74 @@ use uuid::Uuid;
 
 use crate::StoreError;
 use crate::definitions::StoredVersion;
+
+/// Maximum age of an owner attestation (matches the 24 h M5 agent-session bound).
+pub const OWNER_ATTESTATION_MAX_AGE_HOURS: i64 = 24;
+
+/// Whether the owner's authority may be used now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerState {
+    Fresh,
+    /// No attestation row (never attested).
+    Missing,
+    /// Older than [`OWNER_ATTESTATION_MAX_AGE_HOURS`].
+    Expired,
+    /// A session revocation for the owner was recorded after the attestation.
+    Revoked,
+}
+
+impl OwnerState {
+    /// Stable reason string (audit policy, run outcome marker, API problem code).
+    pub fn reason(self) -> &'static str {
+        match self {
+            OwnerState::Fresh => "owner_attestation_fresh",
+            OwnerState::Missing => "owner_attestation_missing",
+            OwnerState::Expired => "owner_attestation_expired",
+            OwnerState::Revoked => "owner_session_revoked",
+        }
+    }
+}
+
+/// The intersection of two snapshots of the same owner (roles, markings, groups intersected;
+/// the lower clearance).
+pub fn intersect(a: &HumanSnapshot, b: &HumanSnapshot) -> HumanSnapshot {
+    HumanSnapshot {
+        id: a.id.clone(),
+        roles: a.roles.intersection(&b.roles).cloned().collect(),
+        clearance: a.clearance.min(b.clearance),
+        markings: a.markings.intersection(&b.markings).cloned().collect(),
+        groups: a.groups.intersection(&b.groups).cloned().collect(),
+    }
+}
+
+/// The owner's attestation of a workflow: (snapshot, attested_at).
+pub async fn attestation(tx: &mut TenantTx, workflow_id: &str) -> Result<Option<(HumanSnapshot, DateTime<Utc>)>, StoreError> {
+    let r: Option<(serde_json::Value, DateTime<Utc>)> =
+        sqlx::query_as("SELECT snapshot, attested_at FROM axiom.automation_owner_attestations WHERE workflow_id = $1")
+            .bind(workflow_id)
+            .fetch_optional(tx.conn())
+            .await?;
+    r.map(|(s, at)| Ok((serde_json::from_value(s)?, at))).transpose()
+}
+
+/// Whether a session revocation for `subject` was issued at or after `since` (realm-level table,
+/// read through its SECURITY DEFINER function, paged).
+pub async fn revoked_since(tx: &mut TenantTx, subject: &str, since: DateTime<Utc>) -> Result<bool, StoreError> {
+    let mut after: i64 = 0;
+    for _ in 0..20 {
+        let rows: Vec<(i64, Option<String>, DateTime<Utc>)> =
+            sqlx::query_as("SELECT id, subject, issued_at FROM axiom.session_revocations_since($1)").bind(after).fetch_all(tx.conn()).await?;
+        if rows.iter().any(|(_, s, at)| s.as_deref() == Some(subject) && *at >= since) {
+            return Ok(true);
+        }
+        match rows.last() {
+            Some((id, _, _)) if rows.len() >= 10_000 => after = *id,
+            _ => return Ok(false),
+        }
+    }
+    // More pages than we read: fail closed.
+    Ok(true)
+}
 
 /// The owner as the run sees them: markings ∩ workflow ceiling, clearance ≤ workflow ceiling.
 pub fn narrowed(owner: &HumanSnapshot, def: &WorkflowDefinition) -> HumanSnapshot {
@@ -57,6 +132,8 @@ pub struct RunContext {
     /// The owner narrowed by the workflow ceilings (what the agent session acts for).
     pub human: HumanSnapshot,
     pub ontology: Option<OntologyDefinition>,
+    /// When the owner last attested (`None` = never).
+    pub attested_at: Option<DateTime<Utc>>,
 }
 
 impl RunContext {
@@ -76,8 +153,26 @@ impl RunContext {
             ))
         })?;
         let ontology = published(tx).await.ok().map(|(_, d)| d);
-        let human = narrowed(&version.owner, &version.definition);
-        Ok(RunContext { version, compiled, agent, human, ontology })
+        let att = attestation(tx, &version.workflow_id).await?;
+        let owner = match &att {
+            Some((snap, _)) if snap.id == version.owner_id => intersect(&version.owner, snap),
+            _ => version.owner.clone(),
+        };
+        let attested_at = att.filter(|(s, _)| s.id == version.owner_id).map(|(_, at)| at);
+        let human = narrowed(&owner, &version.definition);
+        Ok(RunContext { version, compiled, agent, human, ontology, attested_at })
+    }
+
+    /// Whether the owner's authority is fresh at `now` (see the module docs).
+    pub async fn owner_state(&self, tx: &mut TenantTx, now: DateTime<Utc>) -> Result<OwnerState, StoreError> {
+        let Some(at) = self.attested_at else { return Ok(OwnerState::Missing) };
+        if now - at > chrono::Duration::hours(OWNER_ATTESTATION_MAX_AGE_HOURS) {
+            return Ok(OwnerState::Expired);
+        }
+        if revoked_since(tx, &self.version.owner_id, at).await? {
+            return Ok(OwnerState::Revoked);
+        }
+        Ok(OwnerState::Fresh)
     }
 
     /// The agent-session subject for `session_run` (an M5 agent run id; `Uuid::nil()` for
