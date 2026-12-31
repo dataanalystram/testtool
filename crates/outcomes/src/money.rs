@@ -110,6 +110,12 @@ impl Decimal {
         Decimal(self.0 / step * step)
     }
 
+    /// Whether the value has no digits below `digits` fractional digits (a whole number of
+    /// minor units for a currency with that exponent).
+    pub fn is_whole_in(self, digits: u32) -> bool {
+        self.truncate_to(digits) == self
+    }
+
     /// Parse an exact decimal string: `-?[0-9]{1,24}(\.[0-9]{1,6})?`.
     pub fn parse(s: &str) -> Result<Decimal, MoneyError> {
         let bad = || MoneyError::Parse(s.chars().take(40).collect());
