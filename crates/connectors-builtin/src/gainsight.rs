@@ -185,7 +185,9 @@ impl Connector for GainsightConnector {
         let limit = req.page_size.clamp(1, READ_MAX_LIMIT);
         let mut body = json!({"select": d.select, "limit": limit, "offset": offset});
         if let Some(o) = &d.order_by {
-            body["orderBy"] = json!({ o.as_str(): "asc" });
+            let mut order = serde_json::Map::new();
+            order.insert(o.clone(), json!("asc"));
+            body["orderBy"] = Value::Object(order);
         }
         let v = self.http.send_json(&HttpRequest::post_read(self.http.url(&format!("/v1/data/objects/query/{object}"))?, body)).await?;
         let recs = envelope(&v)?.get("records").and_then(Value::as_array).ok_or_else(|| shape("data.records"))?;
