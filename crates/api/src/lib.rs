@@ -494,22 +494,27 @@ pub const MARKING_GROUP_PREFIX: &str = "/axiom-markings/";
 /// build after that date while the feature still exists).
 pub fn markings_from_principal(p: &Principal) -> BTreeSet<String> {
     let mut m = markings_from_groups(&p.groups);
-    #[cfg(feature = "legacy-role-markings")]
-    {
-        let legacy: BTreeSet<String> = p
-            .roles
-            .iter()
-            .filter_map(|r| r.strip_prefix(LEGACY_MARKING_ROLE_PREFIX))
-            .filter(|l| axiom_authorization::valid_marking(l))
-            .map(str::to_string)
-            .collect();
-        if !legacy.is_empty() {
-            tracing::warn!(count = legacy.len(), "deprecated role-form markings read (test-only legacy-role-markings feature; OD-10)");
-            m.extend(legacy);
-        }
-    }
+    extend_legacy_role_markings(p, &mut m);
     m
 }
+
+#[cfg(feature = "legacy-role-markings")]
+fn extend_legacy_role_markings(p: &Principal, m: &mut BTreeSet<String>) {
+    let legacy: BTreeSet<String> = p
+        .roles
+        .iter()
+        .filter_map(|r| r.strip_prefix(LEGACY_MARKING_ROLE_PREFIX))
+        .filter(|l| axiom_authorization::valid_marking(l))
+        .map(str::to_string)
+        .collect();
+    if !legacy.is_empty() {
+        tracing::warn!(count = legacy.len(), "deprecated role-form markings read (test-only legacy-role-markings feature; OD-10)");
+        m.extend(legacy);
+    }
+}
+
+#[cfg(not(feature = "legacy-role-markings"))]
+fn extend_legacy_role_markings(_: &Principal, _: &mut BTreeSet<String>) {}
 
 /// Pre-OD-10 role prefix; read only under the test-only `legacy-role-markings` feature.
 #[cfg(feature = "legacy-role-markings")]
