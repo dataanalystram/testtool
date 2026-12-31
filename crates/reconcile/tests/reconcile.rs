@@ -217,11 +217,12 @@ mod discovery {
     }
 
     fn manifest() -> ConnectorManifest {
-        serde_json::from_value(serde_json::json!({
-            "schema_version": 1, "connector": "synthetic_crm", "name": "Synthetic CRM", "version": "0.1.0",
-            "vendor": {"name": "Synthetic", "docs": []}, "auth": [], "objects": [], "operations": []
-        }))
-        .unwrap_or_else(|_| ConnectorManifest::default())
+        // A real, schema-validated manifest from the repository (its content is irrelevant here).
+        axiom_connector_sdk::manifest::ManifestValidator::new()
+            .unwrap()
+            .validate_str(include_str!("../../../connectors/manifests/postgres.yaml"))
+            .unwrap()
+            .manifest
     }
 
     #[async_trait]
@@ -296,26 +297,23 @@ mod migration {
         PropertyDef { api_name: n.into(), display_name: n.into(), data_type: dt, required, ..PropertyDef::default() }
     }
 
+    fn object_type(name: &str, props: Vec<PropertyDef>) -> ObjectType {
+        serde_json::from_value(json!({"api_name": name, "display_name": name, "properties": serde_json::to_value(props).unwrap()})).unwrap()
+    }
+
     fn onto() -> OntologyDefinition {
         let mut d = OntologyDefinition::default();
-        d.object_types.push(ObjectType {
-            api_name: "account".into(),
-            display_name: "Account".into(),
-            properties: vec![p("account_no", DataType::String, true), p("name", DataType::String, true)],
-            ..ObjectType::default()
-        });
-        d.object_types.push(ObjectType {
-            api_name: "contract".into(),
-            display_name: "Contract".into(),
-            properties: vec![
+        d.object_types.push(object_type("account", vec![p("account_no", DataType::String, true), p("name", DataType::String, true)]));
+        d.object_types.push(object_type(
+            "contract",
+            vec![
                 p("contract_no", DataType::String, true),
                 p("total", DataType::Decimal, false),
                 p("signed_on", DataType::Date, false),
                 p("account", DataType::ObjectRef { object_type: "account".into() }, false),
                 p("tier", DataType::Enum { values: vec!["gold".into(), "silver".into()] }, false),
             ],
-            ..ObjectType::default()
-        });
+        ));
         d
     }
 
