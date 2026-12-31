@@ -441,6 +441,8 @@ fn map_role(r: &str) -> Option<&'static str> {
         "axiom-editor" => "editor",
         "axiom-auditor" => "auditor",
         "axiom-access-admin" => "access_admin",
+        "axiom-data-steward" => "data_steward",
+        "axiom-finance-approver" => "finance_approver",
         _ => return None,
     })
 }
@@ -472,12 +474,49 @@ pub fn subject_for(p: &Principal) -> Subject {
         agent_id: p.agent_id.clone(),
         on_behalf_of: None,
     }
-    .with_markings(markings_from_groups(&p.groups))
+    .with_markings(markings_from_principal(p))
 }
 
 /// Keycloak group path prefix that confers a marking (`/axiom-markings/<label>`). Only groups
 /// in the validated token count; labels outside `[a-z0-9_-]{1,64}` are ignored (fail closed).
+/// The realm exports emit the claim with a group-membership mapper (`full.path=true`, access
+/// token) on the API and web clients (decision OD-10).
 pub const MARKING_GROUP_PREFIX: &str = "/axiom-markings/";
+
+/// The ONE source of a principal's markings for every API surface (ontology, catalog,
+/// intelligence, agents, outcomes): the validated token's group paths `/axiom-markings/<m>`,
+/// each label checked by [`axiom_authorization::valid_marking`] (decision OD-10).
+///
+/// Realm roles never confer a marking in a production build. The pre-OD-10 role form
+/// `axiom-marking-<m>` is read only when the crate is built with the test-only feature
+/// `legacy-role-markings` (enabled solely by this crate's dev-dependencies, never by a binary),
+/// label-validated the same way and logged; it is removed after 2027-01-31 (a test fails the
+/// build after that date while the feature still exists).
+pub fn markings_from_principal(p: &Principal) -> BTreeSet<String> {
+    let mut m = markings_from_groups(&p.groups);
+    #[cfg(feature = "legacy-role-markings")]
+    {
+        let legacy: BTreeSet<String> = p
+            .roles
+            .iter()
+            .filter_map(|r| r.strip_prefix(LEGACY_MARKING_ROLE_PREFIX))
+            .filter(|l| axiom_authorization::valid_marking(l))
+            .map(str::to_string)
+            .collect();
+        if !legacy.is_empty() {
+            tracing::warn!(count = legacy.len(), "deprecated role-form markings read (test-only legacy-role-markings feature; OD-10)");
+            m.extend(legacy);
+        }
+    }
+    m
+}
+
+/// Pre-OD-10 role prefix; read only under the test-only `legacy-role-markings` feature.
+#[cfg(feature = "legacy-role-markings")]
+pub const LEGACY_MARKING_ROLE_PREFIX: &str = "axiom-marking-";
+/// Last day the test-only legacy role-form read may exist (OD-10 compatibility window).
+#[cfg(feature = "legacy-role-markings")]
+pub const LEGACY_MARKING_ROLES_SUNSET: &str = "2027-01-31";
 
 fn markings_from_groups(groups: &BTreeSet<String>) -> BTreeSet<String> {
     groups
@@ -738,6 +777,59 @@ mod tests {
                 .map(str::to_string)
                 .collect();
         assert_eq!(markings_from_groups(&groups), ["finance".to_string()].into_iter().collect());
+    }
+
+    fn principal(roles: &[&str], groups: &[&str]) -> Principal {
+        Principal {
+            subject: "u".into(),
+            tenant_id: axiom_tenancy::TenantId::from_uuid(uuid::Uuid::nil()),
+            kind: PrincipalKind::Human,
+            roles: roles.iter().map(|r| r.to_string()).collect(),
+            groups: groups.iter().map(|g| g.to_string()).collect(),
+            mfa: false,
+            client_id: None,
+            agent_id: None,
+            delegated_by: None,
+            session_id: None,
+            expires_at: 0,
+        }
+    }
+
+    #[test]
+    fn one_marking_source_for_every_surface() {
+        // OD-10: groups confer markings (validated); the subject and every surface agree.
+        let p = principal(&["axiom-analyst"], &["/axiom-markings/finance", "/axiom-markings/HR", "/tenant-alpha", "/axiom-markings/a,b"]);
+        let want: BTreeSet<String> = ["finance".to_string()].into_iter().collect();
+        assert_eq!(markings_from_principal(&p), want);
+        assert_eq!(subject_for(&p).markings(), want);
+        assert_eq!(crate::ontology::markings_for(&p), want);
+    }
+
+    #[cfg(not(feature = "legacy-role-markings"))]
+    #[test]
+    fn roles_never_confer_markings() {
+        let p = principal(&["axiom-analyst", "axiom-marking-finance"], &[]);
+        assert!(markings_from_principal(&p).is_empty());
+        assert!(subject_for(&p).markings().is_empty());
+    }
+
+    #[cfg(feature = "legacy-role-markings")]
+    #[test]
+    fn legacy_role_markings_are_validated_and_time_boxed() {
+        let p = principal(&["axiom-marking-finance", "axiom-marking-Bad Label", "axiom-marking-a,b"], &["/axiom-markings/hr"]);
+        let want: BTreeSet<String> = ["finance".to_string(), "hr".to_string()].into_iter().collect();
+        assert_eq!(markings_from_principal(&p), want);
+        let sunset = chrono::NaiveDate::parse_from_str(LEGACY_MARKING_ROLES_SUNSET, "%Y-%m-%d").unwrap();
+        assert!(
+            chrono::Utc::now().date_naive() <= sunset,
+            "OD-10 compatibility window ended {LEGACY_MARKING_ROLES_SUNSET}: remove the legacy-role-markings feature"
+        );
+    }
+
+    #[test]
+    fn steward_and_finance_roles_map() {
+        assert_eq!(map_role("axiom-data-steward"), Some("data_steward"));
+        assert_eq!(map_role("axiom-finance-approver"), Some("finance_approver"));
     }
 
     #[test]
