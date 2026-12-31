@@ -1160,6 +1160,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-reconcile"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-catalog",
+ "axiom-connector-sdk",
+ "axiom-ontology",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-recovery-tests"
 version = "0.1.0"
 dependencies = [
