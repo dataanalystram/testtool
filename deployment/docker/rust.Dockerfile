@@ -16,7 +16,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && mkdir -p /out \
  && cp target/release/axiom-server target/release/axiom-worker /out/
 
-FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS runtime-base
+# M0.5: distroless Debian 12 images are deprecated and no longer rebuilt (upstream issue
+# GoogleContainerTools/distroless#2129, builds removed Sept 2026), so no fixed debian12 digest will
+# ever be published. Runtime moved to the supported Debian 13 cc image (index digest read from
+# gcr.io on 31 Dec 2026). The binaries are built on bookworm (glibc 2.36) and run on trixie's newer
+# glibc (backward compatible).
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime-base
 LABEL org.opencontainers.image.source="https://github.com/dataanalystram/testtool" \
       org.opencontainers.image.licenses="LicenseRef-Axiom-Proprietary"
 USER 65532:65532

@@ -12,7 +12,6 @@ metadata:
     {{- include "axiom.labels" . | nindent 4 }}
     app.kubernetes.io/component: migrate
   annotations:
-    checkov.io/skip1: CKV_K8S_35=axiom-config reads database URLs only from environment variables; values come from a secretKeyRef, never from chart values
     helm.sh/hook: pre-install,pre-upgrade
     helm.sh/hook-weight: "-5"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
@@ -40,18 +39,42 @@ spec:
             {{- include "axiom.env" . | nindent 12 }}
             - name: AXIOM_MIGRATION_LOCK_WAIT_SECS
               value: {{ .Values.migrations.lockWaitSecs | quote }}
-            - name: AXIOM_MIGRATOR_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
-                  key: migrator-database-url
+            - name: AXIOM_MIGRATOR_DATABASE_URL_FILE
+              value: /run/secrets/axiom/migrator-database-url
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }
           securityContext:
             {{- include "axiom.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
-            - { name: binding-key, mountPath: /run/secrets/axiom, readOnly: true }
+            - { name: secrets, mountPath: /run/secrets/axiom, readOnly: true }
       volumes:
-        {{- include "axiom.bindingKeyVolume" . | nindent 8 }}
+        {{- include "axiom.secretsVolume" (dict "root" . "keys" (list "binding-key" "database-url" "migrator-database-url")) | nindent 8 }}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+---
+# The migration Job's own egress policy, a hook with a LOWER weight than the Job (-10 < -5) so it
+# exists before the Job's pod starts, on the first install too (regular release objects such as
+# the default-deny policy are created only after pre-install hooks). Database and DNS only.
+# Kept between releases (before-hook-creation) so an upgrade's Job is never unrestricted.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: axiom-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiom.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "axiom.selector" (dict "root" . "component" "migrate") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "axiom.np.dns" $np | nindent 4 }}
+    {{- include "axiom.np.cidrs" $np.database | nindent 4 }}
+{{- end }}
 {{- end }}

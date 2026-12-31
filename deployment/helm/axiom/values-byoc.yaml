@@ -6,3 +6,4 @@ config:
   telemetryMode: restricted
   controlPlaneUrl: ""   # optional, metadata only
 server: { replicas: 2 }
+# networkPolicy.gkeMetadataServer: auto opens GKE metadata-server egress for byoc-gcp (Workload Identity).

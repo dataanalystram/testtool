@@ -729,3 +729,54 @@ async fn rp_009_catalog_link_is_explicit_and_labels_have_a_floor() {
         format!("{pg2:?} assets {own_assets}->{after}"),
     );
 }
+
+/// M0.5: a linked source stops ingesting into the catalog as soon as its linker is offboarded
+/// (M0.4 principal lifecycle); drift is still recorded.
+#[tokio::test]
+async fn rp_010_offboarded_linker_stops_catalog_ingest() {
+    use axiom_authorization::principals::{PRINCIPAL_ADMIN_CAPABILITY, PrincipalStatus, set_status};
+    let env = setup().await;
+    let manifest = axiom_connector_sdk::manifest::ManifestValidator::new()
+        .unwrap()
+        .validate_str(include_str!("../../../connectors/manifests/postgres.yaml"))
+        .unwrap()
+        .manifest;
+    let pg = manifest.connector.clone();
+    let syn = Arc::new(Synthetic {
+        manifest,
+        objects: Mutex::new(vec![obj("Contract", &[("Id", "id"), ("Number", "string")])]),
+        calls: Mutex::new(vec![]),
+    });
+    let own = catalog_source(&env, "pg_cat_m05", &pg, Classification::Internal).await;
+    let mut tx = as_human(&env.db, env.t, "olga").await;
+    discovery::create_source(&mut tx, &new_source("pg_m05", &pg, Classification::Internal, Some((own, steward()))), "olga").await.unwrap();
+    tx.commit().await.unwrap();
+    let runner = DiscoveryRunner::new(env.db.tdb.clone(), Arc::new(Provider::new(syn.clone())), "discovery-runner")
+        .with_enforcer(enforcer(env.t, true));
+    let first = runner.tick(env.t, 10).await.unwrap();
+    let f = first.iter().find(|r| r.source == "pg_m05").cloned().unwrap();
+    let before = assets_of(&env, own).await;
+
+    // An MFA administrator offboards the linker.
+    let admin = BoundPrincipal::new("ada", ActorType::Human, true).with_capability(PRINCIPAL_ADMIN_CAPABILITY);
+    let mut tx = env.db.tdb.begin_as(&tctx(env.t, "ada", ActorType::Human), &admin).await.unwrap();
+    set_status(&mut tx, "stella", PrincipalStatus::Offboarded, "synthetic offboarding").await.unwrap();
+    tx.commit().await.unwrap();
+
+    *syn.objects.lock().unwrap() = vec![obj("Contract", &[("Id", "id"), ("Number", "string")]), obj("Invoice", &[("Id", "id")])];
+    due_now(&env).await;
+    let second = runner.tick(env.t, 10).await.unwrap();
+    let s = second.iter().find(|r| r.source == "pg_m05").cloned().unwrap();
+    let after = assets_of(&env, own).await;
+    record(
+        "RP-010-offboarded-linker-stops-catalog-ingest",
+        "while the linker is active the source ingests; after the linker is offboarded the next change is recorded as drift but the catalog is untouched and the refusal names the principal status",
+        f.catalog.is_some()
+            && before > 0
+            && s.status == "drift"
+            && s.catalog.is_none()
+            && s.catalog_refused.as_deref().is_some_and(|w| w.contains("disabled or offboarded"))
+            && after == before,
+        format!("first={f:?} second={s:?} assets {before}->{after}"),
+    );
+}

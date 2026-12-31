@@ -26,6 +26,16 @@ config:
   logoutAudiences: axiom-web
   maxTokenLifetimeSecs: 900
   bindingKeyId: k1
+  # Rate limiting (M0.5). The API keys its pre-authentication limit on the client address. Behind
+  # the web tier / ingress controller every request arrives from a proxy pod, so list the networks
+  # those proxies run in (the cluster's pod CIDR, or the ingress controller's) here; only peers in
+  # these networks may name the client in the forwarding header, and the right-most untrusted hop
+  # wins. Empty (default) = trust no proxy: every user behind a proxy then shares one bucket.
+  # /0 is refused.
+  trustedProxyCidrs: ""        # AXIOM_TRUSTED_PROXY_CIDRS, e.g. "10.8.0.0/14"
+  forwardedHeader: x-forwarded-for   # x-forwarded-for (nginx) | forwarded (RFC 7239)
+  rateLimitBurst: 120          # tokens per client
+  rateLimitPerSec: 20          # refill per second per client
 
 secrets:
   # Name of the Secret holding: database-url (axiom_app), relay-database-url (axiom_relay),
@@ -51,7 +61,10 @@ serviceAccount:
   labels: {}
 
 podSecurity:
-  # Render a Namespace with Pod Security Admission "restricted" enforced (when the chart owns it).
+  # Namespace ownership is optional. false (default): the namespace exists already (or
+  # `helm install --create-namespace`) and the operator labels it for Pod Security Admission
+  # "restricted". true: the chart renders the Namespace with those labels; only for a namespace
+  # that no other tool creates (Helm would otherwise conflict with the existing object).
   createNamespace: false
 
 server:
@@ -66,6 +79,8 @@ worker:
   outbox: { enabled: true, queue: "", gcpProject: "" }
   permitPurge: { enabled: true, retentionDays: 30 }
   automation: { enabled: true, pollSecs: 5 }
+  # Execute-only agents executor (M0.5): runs drafts a second MFA human approved; never plans.
+  agentsExecutor: { enabled: true }
   tenants: ""                  # comma-separated tenant UUIDs from the operator's tenant registry
   resources:
     requests: { cpu: 100m, memory: 128Mi }
@@ -99,6 +114,11 @@ networkPolicy:
   database: []                 # e.g. [{ cidr: 10.20.0.5/32, port: 5432 }]
   identityProvider: []         # e.g. [{ cidr: 203.0.113.10/32, port: 443 }]
   cloudApis: []                # e.g. Private Google Access [{ cidr: 199.36.153.4/30, port: 443 }]
+  # Egress from server and worker to the GKE metadata server, needed by Workload Identity
+  # Federation for GKE under a default-deny policy: 169.254.169.252/32:988 and (GKE Dataplane V2)
+  # 169.254.169.254/32:80. auto = on for the byoc-gcp profile, off otherwise; on | off force it.
+  # https://docs.cloud.google.com/kubernetes-engine/docs/how-to/network-policy#network-policy-and-workload-identity
+  gkeMetadataServer: auto
   dns: { namespaceLabels: { kubernetes.io/metadata.name: kube-system }, podLabels: { k8s-app: kube-dns } }
 
 podDisruptionBudget:

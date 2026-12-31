@@ -262,3 +262,66 @@ fn local_profiles_still_accept_emulator_connection_strings() {
     );
     load(v).expect("local profiles are not subject to the static-credential rule");
 }
+
+#[test]
+fn trusted_proxies_default_to_none_and_are_parsed() {
+    let cfg = load(base("production-gcp")).unwrap();
+    assert!(cfg.trusted_proxies.is_empty(), "no proxy is trusted by default");
+    assert_eq!(cfg.rate_limit, RateLimitSettings::default());
+    let cfg = load(with(
+        with(base("production-gcp"), "AXIOM_TRUSTED_PROXY_CIDRS", "10.231.0.10/32, 10.8.0.0/14"),
+        "AXIOM_RATE_LIMIT_BURST",
+        "60",
+    ))
+    .unwrap();
+    assert_eq!(cfg.trusted_proxies.networks().len(), 2);
+    assert_eq!(cfg.trusted_proxies.header(), ForwardedHeader::XForwardedFor);
+    assert_eq!(cfg.rate_limit.burst, 60);
+    let fwd =
+        load(with(with(base("local-core"), "AXIOM_TRUSTED_PROXY_CIDRS", "10.231.0.10"), "AXIOM_FORWARDED_HEADER", "forwarded")).unwrap();
+    assert_eq!(fwd.trusted_proxies.header(), ForwardedHeader::Forwarded);
+}
+
+#[test]
+fn trusted_proxy_misconfiguration_is_refused() {
+    for (k, v, code) in [
+        ("AXIOM_TRUSTED_PROXY_CIDRS", "0.0.0.0/0", "insecure_setting"),
+        ("AXIOM_TRUSTED_PROXY_CIDRS", "10.0.0.0/8, ::/0", "insecure_setting"),
+        ("AXIOM_TRUSTED_PROXY_CIDRS", "10.0.0.1/8", "invalid_value"),
+        ("AXIOM_TRUSTED_PROXY_CIDRS", "proxy.example.com", "invalid_value"),
+        ("AXIOM_FORWARDED_HEADER", "x-real-ip", "invalid_value"),
+        ("AXIOM_RATE_LIMIT_BURST", "0", "invalid_value"),
+        ("AXIOM_RATE_LIMIT_PER_SEC", "lots", "invalid_value"),
+    ] {
+        for profile in ["production-gcp", "local-core"] {
+            let e = load(with(base(profile), k, v)).unwrap_err();
+            assert!(e.has(code), "{profile} {k}={v}: {e}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn database_url_file_variant_feeds_the_production_guard() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("axiom-config-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, body: &str, mode: u32| {
+        let p = dir.join(name);
+        std::fs::write(&p, body).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+        p.to_str().unwrap().to_string()
+    };
+    let good = write("good", "postgres://axiom_app:synthetic-pw-0001@db.prod.example.net:5432/axiom?sslmode=verify-full\n", 0o440);
+    let mut v = base("production-gcp");
+    v.retain(|(k, _)| k != "AXIOM_DATABASE_URL");
+    let cfg = load(with(v.clone(), "AXIOM_DATABASE_URL_FILE", &good)).expect("file variant loads");
+    assert!(cfg.database_url.expose().ends_with("sslmode=verify-full"), "trimmed");
+    // The value read from the file is checked like an inline value: a dummy password is refused.
+    let dummy = write("dummy", "postgres://axiom_app:postgres@db.prod.example.net:5432/axiom?sslmode=require", 0o400);
+    assert!(load(with(v.clone(), "AXIOM_DATABASE_URL_FILE", &dummy)).unwrap_err().has("dummy_credential"));
+    let open = write("open", "postgres://axiom_app:synthetic-pw-0001@db.prod.example.net:5432/axiom?sslmode=verify-full", 0o644);
+    assert!(load(with(v.clone(), "AXIOM_DATABASE_URL_FILE", &open)).unwrap_err().has("secret_file_permissions"));
+    assert!(load(with(base("production-gcp"), "AXIOM_DATABASE_URL_FILE", &good)).unwrap_err().has("ambiguous_secret"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

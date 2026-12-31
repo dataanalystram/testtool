@@ -106,6 +106,9 @@ services:
       <<: *axiom-env
       AXIOM_BIND_ADDR: 0.0.0.0:8080
       AXIOM_LOGOUT_AUDIENCES: axiom-web
+      # Only the web proxy (fixed address on the edge network) may name the client in
+      # X-Forwarded-For; the host port and every other peer are keyed on their own address.
+      AXIOM_TRUSTED_PROXY_CIDRS: 10.231.0.10/32
     secrets: [axiom_binding_key]
     ports: ["127.0.0.1:8180:8080", "127.0.0.1:9190:9090"]
     networks: [data, identity, edge]
@@ -154,7 +157,8 @@ services:
     read_only: true
     tmpfs: ["/tmp:rw,size=32m"]
     ports: ["127.0.0.1:8190:8080"]
-    networks: [edge]
+    networks:
+      edge: { ipv4_address: 10.231.0.10 }
     depends_on:
       server: { condition: service_started }
     mem_limit: 128m
@@ -165,4 +169,7 @@ secrets:
     file: ./.secrets/binding-key
 
 networks:
-  edge: {}
+  edge:
+    ipam:
+      config:
+        - subnet: 10.231.0.0/24

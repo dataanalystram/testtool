@@ -18,6 +18,13 @@
 //!   are at least the catalog source's, and the frozen authority of the person who linked it is
 //!   still allowed to update that catalog source under the LIVE tenant policy. A failed link check
 //!   records the snapshot and drift but never touches the catalog (`catalog_refused`).
+//! * (M0.5) the linker's principal status: a linker disabled or offboarded in the tenant
+//!   (`axiom.principal_inactive`, M0.4) stops the catalog ingest at once; a status-store error
+//!   refuses too (fail closed);
+//! * (M0.5) freshness of the frozen authority, like the M7 owner attestation: a link older than
+//!   [`LINK_AUTHORITY_MAX_AGE_DAYS`] no longer ingests. Links are immutable, so the refresh is
+//!   re-creating the source with a new link by a person who currently holds catalog update
+//!   rights (the old source can be disabled). The live-policy check above still runs every time.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -141,6 +148,21 @@ pub struct ConnectionLabels {
 /// Whether labels `(class, markings)` are at least `floor`.
 pub fn labels_cover(class: Classification, markings: &[String], floor: &ConnectionLabels) -> bool {
     class >= floor.classification && floor.markings.iter().all(|m| markings.contains(m))
+}
+
+/// Maximum age of a catalog link's frozen authority (M0.5). Longer than the 24 h M7 owner
+/// attestation because a link has no re-attestation path: refreshing means re-creating the
+/// source; the live-policy and principal-status checks run on every run regardless.
+pub const LINK_AUTHORITY_MAX_AGE_DAYS: i64 = 90;
+
+/// Whether a link created at `linked_at` is still fresh at `now`.
+pub fn link_fresh(linked_at: DateTime<Utc>, now: DateTime<Utc>) -> Result<(), String> {
+    if now - linked_at > chrono::Duration::days(LINK_AUTHORITY_MAX_AGE_DAYS) {
+        return Err(format!(
+            "the link's authority is older than {LINK_AUTHORITY_MAX_AGE_DAYS} days; re-create the source with a current link"
+        ));
+    }
+    Ok(())
 }
 
 /// Whether a catalog link is still sound: same connector, label floor, catalog source present.
@@ -423,6 +445,13 @@ impl DiscoveryRunner {
         link_sound(src, &cat)?;
         let who: HumanSnapshot =
             src.catalog_authority.clone().and_then(|v| serde_json::from_value(v).ok()).ok_or("the link's authority is unreadable")?;
+        link_fresh(src.created_at, Utc::now())?;
+        // M0.4 principal lifecycle: a disabled or offboarded linker's authority is not used.
+        match axiom_authorization::principals::is_inactive(tx, &who.id).await {
+            Ok(false) => {}
+            Ok(true) => return Err("the person who linked the source is disabled or offboarded".into()),
+            Err(_) => return Err("the linker's principal status cannot be checked".into()),
+        }
         let e = self.enforcer.as_ref().ok_or("catalog authority cannot be checked on this runner")?;
         if !may_update_catalog(e, tenant, &who, &cat) {
             return Err("the person who linked the source may no longer update the catalog source".into());
@@ -501,5 +530,19 @@ impl DiscoveryRunner {
             tracing::warn!(source = %src.name, status = %status, "discovery run failed");
         }
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod m05_tests {
+    use super::*;
+
+    #[test]
+    fn link_authority_freshness_bound() {
+        let now = Utc::now();
+        assert!(link_fresh(now - chrono::Duration::days(1), now).is_ok());
+        assert!(link_fresh(now - chrono::Duration::days(LINK_AUTHORITY_MAX_AGE_DAYS), now).is_ok());
+        let old = link_fresh(now - chrono::Duration::days(LINK_AUTHORITY_MAX_AGE_DAYS + 1), now).unwrap_err();
+        assert!(old.contains("older than"), "{old}");
     }
 }

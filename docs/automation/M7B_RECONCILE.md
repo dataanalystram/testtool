@@ -129,10 +129,16 @@ Finding ids are a hash of (rule, key, kind, entities).
   same connector and a floor the source meets, and the linker's authority must still be allowed
   `catalog_asset:update` on it under the **live** tenant policy (`DiscoveryRunner::with_enforcer`;
   a runner without an enforcer never ingests). A failed link check still records the snapshot and
-  drift but never touches the catalog (`catalog_refused` in the run report). Residual: the
-  authority is a snapshot of the linker's roles at link time, so the live check catches policy
-  changes, not a role removed in the identity provider; a durable principal-offboarding signal is
-  requested from the security owner.
+  drift but never touches the catalog (`catalog_refused` in the run report).
+* **Linker lifecycle and freshness (M0.5)**: every run also refuses the catalog ingest when the
+  linker is disabled or offboarded in the tenant (`axiom.principal_inactive`, the M0.4 principal
+  lifecycle; a status-store error refuses too), and when the link is older than
+  `LINK_AUTHORITY_MAX_AGE_DAYS` (90 days; like the M7 owner attestation but longer, because links
+  are immutable and have no re-attestation path: refresh by re-creating the source with a new link
+  from a person who currently holds catalog update rights). Residual: within those 90 days the
+  authority is a snapshot of the linker's roles at link time, so a role removed only in the
+  identity provider (without disabling the principal) is caught by the live policy check only if
+  the tenant policy changes; offboarding through the M0.4 principal API stops it immediately.
 * `DiscoveryRunner::tick(tenant, max)` (service principal): claims due sources
   (`FOR UPDATE SKIP LOCKED`, pushes `next_due_at` first, so a crash retries at the next slot), asks
   the host's `ConnectorProvider` for the M2 connector (connector id must match), inventories it

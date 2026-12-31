@@ -7,6 +7,7 @@ image:
   web: { repository: registry.example.com/axiom/axiom-web, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000" }
 config:
   oidcIssuer: https://id.example.com/realms/axiom
+  trustedProxyCidrs: "10.8.0.0/14"
 secrets:
   externalSecret:
     secretStoreRef: { kind: ClusterSecretStore, name: axiom-secret-manager }

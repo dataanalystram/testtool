@@ -7,8 +7,6 @@ metadata:
   labels:
     {{- include "axiom.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
-  annotations:
-    checkov.io/skip1: CKV_K8S_35=axiom-config reads database URLs only from environment variables; values come from a secretKeyRef, never from chart values
 spec:
   replicas: {{ .Values.server.replicas }}
   revisionHistoryLimit: 5
@@ -50,6 +48,14 @@ spec:
               value: {{ .Values.config.maxTokenLifetimeSecs | quote }}
             - name: AXIOM_SHUTDOWN_DRAIN_SECS
               value: "10"
+            - name: AXIOM_TRUSTED_PROXY_CIDRS
+              value: {{ .Values.config.trustedProxyCidrs | quote }}
+            - name: AXIOM_FORWARDED_HEADER
+              value: {{ .Values.config.forwardedHeader | quote }}
+            - name: AXIOM_RATE_LIMIT_BURST
+              value: {{ .Values.config.rateLimitBurst | quote }}
+            - name: AXIOM_RATE_LIMIT_PER_SEC
+              value: {{ .Values.config.rateLimitPerSec | quote }}
           livenessProbe:
             httpGet: { path: /livez, port: admin }
             periodSeconds: 10
@@ -67,9 +73,9 @@ spec:
           securityContext:
             {{- include "axiom.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
-            - { name: binding-key, mountPath: /run/secrets/axiom, readOnly: true }
+            - { name: secrets, mountPath: /run/secrets/axiom, readOnly: true }
       volumes:
-        {{- include "axiom.bindingKeyVolume" . | nindent 8 }}
+        {{- include "axiom.secretsVolume" (dict "root" . "keys" (list "binding-key" "database-url")) | nindent 8 }}
 ---
 apiVersion: v1
 kind: Service

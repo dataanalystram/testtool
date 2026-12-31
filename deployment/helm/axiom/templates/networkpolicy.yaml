@@ -78,6 +78,9 @@ spec:
     {{- include "axiom.np.cidrs" $np.database | nindent 4 }}
     {{- include "axiom.np.cidrs" $np.identityProvider | nindent 4 }}
     {{- include "axiom.np.cidrs" $np.cloudApis | nindent 4 }}
+    {{- if include "axiom.gkeMetadataEnabled" . }}
+    {{- include "axiom.np.gkeMetadata" . | nindent 4 }}
+    {{- end }}
 ---
 # Worker: admin from monitoring; egress to the database, cloud APIs and DNS.
 apiVersion: networking.k8s.io/v1
@@ -103,21 +106,8 @@ spec:
     {{- include "axiom.np.dns" $np | nindent 4 }}
     {{- include "axiom.np.cidrs" $np.database | nindent 4 }}
     {{- include "axiom.np.cidrs" $np.cloudApis | nindent 4 }}
----
-# Migration Job: database and DNS only.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: axiom-migrate
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "axiom.labels" . | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      {{- include "axiom.selector" (dict "root" . "component" "migrate") | nindent 6 }}
-  policyTypes: [Ingress, Egress]
-  egress:
-    {{- include "axiom.np.dns" $np | nindent 4 }}
-    {{- include "axiom.np.cidrs" $np.database | nindent 4 }}
+    {{- if include "axiom.gkeMetadataEnabled" . }}
+    {{- include "axiom.np.gkeMetadata" . | nindent 4 }}
+    {{- end }}
+# The migration Job's policy is a hook in migrate-job.yaml (it must exist before the Job runs).
 {{- end }}

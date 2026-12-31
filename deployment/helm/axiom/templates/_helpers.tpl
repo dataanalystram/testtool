@@ -49,6 +49,35 @@ app.kubernetes.io/component: {{ .component }}
 {{- if and $v.ingress.enabled (not $v.ingress.tlsSecretName) -}}
 {{- fail "ingress.tlsSecretName is required: TLS is mandatory" -}}
 {{- end -}}
+{{- if not (has (toString $v.networkPolicy.gkeMetadataServer) (list "auto" "on" "off")) -}}
+{{- fail "networkPolicy.gkeMetadataServer must be auto, on or off" -}}
+{{- end -}}
+{{- range (splitList "," (toString $v.config.trustedProxyCidrs)) -}}
+{{- if hasSuffix "/0" (trim .) -}}
+{{- fail "config.trustedProxyCidrs must not contain a /0 network (it would trust every client)" -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has (toString $v.config.forwardedHeader) (list "x-forwarded-for" "forwarded")) -}}
+{{- fail "config.forwardedHeader must be x-forwarded-for or forwarded" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* "true" when the GKE metadata-server egress is opened for server and worker. */}}
+{{- define "axiom.gkeMetadataEnabled" -}}
+{{- $m := toString .Values.networkPolicy.gkeMetadataServer -}}
+{{- if or (eq $m "on") (and (eq $m "auto") (eq .Values.profile "byoc-gcp")) -}}true{{- end -}}
+{{- end -}}
+
+{{- define "axiom.np.gkeMetadata" -}}
+# GKE metadata server (Workload Identity Federation for GKE).
+- to:
+    - ipBlock: { cidr: 169.254.169.252/32 }
+  ports:
+    - { protocol: TCP, port: 988 }
+- to:
+    - ipBlock: { cidr: 169.254.169.254/32 }
+  ports:
+    - { protocol: TCP, port: 80 }
 {{- end -}}
 
 {{/* Non-secret environment shared by server, worker and migrations. */}}
@@ -91,11 +120,8 @@ app.kubernetes.io/component: {{ .component }}
   value: /run/secrets/axiom/binding-key
 - name: AXIOM_ADMIN_ADDR
   value: "0.0.0.0:9090"
-- name: AXIOM_DATABASE_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.secrets.existingSecret }}
-      key: database-url
+- name: AXIOM_DATABASE_URL_FILE
+  value: /run/secrets/axiom/database-url
 {{- end -}}
 
 {{- define "axiom.podSecurityContext" -}}
@@ -118,14 +144,19 @@ seccompProfile:
   type: RuntimeDefault
 {{- end -}}
 
-{{- define "axiom.bindingKeyVolume" -}}
-- name: binding-key
+{{/* Secrets as files (M0.5; checkov CKV_K8S_35): the listed keys of the runtime Secret, mounted
+read-only at /run/secrets/axiom with mode 0440. axiom-config reads `*_FILE` variants and refuses
+files other users may read. Call with (dict "root" . "keys" (list ...)). */}}
+{{- define "axiom.secretsVolume" -}}
+- name: secrets
   secret:
-    secretName: {{ .Values.secrets.existingSecret }}
+    secretName: {{ .root.Values.secrets.existingSecret }}
     defaultMode: 0440
     items:
-      - key: binding-key
-        path: binding-key
+      {{- range .keys }}
+      - key: {{ . }}
+        path: {{ . }}
+      {{- end }}
 {{- end -}}
 
 {{- define "axiom.np.dns" -}}
