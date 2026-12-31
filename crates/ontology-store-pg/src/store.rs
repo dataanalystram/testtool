@@ -17,21 +17,8 @@ use axiom_ontology::model::{Assertion, OntologyDefinition};
 use axiom_ontology::security::{EvidenceRecord, LinkRecord, ObjectRecord, SecurityContext, VisibleObject};
 use axiom_ontology::validate::{Issue, validate_definition, validate_instance};
 
-#[derive(Debug, Clone, Serialize)]
-pub struct VersionInfo {
-    pub version: i32,
-    pub status: String,
-    pub definition_sha256: String,
-    pub created_by: String,
-    pub published_by: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct PublishResult {
-    pub version: i32,
-    pub previous: Option<i32>,
-    pub impact: Impact,
-}
+pub use axiom_ontology::api::{PublishResult, VersionInfo};
+pub use axiom_ontology::traverse::Subgraph;
 
 fn invalid(issues: Vec<Issue>) -> OntologyError {
     OntologyError::Invalid(issues)
@@ -399,7 +386,7 @@ fn object_from(r: &sqlx::postgres::PgRow) -> Result<ObjectRecord, sqlx::Error> {
     })
 }
 
-async fn raw_objects(
+pub(crate) async fn raw_objects(
     conn: &mut PgConnection,
     ids: Option<&[Uuid]>,
     object_type: Option<&str>,
@@ -461,14 +448,15 @@ pub async fn secure_counts(conn: &mut PgConnection, sec: &SecurityContext) -> Re
     Ok(m)
 }
 
-async fn raw_links(conn: &mut PgConnection, around: &[Uuid]) -> Result<Vec<LinkRecord>, OntologyError> {
+pub(crate) async fn raw_links(conn: &mut PgConnection, around: &[Uuid], as_of: DateTime<Utc>) -> Result<Vec<LinkRecord>, OntologyError> {
     let rows = sqlx::query(
         "SELECT r.id, rt.api_name, r.source_entity_id, r.target_entity_id, r.assertion, r.confidence::float8 AS confidence, r.evidence_ids, r.provenance, r.synthetic
          FROM axiom.relationships r JOIN axiom.relationship_types rt ON rt.tenant_id = r.tenant_id AND rt.id = r.relationship_type_id
-         WHERE (r.source_entity_id = ANY($1) OR r.target_entity_id = ANY($1)) AND r.valid_from <= now() AND (r.valid_to IS NULL OR r.valid_to > now())
+         WHERE (r.source_entity_id = ANY($1) OR r.target_entity_id = ANY($1)) AND r.valid_from <= $2 AND (r.valid_to IS NULL OR r.valid_to > $2)
          ORDER BY r.id",
     )
     .bind(around.to_vec())
+    .bind(as_of)
     .fetch_all(&mut *conn)
     .await?;
     rows.iter()
@@ -489,15 +477,10 @@ async fn raw_links(conn: &mut PgConnection, around: &[Uuid]) -> Result<Vec<LinkR
         .map_err(OntologyError::from)
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Subgraph {
-    pub nodes: Vec<VisibleObject>,
-    pub edges: Vec<LinkRecord>,
-}
-
-/// Breadth-first traversal from `start` up to `depth` hops (max 4) over `link_types` (all when
-/// empty). The security filter is applied at every hop: hidden objects are neither returned nor
-/// expanded, and an edge is returned only when both endpoints are visible.
+/// Breadth-first traversal from `start` up to `depth` hops over `link_types` (all when empty),
+/// at the security context's `now`. Delegates to the storage-independent secure traversal in
+/// `axiom_ontology::traverse` (hidden objects are never returned nor expanded; an edge is returned
+/// only when both endpoints are visible; depth and node count are capped there).
 pub async fn secure_neighbors(
     conn: &mut PgConnection,
     sec: &SecurityContext,
@@ -506,43 +489,10 @@ pub async fn secure_neighbors(
     depth: usize,
     link_types: &[String],
 ) -> Result<Option<Subgraph>, OntologyError> {
-    let Some(root) = secure_get(conn, sec, def, start).await? else { return Ok(None) };
-    let mut nodes: BTreeMap<Uuid, VisibleObject> = BTreeMap::from([(start, root)]);
-    let mut edges: BTreeMap<Uuid, LinkRecord> = BTreeMap::new();
-    let mut frontier = vec![start];
-    for _ in 0..depth.min(4) {
-        if frontier.is_empty() {
-            break;
-        }
-        let links: Vec<LinkRecord> =
-            raw_links(conn, &frontier).await?.into_iter().filter(|l| link_types.is_empty() || link_types.contains(&l.link_type)).collect();
-        let candidate_ids: Vec<Uuid> = links
-            .iter()
-            .flat_map(|l| [l.source, l.target])
-            .filter(|id| !nodes.contains_key(id))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let candidates =
-            if candidate_ids.is_empty() { Vec::new() } else { raw_objects(conn, Some(&candidate_ids), None, None, SCAN_CAP).await? };
-        let mut next = Vec::new();
-        for o in &candidates {
-            if !sec.is_current(o.valid_from, o.valid_to, sec.now) {
-                continue;
-            }
-            if let Some(v) = sec.present(o, def) {
-                nodes.insert(o.id, v);
-                next.push(o.id);
-            }
-        }
-        for l in links {
-            if nodes.contains_key(&l.source) && nodes.contains_key(&l.target) {
-                edges.insert(l.id, l);
-            }
-        }
-        frontier = next;
-    }
-    Ok(Some(Subgraph { nodes: nodes.into_values().collect(), edges: edges.into_values().collect() }))
+    let mut req = axiom_ontology::traverse::TraversalRequest::new(start, depth);
+    req.link_types = link_types.to_vec();
+    let mut g = crate::PgGraph::new(conn);
+    axiom_ontology::traverse::traverse(&mut g, sec, def, &req).await
 }
 
 #[derive(Debug, Clone, Serialize)]
