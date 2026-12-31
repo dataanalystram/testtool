@@ -83,7 +83,11 @@ pub async fn seed(tdb: &TenantDb, enforcer: &Enforcer, tenant: Uuid, requester: 
     let run = store::create_run(&mut tx, AGENT_ID, stored.version, &human, "Review synthetic customers with overdue exposure (scripted e2e run).")
         .await
         .map_err(e)?;
-    let customer: Uuid = sqlx::query_scalar("SELECT id FROM axiom.entities WHERE properties->>'name' = 'Customer November (synthetic)' AND valid_to IS NULL LIMIT 1")
+    // The customer, not the organisation of the same name.
+    let customer: Uuid = sqlx::query_scalar(
+        "SELECT e.id FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
+         WHERE t.api_name = 'customer' AND e.properties->>'name' = 'Customer November (synthetic)' AND e.valid_to IS NULL LIMIT 1",
+    )
         .fetch_one(tx.conn())
         .await
         .map_err(e)?;
