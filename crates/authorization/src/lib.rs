@@ -595,6 +595,13 @@ fn authorize_depth(p: &PolicySet, s: &Subject, a: &Action, r: &Resource, ctx: &R
         dec.matched.push(format!("deny:{}", d.id));
         return dec;
     }
+    // Approval/certification is a human decision; no policy (even one that omits the deny rule)
+    // can grant it to a machine principal.
+    if a.verb == Verb::Approve && s.kind != SubjectKind::Human {
+        let mut dec = Decision::deny(Reason::ExplicitDeny);
+        dec.matched.push(format!("deny:{NO_MACHINE_APPROVE}"));
+        return dec;
+    }
     // Clearance (ABAC) applies to every subject kind.
     if r.classification > s.clearance {
         return Decision::deny(Reason::ClearanceExceeded);
@@ -945,19 +952,47 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
                 subject_kinds: [SubjectKindKey::Agent].into_iter().collect(),
             },
             // M0.3: approval/certification is a human decision. No machine principal approves a
-            // draft, a contract, a ledger entry or a metric, whatever grants it holds.
-            DenyRule {
-                id: "no-machine-approve".into(),
-                resource_type: "*".into(),
-                verbs: verbs(&[Verb::Approve]),
-                roles: BTreeSet::new(),
-                subject_kinds: [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].into_iter().collect(),
-            },
+            // draft, a contract, a ledger entry or a metric, whatever grants it holds. M0.4: also
+            // structural (see `with_policy_invariants` and the hard check in `authorize`).
+            no_machine_approve_rule(),
         ],
         agents: BTreeMap::new(),
         delegations: Vec::new(),
         cross_tenant: Vec::new(),
     }
+}
+
+/// Id of the built-in deny rule that keeps approval/certification human-only.
+pub const NO_MACHINE_APPROVE: &str = "no-machine-approve";
+
+/// The built-in deny rule: agents, services and workloads never `Approve` anything.
+pub fn no_machine_approve_rule() -> DenyRule {
+    DenyRule {
+        id: NO_MACHINE_APPROVE.into(),
+        resource_type: "*".into(),
+        verbs: [Verb::Approve].into_iter().collect(),
+        roles: BTreeSet::new(),
+        subject_kinds: [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].into_iter().collect(),
+    }
+}
+
+/// True when `d` denies at least what [`no_machine_approve_rule`] denies (every type, Approve,
+/// every role, all three machine kinds).
+fn covers_no_machine_approve(d: &DenyRule) -> bool {
+    d.resource_type == "*"
+        && d.verbs.contains(&Verb::Approve)
+        && d.roles.is_empty()
+        && (d.subject_kinds.is_empty()
+            || [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].iter().all(|k| d.subject_kinds.contains(k)))
+}
+
+/// Policy invariants no installed policy may drop (M0.4): the `no-machine-approve` deny rule is
+/// added when the set lacks an equivalent one. Applied by every install path of the enforcer.
+pub fn with_policy_invariants(mut policy: PolicySet) -> PolicySet {
+    if !policy.denies.iter().any(covers_no_machine_approve) {
+        policy.denies.push(no_machine_approve_rule());
+    }
+    policy
 }
 
 /// Policy role of the data steward (Keycloak realm role `axiom-data-steward`).
@@ -971,7 +1006,7 @@ pub const FINANCE_APPROVER_ROLE: &str = "finance_approver";
 /// * readers (`analyst`) read/list metrics, insights, outcomes, ledger and feed, use agents
 ///   (read agents, start runs, read/edit drafts) but approve, certify or execute nothing;
 /// * `ontology_admin` authors metrics, outcomes and contracts and may execute ontology actions;
-/// * `data_steward` curates catalog assets (CRUD, never `ExpandAccess`) and certifies metrics;
+/// * `data_steward` curates catalog assets (CRUD, never `ExpandAccess`) and certifies metrics (MFA);
 /// * `finance_approver` approves outcome contracts and certifies the value ledger, only with MFA;
 /// * every approval/certification is human-only (deny rule `no-machine-approve`) and separation of
 ///   duties (author != certifier) stays enforced by each store.
@@ -1019,7 +1054,9 @@ pub fn m03_grants() -> Vec<RoleGrant> {
         g("ontology-admin-execute-actions", "ontology_admin", rt::ONTOLOGY_ACTION, &[Read, Execute], vec![]),
         // Data steward.
         g("data-steward-catalog-assets", DATA_STEWARD_ROLE, rt::CATALOG_ASSET, &[Read, List, Create, Update, Delete], vec![]),
-        g("data-steward-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Read, List, Approve], vec![]),
+        g("data-steward-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Read, List], vec![]),
+        // M0.4: certification is an approval and needs MFA, like the finance approver's.
+        g("data-steward-certify-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Approve], mfa()),
     ]
 }
 
