@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use axiom_authorization::Classification;
 use axiom_reconcile::engine::{FindingKind, Outcome, SourceRecord, fix_parameters, reconcile};

@@ -212,7 +212,7 @@ impl Cx {
         if let Some(s) = state {
             ev = ev.result_state(s);
         }
-        append(tx, &ev).await.map_err(|e| self.internal(&e.to_string()))
+        append(tx, &ev).await.map(|_| ()).map_err(|e| self.internal(&e.to_string()))
     }
     async fn commit(&self, tx: TenantTx) -> Result<(), ApiError> {
         tx.commit().await.map_err(|e| self.internal(&e.to_string()))
