@@ -168,3 +168,26 @@ fn short_keys_and_malformed_ledgers_are_refused() {
     wrong.header.format = "other/v9".into();
     assert!(matches!(wrong.verify(None), Err(LedgerError::Format(_))));
 }
+
+/// M9 m1: the report digest in the seal is covered by the MAC; the chain itself is unchanged.
+#[test]
+fn the_sealed_report_digest_is_mac_covered() {
+    let key = SigningKey::new(KEY).unwrap();
+    let mut l = Ledger::build(header(), vec![], Some(&key)).unwrap();
+    let head = l.seal.head.clone();
+    l.bind_report(&"a".repeat(64), Some(&key)).unwrap();
+    assert_eq!(l.seal.head, head);
+    assert_eq!(l.verify(Some(&key)).unwrap(), SignatureCheck::Verified);
+    let text = l.to_jsonl().unwrap();
+    assert!(text.contains("\"report_sha256\""));
+    assert_eq!(Ledger::from_jsonl(&text).unwrap(), l);
+    let mut swapped = l.clone();
+    swapped.seal.report_sha256 = Some("b".repeat(64));
+    assert_eq!(swapped.verify(Some(&key)), Err(LedgerError::Mac));
+    let mut stripped = l.clone();
+    stripped.seal.report_sha256 = None;
+    assert_eq!(stripped.verify(Some(&key)), Err(LedgerError::Mac));
+    // without a key a swapped digest is not detectable (documented limitation of unsigned ledgers)
+    assert_eq!(swapped.verify(None).unwrap(), SignatureCheck::NotChecked);
+    assert!(l.bind_report("not-hex", Some(&key)).is_err());
+}
