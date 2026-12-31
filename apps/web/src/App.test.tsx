@@ -103,6 +103,7 @@ test("Home (real mode) lists GET /feed; done is optimistic and rolls back on a s
   expect(api.calls).toContain("feed");
   expect(api.calls).not.toContain("links"); // no links API in real mode
   expect(screen.queryByTestId("mock-banner")).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { current: true })).toHaveTextContent("Collection risk");
   await user.keyboard("e");
   expect(await screen.findByTestId("api-problem")).toHaveTextContent("the feed store is down (test)");
   expect(screen.getAllByTestId("feed-row")).toHaveLength(5);
@@ -216,7 +217,7 @@ test("command palette opens with Ctrl+K and navigates by keyboard", async () => 
   const user = userEvent.setup();
   renderAt("/", auth());
   await user.keyboard("{Control>}k{/Control}");
-  const input = await screen.findByRole("combobox");
+  const input = await screen.findByRole("combobox", { name: "Search actions and modules" });
   await user.type(input, "gdpr");
   expect(screen.getAllByRole("option")).toHaveLength(1);
   await user.keyboard("{Enter}");
