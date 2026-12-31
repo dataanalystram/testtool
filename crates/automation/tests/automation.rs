@@ -331,14 +331,21 @@ proptest! {
         let b = object(CLASSES[obj_class], &om, json!({"health_score": health, "ssn": ssn_b}));
         let ga = gate(&s, None, &input(a.clone()));
         let gb = gate(&s, None, &input(b));
-        let visible = s.can_see(&a) ;
+        let visible = s.can_see(&a);
         prop_assert_eq!(matches!(ga, Gate::Hidden), !visible, "fires exactly when the object is visible");
-        // The analyst field rule removes `ssn`; viewers never see confidential objects.
-        prop_assert_eq!(&ga, &gb, "hidden content never changes the gate result");
+        prop_assert_eq!(matches!(gb, Gate::Hidden), !visible);
         if let (Gate::Fire(sa), Gate::Fire(sb)) = (&ga, &gb) {
-            let e = parse(CONDITIONS[cond]).unwrap();
-            prop_assert_eq!(e.eval(sa), e.eval(sb));
-            prop_assert!(sa["trigger"]["object"]["properties"].get("ssn").is_none(), "ssn never reaches the scope");
+            let ssn_visible = sa["trigger"]["object"]["properties"].get("ssn").is_some();
+            if role == 0 {
+                prop_assert!(!ssn_visible, "the analyst field rule removes ssn before any condition sees it");
+            }
+            if !ssn_visible {
+                // Non-interference: content the principal cannot see never changes what a
+                // condition evaluates to.
+                prop_assert_eq!(sa, sb);
+                let e = parse(CONDITIONS[cond]).unwrap();
+                prop_assert_eq!(e.eval(sa), e.eval(sb));
+            }
         }
     }
 

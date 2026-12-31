@@ -659,6 +659,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-automation"
+version = "0.1.0"
+dependencies = [
+ "axiom-authorization",
+ "axiom-ontology",
+ "chrono",
+ "proptest",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-catalog"
 version = "0.1.0"
 dependencies = [
