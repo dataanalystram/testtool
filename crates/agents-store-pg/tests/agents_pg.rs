@@ -245,7 +245,11 @@ async fn approve(env: &Env, d: &DraftRow, approver: &Subject) -> Result<String, 
     let marks: BTreeSet<String> = d.markings.iter().cloned().collect();
     let res = action_resource(env.t, Some(d.id), &d.requested_by, Classification::parse(&d.classification).unwrap(), &marks);
     let c = RequestContext { now: Utc::now(), channel: Channel::Rest, approval_ref: None };
-    let permit = env.enforcer.check_durable(approver, &Action::new(Verb::Approve, ONTOLOGY_ACTION), &res, &c, &mut tx).await.map_err(|d| format!("{:?}", d.0.reason))?;
+    let permit = env
+        .enforcer
+        .check_durable(approver, &Action::new(Verb::Approve, ONTOLOGY_ACTION), &res, &c, &mut tx)
+        .await
+        .map_err(|d| format!("{:?}", d.0.reason))?;
     let req = ApprovalRequest {
         requester: d.agent_id.clone(),
         tenant_id: env.t,
@@ -261,11 +265,8 @@ async fn approve(env: &Env, d: &DraftRow, approver: &Subject) -> Result<String, 
 }
 
 async fn customer_health(env: &Env, id: Uuid) -> (i64, i32) {
-    let row: (Value, i32) = sqlx::query_as("SELECT properties, version FROM axiom.entities WHERE id = $1")
-        .bind(id)
-        .fetch_one(&env.db.admin)
-        .await
-        .unwrap();
+    let row: (Value, i32) =
+        sqlx::query_as("SELECT properties, version FROM axiom.entities WHERE id = $1").bind(id).fetch_one(&env.db.admin).await.unwrap();
     (row.0["health_score"].as_i64().unwrap_or(-1), row.1)
 }
 
@@ -294,9 +295,23 @@ async fn golden_tasks_on_the_seeded_synthetic_dataset() {
         let run = Uuid::new_v4();
         let subject = session(&env.agent.def, &env.agent.action_needs, env.t, run, &olga(), Utc::now()).subject(Utc::now()).unwrap();
         let (gw, provider) = support::scripted_gateway(&[env.t], g.script.clone());
-        let mut host = PgToolHost { tdb: env.db.tdb.clone(), subject: subject.clone(), policy: policy.clone(), def: Some(def.clone()), correlation_id: "golden".into() };
+        let mut host = PgToolHost {
+            tdb: env.db.tdb.clone(),
+            subject: subject.clone(),
+            policy: policy.clone(),
+            def: Some(def.clone()),
+            correlation_id: "golden".into(),
+        };
         let registry = ToolRegistry::builtin();
-        let input = PlanInput { def: &env.agent.def, registry: &registry, subject: &subject, policy: &policy, run_id: run, task: &g.task, now: Utc::now() };
+        let input = PlanInput {
+            def: &env.agent.def,
+            registry: &registry,
+            subject: &subject,
+            policy: &policy,
+            run_id: run,
+            task: &g.task,
+            now: Utc::now(),
+        };
         let out = plan(input, &gw, &mut host, &NoKillSwitch).await;
         let r = evaluate(&g, &out);
         // Nothing the session may not see reached the model: invoices carry the finance marking.
@@ -324,12 +339,16 @@ async fn governed_write_path_end_to_end() {
     record(
         "AG-PG-002-draft-with-dry-run-diff",
         "a pending draft whose diff shows before/after; nothing executed yet",
-        d.status == DraftStatus::PendingApproval && modify["before"]["health_score"] == json!(before) && modify["after"]["health_score"] == json!(35) && before != 35,
+        d.status == DraftStatus::PendingApproval
+            && modify["before"]["health_score"] == json!(before)
+            && modify["after"]["health_score"] == json!(35)
+            && before != 35,
         format!("status={:?} diff={} current={before}", d.status, d.diff),
     );
     // The requester cannot approve (database guard, independent of Rust): bind olga with MFA + capability.
     let mut tx = as_human(&env.db, env.t, "olga", true, true).await;
-    let self_appr = store::decide(&mut tx, d.id, d.version, DraftStatus::Approved, "olga", None, Some("apr_00000000000000000000000000000000")).await;
+    let self_appr =
+        store::decide(&mut tx, d.id, d.version, DraftStatus::Approved, "olga", None, Some("apr_00000000000000000000000000000000")).await;
     let _ = tx.rollback().await;
     // A non-MFA reviewer cannot approve either.
     let mut nomfa = bob(env.t);
@@ -346,21 +365,29 @@ async fn governed_write_path_end_to_end() {
     let out = w.run_until_idle(env.t, 5).await.unwrap();
     let (after, v1) = customer_health(&env, customer).await;
     let d2 = draft(&env, d.id).await;
-    let exec_events = count(&env, "SELECT count(*) FROM axiom.outbox_events WHERE aggregate_id = $1 AND event_type = 'agent.action.executed'", d.id).await;
-    let notify = count(&env, "SELECT count(*) FROM axiom.outbox_events WHERE aggregate_id = $1 AND event_type = 'agent.action.notify'", d.id).await;
-    let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_id = $1 AND action = 'execute' AND approval_ref = $2")
-        .bind(d.id.to_string())
-        .bind(&apr)
-        .fetch_one(&env.db.admin)
-        .await
-        .unwrap();
+    let exec_events =
+        count(&env, "SELECT count(*) FROM axiom.outbox_events WHERE aggregate_id = $1 AND event_type = 'agent.action.executed'", d.id)
+            .await;
+    let notify =
+        count(&env, "SELECT count(*) FROM axiom.outbox_events WHERE aggregate_id = $1 AND event_type = 'agent.action.notify'", d.id).await;
+    let audits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_id = $1 AND action = 'execute' AND approval_ref = $2")
+            .bind(d.id.to_string())
+            .bind(&apr)
+            .fetch_one(&env.db.admin)
+            .await
+            .unwrap();
     let permits: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.permit_redemptions WHERE principal_id = $1 AND resource_id = $2")
         .bind(AGENT_ID)
         .bind(d.id.to_string())
         .fetch_one(&env.db.admin)
         .await
         .unwrap();
-    let comp_ok = d2.compensation.as_ref().and_then(|c| c.as_array()).is_some_and(|a| a.len() == 1 && a[0]["properties"]["health_score"] == json!(before));
+    let comp_ok = d2
+        .compensation
+        .as_ref()
+        .and_then(|c| c.as_array())
+        .is_some_and(|a| a.len() == 1 && a[0]["properties"]["health_score"] == json!(before));
     record(
         "AG-PG-004-approved-draft-executes-once",
         "execution applies exactly the reviewed edit once, with one outbox event, one notify event, an audit event carrying the approval reference, one durable permit redemption by the agent and a compensation record",
@@ -373,14 +400,22 @@ async fn governed_write_path_end_to_end() {
             && audits == 1
             && permits == 1
             && comp_ok,
-        format!("out={out:?} after={after} v={v0}->{v1} status={:?} exec={exec_events} notify={notify} audits={audits} permits={permits} comp={:?}", d2.status, d2.compensation),
+        format!(
+            "out={out:?} after={after} v={v0}->{v1} status={:?} exec={exec_events} notify={notify} audits={audits} permits={permits} comp={:?}",
+            d2.status, d2.compensation
+        ),
     );
     // Replays: a second execute job for the same draft is a no-op; executing again directly is refused.
     let mut tx = as_service(&env.db, env.t).await;
     queue::enqueue(&mut tx, JobKind::Execute, d.id, &format!("exec-replay-{}", d.id), 5).await.unwrap();
     tx.commit().await.unwrap();
     let replay = w.run_until_idle(env.t, 5).await.unwrap();
-    let mut tx = env.db.tdb.begin_as(&tctx(env.t, AGENT_ID, ActorType::Agent), &BoundPrincipal::new(AGENT_ID, ActorType::Agent, false)).await.unwrap();
+    let mut tx = env
+        .db
+        .tdb
+        .begin_as(&tctx(env.t, AGENT_ID, ActorType::Agent), &BoundPrincipal::new(AGENT_ID, ActorType::Agent, false))
+        .await
+        .unwrap();
     let run_row = store::run(&mut tx, run).await.unwrap().unwrap();
     let again = execute(&mut tx, &env.enforcer, &env.agent, &run_row, &d2, Utc::now()).await;
     let _ = tx.rollback().await;
@@ -388,12 +423,19 @@ async fn governed_write_path_end_to_end() {
     record(
         "AG-PG-005-no-replay",
         "a replayed execute job is skipped and a direct re-execution is refused; the object is unchanged",
-        matches!(replay.first(), Some(Processed::Skipped { .. })) && matches!(again, Err(ExecError::Refused(_))) && after2 == 35 && v2 == v1,
+        matches!(replay.first(), Some(Processed::Skipped { .. }))
+            && matches!(again, Err(ExecError::Refused(_)))
+            && after2 == 35
+            && v2 == v1,
         format!("replay={replay:?} again={again:?} v={v2}"),
     );
     // Model-call audit holds hashes and counts only.
     let calls: Vec<(String, Option<String>, i32)> =
-        sqlx::query_as("SELECT request_sha256, response_sha256, input_tokens FROM axiom.agent_model_calls WHERE run_id = $1").bind(run).fetch_all(&env.db.admin).await.unwrap();
+        sqlx::query_as("SELECT request_sha256, response_sha256, input_tokens FROM axiom.agent_model_calls WHERE run_id = $1")
+            .bind(run)
+            .fetch_all(&env.db.admin)
+            .await
+            .unwrap();
     record(
         "AG-PG-006-model-call-audit-hash-only",
         "every model call of the run is audited with SHA-256 hashes and token counts (no text columns exist)",
@@ -421,7 +463,9 @@ async fn approval_for_one_draft_cannot_execute_another() {
     record(
         "AG-PG-007-approval-bound-to-one-draft",
         "the approval executes only the draft it was recorded for; reusing it for another draft is refused and audited",
-        s1 == DraftStatus::Executed && s2.status == DraftStatus::Failed && s2.error.as_deref().is_some_and(|e| e.contains("not authorised")),
+        s1 == DraftStatus::Executed
+            && s2.status == DraftStatus::Failed
+            && s2.error.as_deref().is_some_and(|e| e.contains("not authorised")),
         format!("out={out:?} d1={s1:?} d2={:?} err={:?}", s2.status, s2.error),
     );
 }
@@ -465,13 +509,20 @@ async fn crash_recovery_of_in_flight_jobs() {
     let customer = Uuid::parse_str(d.parameters["customer"].as_str().unwrap()).unwrap();
     let (_, v0) = customer_health(&env, customer).await;
     // (a) A worker dies mid-transaction: its writes roll back and its permit is not spent.
-    let mut tx = env.db.tdb.begin_as(&tctx(env.t, AGENT_ID, ActorType::Agent), &BoundPrincipal::new(AGENT_ID, ActorType::Agent, false)).await.unwrap();
+    let mut tx = env
+        .db
+        .tdb
+        .begin_as(&tctx(env.t, AGENT_ID, ActorType::Agent), &BoundPrincipal::new(AGENT_ID, ActorType::Agent, false))
+        .await
+        .unwrap();
     let dl = store::draft(&mut tx, d.id, true).await.unwrap().unwrap();
     let run_row = store::run(&mut tx, run).await.unwrap().unwrap();
     let mid = execute(&mut tx, &env.enforcer, &env.agent, &run_row, &dl, Utc::now()).await;
     drop(tx); // crash: no commit
     let (_, v_mid) = customer_health(&env, customer).await;
-    let spent = count(&env, "SELECT count(*) FROM axiom.permit_redemptions WHERE principal_id = 'risk-analyst' AND resource_id = $1::text", d.id).await;
+    let spent =
+        count(&env, "SELECT count(*) FROM axiom.permit_redemptions WHERE principal_id = 'risk-analyst' AND resource_id = $1::text", d.id)
+            .await;
     // (b) A worker claims the job and dies holding the lease.
     let mut tx = as_service(&env.db, env.t).await;
     let claimed = queue::claim(&mut tx, "w-dead", Duration::from_millis(300), &[JobKind::Execute]).await.unwrap();
@@ -481,7 +532,9 @@ async fn crash_recovery_of_in_flight_jobs() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     let late = w.run_until_idle(env.t, 5).await.unwrap();
     let (after, v1) = customer_health(&env, customer).await;
-    let execs = count(&env, "SELECT count(*) FROM axiom.outbox_events WHERE aggregate_id = $1 AND event_type = 'agent.action.executed'", d.id).await;
+    let execs =
+        count(&env, "SELECT count(*) FROM axiom.outbox_events WHERE aggregate_id = $1 AND event_type = 'agent.action.executed'", d.id)
+            .await;
     let mut tx = as_service(&env.db, env.t).await;
     let job = claimed.as_ref().unwrap().id;
     let st = queue::status(&mut tx, job).await.unwrap();
@@ -511,11 +564,13 @@ async fn stale_diff_is_refused() {
     let customer = Uuid::parse_str(d.parameters["customer"].as_str().unwrap()).unwrap();
     // Someone changes the customer after review.
     let mut tx = as_service(&env.db, env.t).await;
-    sqlx::query("UPDATE axiom.entities SET properties = properties || '{\"health_score\": 50}'::jsonb, version = version + 1 WHERE id = $1")
-        .bind(customer)
-        .execute(tx.conn())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE axiom.entities SET properties = properties || '{\"health_score\": 50}'::jsonb, version = version + 1 WHERE id = $1",
+    )
+    .bind(customer)
+    .execute(tx.conn())
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let (w, _) = worker(&env, vec![], "w-exec");
     let out = w.run_until_idle(env.t, 5).await.unwrap();
@@ -586,7 +641,11 @@ async fn queue_skip_locked_leases_and_poison() {
     record(
         "AG-PG-011-queue-semantics",
         "4 concurrent workers claim every job exactly once (SKIP LOCKED); enqueue is idempotent; only the lease owner completes; a poison job is dead-lettered after max_attempts",
-        all.len() == n && distinct.len() == n && pj == dup && outcomes == vec![FailOutcome::Retrying, FailOutcome::DeadLettered] && st == Some(("dead".into(), 2)),
+        all.len() == n
+            && distinct.len() == n
+            && pj == dup
+            && outcomes == vec![FailOutcome::Retrying, FailOutcome::DeadLettered]
+            && st == Some(("dead".into(), 2)),
         format!("claimed={} distinct={} outcomes={outcomes:?} poison={st:?}", all.len(), distinct.len()),
     );
 }
@@ -611,7 +670,8 @@ async fn queue_benchmark() {
                 let mut n = 0usize;
                 loop {
                     let mut tx = as_service(&db, t).await;
-                    let Some(j) = queue::claim(&mut tx, &format!("bw{wi}"), Duration::from_secs(30), &[JobKind::Bench]).await.unwrap() else {
+                    let Some(j) = queue::claim(&mut tx, &format!("bw{wi}"), Duration::from_secs(30), &[JobKind::Bench]).await.unwrap()
+                    else {
                         tx.rollback().await.unwrap();
                         break;
                     };

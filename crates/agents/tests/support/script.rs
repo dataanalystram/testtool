@@ -74,7 +74,12 @@ pub fn next_turn(script: &[ScriptTurn], req: &ChatRequest) -> ChatResponse {
     };
     let input: u32 = req.messages.iter().flat_map(|m| m.segments.iter()).map(|s| tokens(&s.text)).sum();
     let finish = if calls.is_empty() { FinishReason::Stop } else { FinishReason::ToolCalls };
-    ChatResponse { usage: Usage { input_tokens: input, output_tokens: tokens(&content) }, content, tool_calls: calls, finish_reason: finish }
+    ChatResponse {
+        usage: Usage { input_tokens: input, output_tokens: tokens(&content) },
+        content,
+        tool_calls: calls,
+        finish_reason: finish,
+    }
 }
 
 /// A provider answering from a script. It also records every segment text it received, so

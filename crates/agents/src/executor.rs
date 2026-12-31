@@ -114,7 +114,9 @@ pub fn check_executable(a: &ActionType) -> Result<(), AgentError> {
     }
     for r in &a.rules {
         match r {
-            ActionRule::Function { .. } => return Err(AgentError::NotExecutable("function-backed actions are not executable in M5".into())),
+            ActionRule::Function { .. } => {
+                return Err(AgentError::NotExecutable("function-backed actions are not executable in M5".into()));
+            }
             ActionRule::Webhook { .. } => return Err(AgentError::NotExecutable("external writes (webhooks) are disabled".into())),
             _ => {}
         }
@@ -178,7 +180,11 @@ pub fn check_parameters(a: &ActionType, params: &Map<String, Value>) -> Result<(
 }
 
 /// Object ids referenced by object-reference parameters (to be loaded before planning).
-pub fn referenced_objects(def: &OntologyDefinition, action: &str, params: &Map<String, Value>) -> Result<BTreeMap<String, (Uuid, String)>, AgentError> {
+pub fn referenced_objects(
+    def: &OntologyDefinition,
+    action: &str,
+    params: &Map<String, Value>,
+) -> Result<BTreeMap<String, (Uuid, String)>, AgentError> {
     let a = act(def, action)?;
     let mut out = BTreeMap::new();
     for p in &a.parameters {
@@ -307,7 +313,11 @@ pub fn plan_action(
             }
             ActionRule::CreateLink { link_type, source, target } => {
                 def.link_type(link_type).ok_or_else(|| AgentError::Invalid(format!("unknown link type {link_type}")))?;
-                edits.push(Edit::CreateLink { link_type: link_type.clone(), source: r.obj(source, &created)?, target: r.obj(target, &created)? });
+                edits.push(Edit::CreateLink {
+                    link_type: link_type.clone(),
+                    source: r.obj(source, &created)?,
+                    target: r.obj(target, &created)?,
+                });
             }
             ActionRule::DeleteLink { link_type, source, target } => {
                 def.link_type(link_type).ok_or_else(|| AgentError::Invalid(format!("unknown link type {link_type}")))?;

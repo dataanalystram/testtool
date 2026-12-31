@@ -164,7 +164,8 @@ pub fn authorize_tool(policy: &PolicySet, subject: &Subject, tool: &str, now: Da
         attributes: BTreeMap::new(),
         fields: BTreeSet::new(),
     };
-    let d = authorize(policy, subject, &Action::new(Verb::Read, &rt), &r, &RequestContext { now, channel: Channel::Job, approval_ref: None });
+    let d =
+        authorize(policy, subject, &Action::new(Verb::Read, &rt), &r, &RequestContext { now, channel: Channel::Job, approval_ref: None });
     if d.allowed { Ok(()) } else { Err(format!("{:?}", d.reason)) }
 }
 
@@ -185,7 +186,14 @@ pub async fn plan(input: PlanInput<'_>, model: &dyn ModelClient, tools: &mut dyn
     let actions: Vec<String> = def.allowed_actions.iter().cloned().collect();
     let mut messages = vec![Message::system(system_prompt(&def.objective, &actions)), Message::user(input.task)];
     let decls = input.registry.decls_for(&def.allowed_tools);
-    let mut out = PlanOutcome { status: RunStatus::Completed, steps: vec![], proposals: vec![], summary: String::new(), tokens: 0, model_audit: vec![] };
+    let mut out = PlanOutcome {
+        status: RunStatus::Completed,
+        steps: vec![],
+        proposals: vec![],
+        summary: String::new(),
+        tokens: 0,
+        model_audit: vec![],
+    };
     let mut step: u32 = 0;
     let b = def.budgets;
     loop {
@@ -305,7 +313,11 @@ pub async fn plan(input: PlanInput<'_>, model: &dyn ModelClient, tools: &mut dyn
                 Err(outcome) => {
                     let short: String = outcome.chars().take(200).collect();
                     record.outcome = short.clone();
-                    Segment::plain(format!("<<tool result call={}>>\n{{\"error\": {}}}\n<<end>>", call.id.replace(['\n', ' '], "_"), json!(short)))
+                    Segment::plain(format!(
+                        "<<tool result call={}>>\n{{\"error\": {}}}\n<<end>>",
+                        call.id.replace(['\n', ' '], "_"),
+                        json!(short)
+                    ))
                 }
             };
             out.steps.push(record);
@@ -314,7 +326,12 @@ pub async fn plan(input: PlanInput<'_>, model: &dyn ModelClient, tools: &mut dyn
     }
 }
 
-fn propose(def: &AgentDefinition, call: &axiom_model_gateway::types::ToolCall, step: u32, proposals: &mut Vec<Proposal>) -> Result<ToolOutput, String> {
+fn propose(
+    def: &AgentDefinition,
+    call: &axiom_model_gateway::types::ToolCall,
+    step: u32,
+    proposals: &mut Vec<Proposal>,
+) -> Result<ToolOutput, String> {
     if def.mode == AgentMode::ReadOnly {
         return Err("denied:read_only_agent".into());
     }

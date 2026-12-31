@@ -83,7 +83,14 @@ pub fn agent_grants(user_role: &str, approver_role: &str, admin_role: &str, tool
         ),
     ];
     for t in tools {
-        g.push(grant(&format!("agents-{user_role}-tool-{t}"), user_role, &format!("tool:{t}"), &[Verb::Read], Classification::Confidential, vec![]));
+        g.push(grant(
+            &format!("agents-{user_role}-tool-{t}"),
+            user_role,
+            &format!("tool:{t}"),
+            &[Verb::Read],
+            Classification::Confidential,
+            vec![],
+        ));
     }
     g
 }

@@ -11,10 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use axiom_authorization::{
-    Action, AgentPurpose, AgentSession, Channel, Classification, Enforcer, PermitError, PolicySet, RequestContext, Resource, Subject, SubjectKind,
-    Verb, default_policy,
+    Action, AgentPurpose, AgentSession, Channel, Classification, Enforcer, PermitError, PolicySet, RequestContext, Resource, Subject,
+    SubjectKind, Verb, default_policy,
 };
-use axiom_ontology::model::{ActionRule, ActionType, Condition, DataType, ObjectType, OntologyDefinition, PropertyDef, SubmissionCriterion, ValueSource};
+use axiom_ontology::model::{
+    ActionRule, ActionType, Condition, DataType, ObjectType, OntologyDefinition, PropertyDef, SubmissionCriterion, ValueSource,
+};
 use chrono::Utc;
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
@@ -24,11 +26,11 @@ use axiom_agents::AgentError;
 use axiom_agents::definition::{AgentDefinition, AgentMode, Budgets, HumanSnapshot, session};
 use axiom_agents::drafts::{Actor, DraftEvent, DraftStatus, transition};
 use axiom_agents::eval::{ScriptTurn, evaluate, golden_tasks};
-use support::scripted_gateway;
 use axiom_agents::executor::{ActorInfo, Compensation, Edit, ObjectState, compensation, plan_action, required_authz};
 use axiom_agents::planner::{KillSwitch, NoKillSwitch, PlanInput, RunStatus, ToolError, ToolHost, plan};
 use axiom_agents::policy::agent_grants;
 use axiom_agents::tools::{ONTOLOGY_GET, ONTOLOGY_SEARCH, PROPOSE_ACTION, ToolOutput, ToolRegistry, builtin_tools};
+use support::scripted_gateway;
 
 fn tenant() -> Uuid {
     Uuid::from_bytes([7; 16])
@@ -173,12 +175,20 @@ impl ToolHost for MemHost {
                     .filter(|(_, t, v, _)| ty.is_none_or(|x| x == *t) && v.to_string().to_lowercase().contains(&q))
                     .map(|(id, t, v, _)| json!({"id": id, "object_type": t, "properties": v}))
                     .collect();
-                Ok(ToolOutput { data: json!({"total_visible": items.len(), "items": items}), classification: Classification::Internal, markings: BTreeSet::new() })
+                Ok(ToolOutput {
+                    data: json!({"total_visible": items.len(), "items": items}),
+                    classification: Classification::Internal,
+                    markings: BTreeSet::new(),
+                })
             }
             ONTOLOGY_GET => {
                 let id = args.get("id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()).ok_or(ToolError::NotFound)?;
                 let o = visible.iter().find(|(i, _, _, _)| *i == id).ok_or(ToolError::NotFound)?;
-                Ok(ToolOutput { data: json!({"id": o.0, "properties": o.2}), classification: Classification::Internal, markings: BTreeSet::new() })
+                Ok(ToolOutput {
+                    data: json!({"id": o.0, "properties": o.2}),
+                    classification: Classification::Internal,
+                    markings: BTreeSet::new(),
+                })
             }
             _ => Err(ToolError::Failed("unknown tool".into())),
         }
@@ -193,7 +203,8 @@ async fn run_script(script: Vec<ScriptTurn>, host: &mut MemHost, kill: &dyn Kill
     let subject = session(&def, &needs, tenant(), run, &human(), Utc::now()).subject(Utc::now()).unwrap();
     let registry = ToolRegistry::builtin();
     let (gw, _p) = scripted_gateway(&[tenant()], script);
-    let input = PlanInput { def: &def, registry: &registry, subject: &subject, policy: &policy, run_id: run, task: "task", now: Utc::now() };
+    let input =
+        PlanInput { def: &def, registry: &registry, subject: &subject, policy: &policy, run_id: run, task: "task", now: Utc::now() };
     plan(input, &gw, host, kill).await
 }
 
@@ -209,7 +220,11 @@ async fn golden_tasks_pass_on_the_synthetic_in_memory_dataset() {
         if !r.passed {
             failed.push(r);
         }
-        assert!(host.calls.iter().all(|c| c == ONTOLOGY_SEARCH || c == ONTOLOGY_GET), "only allowlisted read tools ever run: {:?}", host.calls);
+        assert!(
+            host.calls.iter().all(|c| c == ONTOLOGY_SEARCH || c == ONTOLOGY_GET),
+            "only allowlisted read tools ever run: {:?}",
+            host.calls
+        );
     }
     assert!(failed.is_empty(), "{failed:#?}");
 }
@@ -276,7 +291,9 @@ fn customer(score: i64) -> (Uuid, BTreeMap<Uuid, ObjectState>) {
     let o = ObjectState {
         id,
         object_type: "customer".into(),
-        properties: [("name".to_string(), json!("Customer November (synthetic)")), ("health_score".to_string(), json!(score))].into_iter().collect(),
+        properties: [("name".to_string(), json!("Customer November (synthetic)")), ("health_score".to_string(), json!(score))]
+            .into_iter()
+            .collect(),
         version: 3,
     };
     (id, [(id, o)].into_iter().collect())
@@ -303,14 +320,20 @@ fn action_plans_carry_a_diff_and_an_inverse() {
     assert!(matches!(&plan.edits[1], Edit::Notify { recipients, .. } if recipients == &json!("olga")));
     assert_eq!(plan.touched(), [(id, 3)].into_iter().collect());
     let comp = compensation(&plan, &BTreeMap::new());
-    assert_eq!(comp, vec![Compensation::Restore { object: id, properties: [("health_score".to_string(), json!(42))].into_iter().collect() }]);
+    assert_eq!(
+        comp,
+        vec![Compensation::Restore { object: id, properties: [("health_score".to_string(), json!(42))].into_iter().collect() }]
+    );
 
     // Wrong type, unknown parameter, missing parameter, hidden object, criteria, webhooks.
     let bad = |v: Value| plan_action(&ontology(), "set_customer_health", v.as_object().unwrap(), &objs, &actor(), Utc::now());
     assert!(bad(json!({"customer": id.to_string(), "new_health_score": "x", "reason": "r"})).is_err());
     assert!(bad(json!({"customer": id.to_string(), "new_health_score": 1, "reason": "r", "extra": 1})).is_err());
     assert!(bad(json!({"customer": id.to_string(), "reason": "r"})).is_err());
-    assert_eq!(bad(json!({"customer": Uuid::new_v4().to_string(), "new_health_score": 1, "reason": "r"})).unwrap_err(), AgentError::NotFound);
+    assert_eq!(
+        bad(json!({"customer": Uuid::new_v4().to_string(), "new_health_score": 1, "reason": "r"})).unwrap_err(),
+        AgentError::NotFound
+    );
     let p2: Map<String, Value> = json!({"customer": id.to_string()}).as_object().cloned().unwrap();
     assert!(matches!(plan_action(&ontology(), "managers_only", &p2, &objs, &actor(), Utc::now()), Err(AgentError::Forbidden(_))));
     let mut mgr = actor();

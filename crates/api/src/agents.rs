@@ -101,7 +101,12 @@ impl Cx {
         self.st.enforcer()
     }
     async fn tx(&self) -> Result<TenantTx, ApiError> {
-        self.st.inner.tdb.begin_as(&self.p.tenant_context(&self.rid.0), &bound_principal(&self.p)).await.map_err(|e| self.internal(&e.to_string()))
+        self.st
+            .inner
+            .tdb
+            .begin_as(&self.p.tenant_context(&self.rid.0), &bound_principal(&self.p))
+            .await
+            .map_err(|e| self.internal(&e.to_string()))
     }
     async fn approver_tx(&self) -> Result<TenantTx, ApiError> {
         let bp = bound_principal(&self.p).with_capability(APPROVE_CAPABILITY);
@@ -185,12 +190,21 @@ impl Cx {
 }
 
 fn plain(tenant: Uuid, rtype: &str, id: Option<String>, class: Classification) -> Resource {
-    Resource { tenant_id: tenant, resource_type: rtype.into(), id, owner: None, classification: class, attributes: BTreeMap::new(), fields: BTreeSet::new() }
+    Resource {
+        tenant_id: tenant,
+        resource_type: rtype.into(),
+        id,
+        owner: None,
+        classification: class,
+        attributes: BTreeMap::new(),
+        fields: BTreeSet::new(),
+    }
 }
 
 fn draft_resource(tenant: Uuid, d: &DraftRow) -> Resource {
-    let mut r = plain(tenant, AGENT_DRAFT, Some(d.id.to_string()), Classification::parse(&d.classification).unwrap_or(Classification::Restricted))
-        .with_markings(d.markings.iter().cloned());
+    let mut r =
+        plain(tenant, AGENT_DRAFT, Some(d.id.to_string()), Classification::parse(&d.classification).unwrap_or(Classification::Restricted))
+            .with_markings(d.markings.iter().cloned());
     r.owner = Some(d.requested_by.clone());
     r
 }
@@ -247,7 +261,9 @@ async fn list_agents(cx: Cx) -> Result<Json<Value>, ApiError> {
     let mut items = vec![];
     for a in all {
         let stopped = kill::engaged(&mut tx, &a.def.agent_id).await.map_err(|e| cx.internal(&e.to_string()))?;
-        items.push(json!({"definition": a.def, "version": a.version, "catalog_asset_id": a.catalog_asset_id, "kill_switch_engaged": stopped}));
+        items.push(
+            json!({"definition": a.def, "version": a.version, "catalog_asset_id": a.catalog_asset_id, "kill_switch_engaged": stopped}),
+        );
     }
     let _ = tx.rollback().await;
     Ok(Json(json!({"items": items})))
@@ -276,7 +292,8 @@ async fn register_agent(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>)
     let subject = cx.subject();
     let c = req_ctx();
     let policy_res = Enforcer::policy_resource(cx.tenant());
-    let permit = match cx.enforcer().check(&subject, &Action::new(Verb::Administer, axiom_authorization::POLICY_RESOURCE), &policy_res, &c) {
+    let permit = match cx.enforcer().check(&subject, &Action::new(Verb::Administer, axiom_authorization::POLICY_RESOURCE), &policy_res, &c)
+    {
         Ok(p) => p,
         Err(Denied(d)) => return Err(cx.deny(AGENT, Some(def.agent_id.clone()), "register", d.policy_ref()).await),
     };
@@ -301,11 +318,14 @@ async fn register_agent(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>)
     append(&mut tx, &ev).await.map_err(|e| cx.internal(&e.to_string()))?;
     let mut policy = (*cx.enforcer().policy_for(cx.tenant())).clone();
     policy.agents.insert(def.agent_id.clone(), def.profile(&needs, suspended));
-    let version = cx.enforcer().install_policy(permit, &subject, policy, &c).map_err(|_| cx.forbidden("not authorised for this operation"))?;
+    let version =
+        cx.enforcer().install_policy(permit, &subject, policy, &c).map_err(|_| cx.forbidden("not authorised for this operation"))?;
     tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({"agent_id": def.agent_id, "version": stored.version, "catalog_asset_id": stored.catalog_asset_id, "policy_version": version})),
+        Json(
+            json!({"agent_id": def.agent_id, "version": stored.version, "catalog_asset_id": stored.catalog_asset_id, "policy_version": version}),
+        ),
     ))
 }
 
@@ -354,7 +374,12 @@ async fn set_kill(cx: Cx, scope: String, body: Bytes) -> Result<Json<Value>, Api
     let subject = cx.subject();
     let c = req_ctx();
     let mut policy_suspended = false;
-    if let Ok(permit) = cx.enforcer().check(&subject, &Action::new(Verb::Administer, axiom_authorization::POLICY_RESOURCE), &Enforcer::policy_resource(cx.tenant()), &c) {
+    if let Ok(permit) = cx.enforcer().check(
+        &subject,
+        &Action::new(Verb::Administer, axiom_authorization::POLICY_RESOURCE),
+        &Enforcer::policy_resource(cx.tenant()),
+        &c,
+    ) {
         let mut policy = (*cx.enforcer().policy_for(cx.tenant())).clone();
         for (id, prof) in policy.agents.iter_mut() {
             if scope == kill::ALL_AGENTS || *id == scope {
@@ -397,7 +422,8 @@ async fn start_run(cx: Cx, Path(agent_id): Path<String>, body: Bytes) -> Result<
         let _ = tx.rollback().await;
         return Err(ApiError::new(StatusCode::CONFLICT, "agent_stopped", "the agent is stopped by its kill switch", &cx.rid));
     }
-    let groups: BTreeSet<String> = cx.p.groups.iter().filter_map(|g| g.rsplit('/').next()).filter(|g| !g.is_empty()).map(str::to_string).collect();
+    let groups: BTreeSet<String> =
+        cx.p.groups.iter().filter_map(|g| g.rsplit('/').next()).filter(|g| !g.is_empty()).map(str::to_string).collect();
     let human = HumanSnapshot::from_subject(&cx.subject(), groups);
     // The session must be constructible now (tenant, human, purpose) or the run is refused.
     session(&agent.def, &agent.action_needs, cx.tenant(), Uuid::nil(), &human, Utc::now())
@@ -503,7 +529,10 @@ async fn edit_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Json<
     }
     let policy_ref = cx.permit_durable(Verb::Update, &draft_resource(cx.tenant(), &d), "edit", &mut tx).await?;
     let run = astore::run(&mut tx, d.run_id).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
-    let agent = registry::version(&mut tx, &run.agent_id, run.agent_version).await.map_err(|e| cx.internal(&e.to_string()))?.ok_or_else(|| cx.not_found())?;
+    let agent = registry::version(&mut tx, &run.agent_id, run.agent_version)
+        .await
+        .map_err(|e| cx.internal(&e.to_string()))?
+        .ok_or_else(|| cx.not_found())?;
     let now = Utc::now();
     let subject = session(&agent.def, &agent.action_needs, cx.tenant(), run.id, &run.human, run.created_at)
         .subject(now)
@@ -517,7 +546,9 @@ async fn edit_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Json<
         }
     };
     let rationale = b.rationale.unwrap_or_else(|| d.rationale.clone());
-    if let Err(e) = astore::edit_draft(&mut tx, id, b.version, &Value::Object(b.parameters.clone()), &rationale, &dr.plan.diff(), &dr.touched).await {
+    if let Err(e) =
+        astore::edit_draft(&mut tx, id, b.version, &Value::Object(b.parameters.clone()), &rationale, &dr.plan.diff(), &dr.touched).await
+    {
         let _ = tx.rollback().await;
         return Err(cx.store_err(e, AGENT_DRAFT, Some(id.to_string()), "edit").await);
     }
@@ -691,7 +722,13 @@ async fn compensate_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result
     let marks: BTreeSet<String> = d.markings.iter().cloned().collect();
     let res = action_resource(cx.tenant(), Some(d.id), &d.requested_by, class, &marks);
     let policy_ref = cx.permit_durable(Verb::Approve, &res, "compensate", &mut tx).await?;
-    let comps: Vec<Compensation> = d.compensation.clone().map(serde_json::from_value::<Vec<Compensation>>).transpose().map_err(|e| cx.internal(&e.to_string()))?.unwrap_or_default();
+    let comps: Vec<Compensation> = d
+        .compensation
+        .clone()
+        .map(serde_json::from_value::<Vec<Compensation>>)
+        .transpose()
+        .map_err(|e| cx.internal(&e.to_string()))?
+        .unwrap_or_default();
     if let Err(e) = apply_compensation(&mut tx, id, &comps).await {
         let _ = tx.rollback().await;
         return Err(cx.store_err(e, ONTOLOGY_ACTION, Some(id.to_string()), "compensate").await);

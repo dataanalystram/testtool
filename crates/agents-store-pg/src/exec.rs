@@ -20,10 +20,14 @@ use std::sync::Arc;
 
 use axiom_agents::definition::{HumanSnapshot, session};
 use axiom_agents::drafts::DraftStatus;
-use axiom_agents::executor::{ActionPlan, ActorInfo, Compensation, Edit, ObjRef, ObjectState, compensation, plan_action, referenced_objects};
+use axiom_agents::executor::{
+    ActionPlan, ActorInfo, Compensation, Edit, ObjRef, ObjectState, compensation, plan_action, referenced_objects,
+};
 use axiom_agents::policy::ONTOLOGY_ACTION;
 use axiom_audit::{AuditEvent, Decision as AuditDecision, Outcome, append};
-use axiom_authorization::{Action, Channel, Classification, Denied, Enforcer, PolicySet, RequestContext, Resource, Subject, Verb, authorize};
+use axiom_authorization::{
+    Action, Channel, Classification, Denied, Enforcer, PolicySet, RequestContext, Resource, Subject, Verb, authorize,
+};
 use axiom_events::{NewEvent, enqueue};
 use axiom_ontology::model::{Assertion, OntologyDefinition};
 use axiom_ontology::security::{ObjectRecord, SecurityContext};
@@ -91,14 +95,23 @@ pub async fn load_objects(
         if !sec.is_current(o.valid_from, o.valid_to, sec.now) || !sec.can_see(&o) {
             continue;
         }
-        states.insert(o.id, ObjectState { id: o.id, object_type: o.object_type.clone(), properties: o.properties.clone(), version: o.version });
+        states.insert(
+            o.id,
+            ObjectState { id: o.id, object_type: o.object_type.clone(), properties: o.properties.clone(), version: o.version },
+        );
         records.insert(o.id, o);
     }
     Ok((states, records))
 }
 
 /// The authorization resource of a draft's action.
-pub fn action_resource(tenant: Uuid, draft_id: Option<Uuid>, requested_by: &str, class: Classification, markings: &BTreeSet<String>) -> Resource {
+pub fn action_resource(
+    tenant: Uuid,
+    draft_id: Option<Uuid>,
+    requested_by: &str,
+    class: Classification,
+    markings: &BTreeSet<String>,
+) -> Resource {
     Resource {
         tenant_id: tenant,
         resource_type: ONTOLOGY_ACTION.into(),
@@ -288,7 +301,8 @@ pub async fn execute(
         Err(Denied(d)) => return Err(ExecError::Refused(format!("not authorised: {:?}", d.reason))),
     };
     let policy_ref = permit.decision().policy_ref();
-    let auth = enforcer.redeem_durable(permit, &subject, &action, &resource, &ctx, tx).await.map_err(|e| ExecError::Refused(e.to_string()))?;
+    let auth =
+        enforcer.redeem_durable(permit, &subject, &action, &resource, &ctx, tx).await.map_err(|e| ExecError::Refused(e.to_string()))?;
     auth.ensure_may_commit().map_err(|e| ExecError::Refused(e.to_string()))?;
 
     // Re-plan against the locked current state; the reviewed versions must still hold.
@@ -299,7 +313,8 @@ pub async fn execute(
     let ids: Vec<Uuid> = refs.values().map(|(id, _)| *id).collect();
     let sec = SecurityContext { now, ..SecurityContext::new(subject.clone(), policy.clone(), subject.markings()) };
     let (states, records) = load_objects(tx, &sec, &ids, true).await?;
-    let plan = plan_action(&def, &draft.action_type, &params, &states, &actor(&run.human), now).map_err(|e| ExecError::Refused(e.to_string()))?;
+    let plan =
+        plan_action(&def, &draft.action_type, &params, &states, &actor(&run.human), now).map_err(|e| ExecError::Refused(e.to_string()))?;
     if plan.touched() != touched_from(&draft.touched) {
         return Err(ExecError::Refused("stale: a target object changed after the draft was reviewed".into()));
     }
@@ -426,7 +441,15 @@ pub async fn execute(
     )
     .await
     .map_err(StoreError::from)?;
-    let before = json!(plan.edits.iter().filter_map(|e| match e { Edit::Modify { object, before, .. } => Some(json!({"object": object, "before": before})), _ => None }).collect::<Vec<_>>());
+    let before = json!(
+        plan.edits
+            .iter()
+            .filter_map(|e| match e {
+                Edit::Modify { object, before, .. } => Some(json!({"object": object, "before": before})),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    );
     let ev = AuditEvent::new(ONTOLOGY_ACTION, Some(draft.id.to_string()), "execute", AuditDecision::Allow, Outcome::Success)
         .policy(policy_ref.clone())
         .approval(draft.approval_ref.clone().unwrap_or_default())
@@ -446,7 +469,8 @@ pub async fn apply_compensation(tx: &mut TenantTx, draft_id: Uuid, comps: &[Comp
     for c in comps {
         match c {
             Compensation::Restore { object, properties } => {
-                let set: Map<String, Value> = properties.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let set: Map<String, Value> =
+                    properties.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
                 let unset: Vec<String> = properties.iter().filter(|(_, v)| v.is_null()).map(|(k, _)| k.clone()).collect();
                 sqlx::query(
                     "UPDATE axiom.entities SET properties = (properties || $2::jsonb) - $3::text[], provenance = $4, version = version + 1, updated_at = now()
@@ -460,11 +484,13 @@ pub async fn apply_compensation(tx: &mut TenantTx, draft_id: Uuid, comps: &[Comp
                 .await?;
             }
             Compensation::Retire { object } => {
-                sqlx::query("UPDATE axiom.entities SET valid_to = now(), version = version + 1, provenance = $2 WHERE id = $1 AND valid_to IS NULL")
-                    .bind(object)
-                    .bind(&provenance)
-                    .execute(tx.conn())
-                    .await?;
+                sqlx::query(
+                    "UPDATE axiom.entities SET valid_to = now(), version = version + 1, provenance = $2 WHERE id = $1 AND valid_to IS NULL",
+                )
+                .bind(object)
+                .bind(&provenance)
+                .execute(tx.conn())
+                .await?;
             }
             Compensation::Revive { object } => {
                 sqlx::query("UPDATE axiom.entities SET valid_to = NULL, version = version + 1, provenance = $2 WHERE id = $1")

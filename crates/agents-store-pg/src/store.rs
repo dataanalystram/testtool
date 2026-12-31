@@ -81,7 +81,14 @@ pub async fn run(tx: &mut TenantTx, id: Uuid) -> Result<Option<RunRow>, StoreErr
     r.as_ref().map(run_from).transpose()
 }
 
-pub async fn set_run_status(tx: &mut TenantTx, id: Uuid, status: &str, outcome: Option<&str>, summary: Option<&str>, tokens: i64) -> Result<(), StoreError> {
+pub async fn set_run_status(
+    tx: &mut TenantTx,
+    id: Uuid,
+    status: &str,
+    outcome: Option<&str>,
+    summary: Option<&str>,
+    tokens: i64,
+) -> Result<(), StoreError> {
     let terminal = !matches!(status, "queued" | "planning");
     sqlx::query(
         "UPDATE axiom.agent_runs SET status = $2, outcome = coalesce($3, outcome), summary = coalesce($4, summary), tokens = $5,
@@ -133,10 +140,11 @@ pub struct StepRow {
 }
 
 pub async fn steps(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<StepRow>, StoreError> {
-    let rows = sqlx::query("SELECT idx, kind, name, outcome, injection_flags, tokens FROM axiom.agent_run_steps WHERE run_id = $1 ORDER BY idx")
-        .bind(run_id)
-        .fetch_all(tx.conn())
-        .await?;
+    let rows =
+        sqlx::query("SELECT idx, kind, name, outcome, injection_flags, tokens FROM axiom.agent_run_steps WHERE run_id = $1 ORDER BY idx")
+            .bind(run_id)
+            .fetch_all(tx.conn())
+            .await?;
     rows.iter()
         .map(|r| -> Result<StepRow, StoreError> {
             Ok(StepRow {
@@ -322,7 +330,8 @@ pub async fn drafts(tx: &mut TenantTx, status: Option<DraftStatus>, run: Option<
         "SELECT {DRAFT_COLS} FROM axiom.agent_drafts WHERE ($1::text IS NULL OR status = $1) AND ($2::uuid IS NULL OR run_id = $2)
          ORDER BY created_at DESC, id LIMIT $3"
     );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(status.map(DraftStatus::as_str)).bind(run).bind(limit).fetch_all(tx.conn()).await?;
+    let rows =
+        sqlx::query(sqlx::AssertSqlSafe(sql)).bind(status.map(DraftStatus::as_str)).bind(run).bind(limit).fetch_all(tx.conn()).await?;
     rows.iter().map(draft_from).collect()
 }
 
@@ -381,16 +390,25 @@ pub async fn decide(
 
 /// Requester cancels.
 pub async fn cancel(tx: &mut TenantTx, id: Uuid) -> Result<(), StoreError> {
-    let n = sqlx::query("UPDATE axiom.agent_drafts SET status = 'cancelled' WHERE id = $1 AND status IN ('pending_approval', 'changes_requested')")
-        .bind(id)
-        .execute(tx.conn())
-        .await?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE axiom.agent_drafts SET status = 'cancelled' WHERE id = $1 AND status IN ('pending_approval', 'changes_requested')",
+    )
+    .bind(id)
+    .execute(tx.conn())
+    .await?
+    .rows_affected();
     if n == 1 { Ok(()) } else { Err(StoreError::Conflict("the draft is not open".into())) }
 }
 
 /// Execution outcome (worker; bound as the agent principal).
-pub async fn finish(tx: &mut TenantTx, id: Uuid, status: DraftStatus, execution: Option<&Value>, compensation: Option<&Value>, error: Option<&str>) -> Result<(), StoreError> {
+pub async fn finish(
+    tx: &mut TenantTx,
+    id: Uuid,
+    status: DraftStatus,
+    execution: Option<&Value>,
+    compensation: Option<&Value>,
+    error: Option<&str>,
+) -> Result<(), StoreError> {
     sqlx::query("UPDATE axiom.agent_drafts SET status = $2, execution = $3, compensation = $4, error = $5 WHERE id = $1")
         .bind(id)
         .bind(status.as_str())

@@ -34,11 +34,7 @@ fn needs_json(n: &BTreeSet<(String, Verb)>) -> Value {
 
 fn needs_from(v: &Value) -> BTreeSet<(String, Verb)> {
     v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), Verb::parse(p.get(1)?.as_str()?)?)))
-                .collect()
-        })
+        .map(|a| a.iter().filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), Verb::parse(p.get(1)?.as_str()?)?))).collect())
         .unwrap_or_default()
 }
 
@@ -111,7 +107,13 @@ pub async fn register(
     .bind(actor)
     .execute(tx.conn())
     .await?;
-    Ok(StoredAgent { def: def.clone(), version, action_needs: action_needs.clone(), catalog_asset_id: Some(asset_id), created_by: actor.into() })
+    Ok(StoredAgent {
+        def: def.clone(),
+        version,
+        action_needs: action_needs.clone(),
+        catalog_asset_id: Some(asset_id),
+        created_by: actor.into(),
+    })
 }
 
 fn stored(r: &sqlx::postgres::PgRow) -> Result<StoredAgent, StoreError> {

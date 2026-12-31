@@ -83,11 +83,20 @@ impl Worker {
     }
 
     async fn svc_tx(&self, tenant: Uuid, corr: &str) -> Result<TenantTx, StoreError> {
-        Ok(self.tdb.begin_as(&ctx(tenant, WORKER_PRINCIPAL, ActorType::Service, corr), &BoundPrincipal::new(WORKER_PRINCIPAL, ActorType::Service, false)).await?)
+        Ok(self
+            .tdb
+            .begin_as(
+                &ctx(tenant, WORKER_PRINCIPAL, ActorType::Service, corr),
+                &BoundPrincipal::new(WORKER_PRINCIPAL, ActorType::Service, false),
+            )
+            .await?)
     }
 
     async fn agent_tx(&self, tenant: Uuid, agent_id: &str, corr: &str) -> Result<TenantTx, StoreError> {
-        Ok(self.tdb.begin_as(&ctx(tenant, agent_id, ActorType::Agent, corr), &BoundPrincipal::new(agent_id, ActorType::Agent, false)).await?)
+        Ok(self
+            .tdb
+            .begin_as(&ctx(tenant, agent_id, ActorType::Agent, corr), &BoundPrincipal::new(agent_id, ActorType::Agent, false))
+            .await?)
     }
 
     /// Claim and process at most one due job of `tenant`.
@@ -162,8 +171,17 @@ impl Worker {
                 return Ok(Processed::Planned { run: run.id, drafts: vec![], status: "failed".into() });
             }
         };
-        let mut host = PgToolHost { tdb: self.tdb.clone(), subject: subject.clone(), policy: policy.clone(), def, correlation_id: corr.clone() };
-        let input = PlanInput { def: &agent.def, registry: &self.registry, subject: &subject, policy: &policy, run_id: run.id, task: &run.task, now };
+        let mut host =
+            PgToolHost { tdb: self.tdb.clone(), subject: subject.clone(), policy: policy.clone(), def, correlation_id: corr.clone() };
+        let input = PlanInput {
+            def: &agent.def,
+            registry: &self.registry,
+            subject: &subject,
+            policy: &policy,
+            run_id: run.id,
+            task: &run.task,
+            now,
+        };
         let outcome = plan(input, &*self.model, &mut host, &kill).await;
 
         // One transaction for everything the run produced, bound to the agent principal.
@@ -229,7 +247,8 @@ impl Worker {
             RunStatus::ModelUnavailable(_) => "failed",
         };
         let tokens = i64::try_from(outcome.tokens).unwrap_or(i64::MAX);
-        store::set_run_status(&mut tx, run.id, status, Some(outcome.status.code().as_str()), Some(outcome.summary.as_str()), tokens).await?;
+        store::set_run_status(&mut tx, run.id, status, Some(outcome.status.code().as_str()), Some(outcome.summary.as_str()), tokens)
+            .await?;
         let ev = AuditEvent::new(AGENT_RUN, Some(run.id.to_string()), "plan", AuditDecision::Allow, Outcome::Success)
             .policy(outcome.status.code());
         append(&mut tx, &ev).await?;

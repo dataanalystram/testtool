@@ -4,7 +4,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axiom_authorization::{AgentProfile, AgentPurpose, AgentSession, Classification, ExecutionMode, Subject, SubjectKind, Verb, valid_marking};
+use axiom_authorization::{
+    AgentProfile, AgentPurpose, AgentSession, Classification, ExecutionMode, Subject, SubjectKind, Verb, valid_marking,
+};
 use axiom_catalog::model::{AssetType, NewAsset};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -115,11 +117,21 @@ impl AgentDefinition {
         if self.markings_ceiling.iter().any(|m| !valid_marking(m)) {
             return bad("invalid marking label");
         }
-        if self.model_preference.is_empty() || self.model_preference.len() > 8 || self.model_preference.iter().any(|m| !ident(m, 1, 64, b"-.")) {
+        if self.model_preference.is_empty()
+            || self.model_preference.len() > 8
+            || self.model_preference.iter().any(|m| !ident(m, 1, 64, b"-."))
+        {
             return bad("model_preference must list 1..=8 model ids");
         }
         let b = self.budgets;
-        if b.max_steps == 0 || b.max_steps > MAX_STEPS || b.max_tokens == 0 || b.max_tokens > MAX_TOKENS || b.max_wall_ms == 0 || b.max_wall_ms > MAX_WALL_MS || b.max_proposals > MAX_PROPOSALS {
+        if b.max_steps == 0
+            || b.max_steps > MAX_STEPS
+            || b.max_tokens == 0
+            || b.max_tokens > MAX_TOKENS
+            || b.max_wall_ms == 0
+            || b.max_wall_ms > MAX_WALL_MS
+            || b.max_proposals > MAX_PROPOSALS
+        {
             return bad("budgets out of range");
         }
         Ok(())

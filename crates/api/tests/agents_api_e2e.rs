@@ -87,7 +87,8 @@ async fn token(http: &Client, base: &str, realm: &str, pairs: &[(&str, &str)]) -
 
 async fn user_token(http: &Client, base: &str, user: &str, pw: &str, otp: bool) -> String {
     let code = totp(TOTP_SECRET);
-    let mut p = vec![("grant_type", "password"), ("client_id", HARNESS.0), ("client_secret", HARNESS.1), ("username", user), ("password", pw)];
+    let mut p =
+        vec![("grant_type", "password"), ("client_id", HARNESS.0), ("client_secret", HARNESS.1), ("username", user), ("password", pw)];
     if otp {
         p.push(("totp", code.as_str()));
     }
@@ -184,7 +185,8 @@ async fn call(http: &Client, method: Method, url: String, bearer: Option<&str>, 
     }
     let resp = r.send().await.unwrap();
     let status = resp.status();
-    let problem = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/problem+json"));
+    let problem =
+        resp.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/problem+json"));
     let body = resp.json().await.unwrap_or(Value::Null);
     Resp { status, body, problem }
 }
@@ -220,7 +222,8 @@ async fn seed(db: &TestDb) {
 }
 
 async fn health(db: &TestDb, id: &str) -> i64 {
-    let v: Value = sqlx::query_scalar("SELECT properties FROM axiom.entities WHERE id = $1::uuid").bind(id).fetch_one(&db.admin).await.unwrap();
+    let v: Value =
+        sqlx::query_scalar("SELECT properties FROM axiom.entities WHERE id = $1::uuid").bind(id).fetch_one(&db.admin).await.unwrap();
     v["health_score"].as_i64().unwrap_or(-1)
 }
 
@@ -253,7 +256,13 @@ async fn agents_api_governed_flow_end_to_end() {
     setup_realm(&http, &kc).await;
     let db = TestDb::create().await;
     for (id, slug) in [(T_ALPHA, "alpha"), (T_BETA, "beta")] {
-        sqlx::query("SELECT axiom.provision_tenant($1::uuid, $2, $3)").bind(id).bind(slug).bind(format!("Synthetic {slug}")).execute(&db.provisioner).await.unwrap();
+        sqlx::query("SELECT axiom.provision_tenant($1::uuid, $2, $3)")
+            .bind(id)
+            .bind(slug)
+            .bind(format!("Synthetic {slug}"))
+            .execute(&db.provisioner)
+            .await
+            .unwrap();
     }
     seed(&db).await;
     let e = enforcer();
@@ -304,7 +313,15 @@ async fn agents_api_governed_flow_end_to_end() {
     );
 
     // AGE-003 a human starts a run; the worker plans it; one draft with a diff.
-    let run = call(&http, post.clone(), a("/risk-analyst/runs"), Some(&olga), &[], Some(json!({"task": "Customer November looks at risk; propose 35."}))).await;
+    let run = call(
+        &http,
+        post.clone(),
+        a("/risk-analyst/runs"),
+        Some(&olga),
+        &[],
+        Some(json!({"task": "Customer November looks at risk; propose 35."})),
+    )
+    .await;
     let run_id = run.body["run_id"].as_str().unwrap_or_default().to_string();
     let planned = worker.run_until_idle(alpha, 5).await.unwrap();
     let mine = call(&http, get.clone(), a("/drafts"), Some(&olga), &[], None).await;
@@ -345,23 +362,72 @@ async fn agents_api_governed_flow_end_to_end() {
 
     // AGE-005 requester edits; a reviewer cannot edit.
     let params = json!({"customer": customer, "new_health_score": 30, "reason": "synthetic review, edited"});
-    let bob_edit = call(&http, put.clone(), a(&format!("/drafts/{did}")), Some(&bob), &[], Some(json!({"version": 1, "parameters": params}))).await;
-    let edit = call(&http, put.clone(), a(&format!("/drafts/{did}")), Some(&olga), &[], Some(json!({"version": 1, "parameters": params}))).await;
-    let after30 = edit.body["diff"]["edits"].as_array().and_then(|e| e.iter().find(|x| x["op"] == "modify")).map(|m| m["after"]["health_score"].clone());
+    let bob_edit =
+        call(&http, put.clone(), a(&format!("/drafts/{did}")), Some(&bob), &[], Some(json!({"version": 1, "parameters": params}))).await;
+    let edit =
+        call(&http, put.clone(), a(&format!("/drafts/{did}")), Some(&olga), &[], Some(json!({"version": 1, "parameters": params}))).await;
+    let after30 = edit.body["diff"]["edits"]
+        .as_array()
+        .and_then(|e| e.iter().find(|x| x["op"] == "modify"))
+        .map(|m| m["after"]["health_score"].clone());
     record(
         "AGE-005-requester-edits",
         "only the requester edits; the edit re-runs the dry run and bumps the version",
-        bob_edit.status == StatusCode::FORBIDDEN && edit.status == StatusCode::OK && edit.body["version"] == 2 && after30 == Some(json!(30)),
+        bob_edit.status == StatusCode::FORBIDDEN
+            && edit.status == StatusCode::OK
+            && edit.body["version"] == 2
+            && after30 == Some(json!(30)),
         format!("bob={} olga={} v={} after={after30:?}", bob_edit.status, edit.status, edit.body["version"]),
     );
 
     // AGE-006 request changes -> edit -> approve; never by the requester, never on a stale version.
-    let rc = call(&http, post.clone(), a(&format!("/drafts/{did}/decision")), Some(&bob), &[], Some(json!({"decision": "request_changes", "version": 2, "comment": "lower it"}))).await;
-    let edit2 = call(&http, put.clone(), a(&format!("/drafts/{did}")), Some(&olga), &[], Some(json!({"version": 2, "parameters": params}))).await;
-    let self_appr = call(&http, post.clone(), a(&format!("/drafts/{did}/decision")), Some(&olga), &[], Some(json!({"decision": "approve", "version": 3}))).await;
-    let alice_appr = call(&http, post.clone(), a(&format!("/drafts/{did}/decision")), Some(&alice), &[], Some(json!({"decision": "approve", "version": 3}))).await;
-    let stale = call(&http, post.clone(), a(&format!("/drafts/{did}/decision")), Some(&bob), &[], Some(json!({"decision": "approve", "version": 2}))).await;
-    let ok = call(&http, post.clone(), a(&format!("/drafts/{did}/decision")), Some(&bob), &[], Some(json!({"decision": "approve", "version": 3}))).await;
+    let rc = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{did}/decision")),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "request_changes", "version": 2, "comment": "lower it"})),
+    )
+    .await;
+    let edit2 =
+        call(&http, put.clone(), a(&format!("/drafts/{did}")), Some(&olga), &[], Some(json!({"version": 2, "parameters": params}))).await;
+    let self_appr = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{did}/decision")),
+        Some(&olga),
+        &[],
+        Some(json!({"decision": "approve", "version": 3})),
+    )
+    .await;
+    let alice_appr = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{did}/decision")),
+        Some(&alice),
+        &[],
+        Some(json!({"decision": "approve", "version": 3})),
+    )
+    .await;
+    let stale = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{did}/decision")),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "approve", "version": 2})),
+    )
+    .await;
+    let ok = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{did}/decision")),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "approve", "version": 3})),
+    )
+    .await;
     record(
         "AGE-006-second-mfa-human-approves",
         "changes requested then re-edited; the requester's approval is 403, a non-reviewer's 404, a stale version 409; the MFA reviewer approves and an execution job is queued",
@@ -375,7 +441,10 @@ async fn agents_api_governed_flow_end_to_end() {
             && ok.status == StatusCode::OK
             && ok.body["status"] == "approved"
             && ok.body["execution_job_id"].is_string(),
-        format!("rc={} edit2={} self={} alice={} stale={} ok={} {}", rc.status, edit2.status, self_appr.status, alice_appr.status, stale.status, ok.status, ok.body),
+        format!(
+            "rc={} edit2={} self={} alice={} stale={} ok={} {}",
+            rc.status, edit2.status, self_appr.status, alice_appr.status, stale.status, ok.status, ok.body
+        ),
     );
 
     // AGE-007 the worker executes it under the agent session.
@@ -401,14 +470,41 @@ async fn agents_api_governed_flow_end_to_end() {
     );
 
     // AGE-008 an MFA steward cannot approve their OWN draft.
-    let mrun = call(&http, post.clone(), a("/risk-analyst/runs"), Some(&mira), &[], Some(json!({"task": "Customer November again."}))).await;
+    let mrun =
+        call(&http, post.clone(), a("/risk-analyst/runs"), Some(&mira), &[], Some(json!({"task": "Customer November again."}))).await;
     worker.run_until_idle(alpha, 5).await.unwrap();
-    let mira_drafts = call(&http, get.clone(), a(&format!("/drafts?run={}", mrun.body["run_id"].as_str().unwrap_or_default())), Some(&mira), &[], None).await;
+    let mira_drafts =
+        call(&http, get.clone(), a(&format!("/drafts?run={}", mrun.body["run_id"].as_str().unwrap_or_default())), Some(&mira), &[], None)
+            .await;
     let md = mira_drafts.body["items"][0].clone();
     let mid = md["id"].as_str().unwrap_or_default().to_string();
-    let mira_self = call(&http, post.clone(), a(&format!("/drafts/{mid}/decision")), Some(&mira), &[], Some(json!({"decision": "approve", "version": 1}))).await;
-    let bob_rej = call(&http, post.clone(), a(&format!("/drafts/{mid}/decision")), Some(&bob), &[], Some(json!({"decision": "reject", "version": 1, "comment": "duplicate"}))).await;
-    let after_rej = call(&http, post.clone(), a(&format!("/drafts/{mid}/decision")), Some(&bob), &[], Some(json!({"decision": "approve", "version": 1}))).await;
+    let mira_self = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{mid}/decision")),
+        Some(&mira),
+        &[],
+        Some(json!({"decision": "approve", "version": 1})),
+    )
+    .await;
+    let bob_rej = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{mid}/decision")),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "reject", "version": 1, "comment": "duplicate"})),
+    )
+    .await;
+    let after_rej = call(
+        &http,
+        post.clone(),
+        a(&format!("/drafts/{mid}/decision")),
+        Some(&bob),
+        &[],
+        Some(json!({"decision": "approve", "version": 1})),
+    )
+    .await;
     record(
         "AGE-008-no-self-approval-even-with-mfa",
         "an MFA admin who requested the run cannot approve its draft (403); a different reviewer rejects it; a rejected draft cannot be approved (409)",
@@ -422,11 +518,23 @@ async fn agents_api_governed_flow_end_to_end() {
     );
 
     // AGE-009 kill switch: MFA admin only; a stopped agent takes no runs.
-    let ks_olga = call(&http, put.clone(), a("/risk-analyst/kill-switch"), Some(&olga), &[], Some(json!({"engaged": true, "reason": "drill"}))).await;
-    let ks = call(&http, put.clone(), a("/risk-analyst/kill-switch"), Some(&bob), &[], Some(json!({"engaged": true, "reason": "synthetic incident drill"}))).await;
+    let ks_olga =
+        call(&http, put.clone(), a("/risk-analyst/kill-switch"), Some(&olga), &[], Some(json!({"engaged": true, "reason": "drill"}))).await;
+    let ks = call(
+        &http,
+        put.clone(),
+        a("/risk-analyst/kill-switch"),
+        Some(&bob),
+        &[],
+        Some(json!({"engaged": true, "reason": "synthetic incident drill"})),
+    )
+    .await;
     let blocked = call(&http, post.clone(), a("/risk-analyst/runs"), Some(&olga), &[], Some(json!({"task": "anything"}))).await;
-    let release = call(&http, put.clone(), a("/risk-analyst/kill-switch"), Some(&bob), &[], Some(json!({"engaged": false, "reason": "drill over"}))).await;
-    let tenant_ks = call(&http, put.clone(), a("/kill-switch"), Some(&bob), &[], Some(json!({"engaged": true, "reason": "tenant-wide drill"}))).await;
+    let release =
+        call(&http, put.clone(), a("/risk-analyst/kill-switch"), Some(&bob), &[], Some(json!({"engaged": false, "reason": "drill over"})))
+            .await;
+    let tenant_ks =
+        call(&http, put.clone(), a("/kill-switch"), Some(&bob), &[], Some(json!({"engaged": true, "reason": "tenant-wide drill"}))).await;
     let blocked2 = call(&http, post.clone(), a("/risk-analyst/runs"), Some(&olga), &[], Some(json!({"task": "anything"}))).await;
     let tenant_rel = call(&http, put.clone(), a("/kill-switch"), Some(&bob), &[], Some(json!({"engaged": false, "reason": "over"}))).await;
     record(
@@ -440,12 +548,18 @@ async fn agents_api_governed_flow_end_to_end() {
             && tenant_ks.status == StatusCode::OK
             && blocked2.status == StatusCode::CONFLICT
             && tenant_rel.status == StatusCode::OK,
-        format!("olga={} ks={} blocked={} release={} tenant={} blocked2={}", ks_olga.status, ks.status, blocked.status, release.status, tenant_ks.status, blocked2.status),
+        format!(
+            "olga={} ks={} blocked={} release={} tenant={} blocked2={}",
+            ks_olga.status, ks.status, blocked.status, release.status, tenant_ks.status, blocked2.status
+        ),
     );
 
     // AGE-010 compensation restores the previous value; never by the requester.
-    let comp_olga = call(&http, post.clone(), a(&format!("/drafts/{did}/compensate")), Some(&olga), &[], Some(json!({"reason": "undo"}))).await;
-    let comp = call(&http, post.clone(), a(&format!("/drafts/{did}/compensate")), Some(&bob), &[], Some(json!({"reason": "synthetic rollback"}))).await;
+    let comp_olga =
+        call(&http, post.clone(), a(&format!("/drafts/{did}/compensate")), Some(&olga), &[], Some(json!({"reason": "undo"}))).await;
+    let comp =
+        call(&http, post.clone(), a(&format!("/drafts/{did}/compensate")), Some(&bob), &[], Some(json!({"reason": "synthetic rollback"})))
+            .await;
     let restored = health(&db, &customer).await;
     record(
         "AGE-010-compensation",
@@ -455,9 +569,10 @@ async fn agents_api_governed_flow_end_to_end() {
     );
 
     // AGE-011 audit of denials survives: the self-approval attempts were recorded as denials.
-    let denials: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'agent_draft' AND decision = 'deny'")
-        .fetch_one(&db.admin)
-        .await
-        .unwrap_or(0);
+    let denials: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'agent_draft' AND decision = 'deny'")
+            .fetch_one(&db.admin)
+            .await
+            .unwrap_or(0);
     record("AGE-011-denials-audited", "refused draft decisions are audited as denials", denials >= 2, format!("denials={denials}"));
 }

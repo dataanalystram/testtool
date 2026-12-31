@@ -47,7 +47,8 @@ impl PgToolHost {
     }
     async fn tx(&self) -> Result<axiom_tenancy::TenantTx, ToolError> {
         let agent = self.subject.agent_id.clone().unwrap_or_else(|| self.subject.id.clone());
-        let ctx = TenantContext::new(TenantId::from_uuid(self.subject.tenant_id), agent.clone(), ActorType::Agent, self.correlation_id.clone());
+        let ctx =
+            TenantContext::new(TenantId::from_uuid(self.subject.tenant_id), agent.clone(), ActorType::Agent, self.correlation_id.clone());
         self.tdb.begin_as(&ctx, &BoundPrincipal::new(agent, ActorType::Agent, false)).await.map_err(|e| ToolError::Failed(e.to_string()))
     }
 }
@@ -61,9 +62,13 @@ impl ToolHost for PgToolHost {
             ONTOLOGY_SEARCH => {
                 let ty = args.get("object_type").and_then(Value::as_str);
                 let q = args.get("q").and_then(Value::as_str);
-                let limit = args.get("limit").and_then(Value::as_u64).map_or(TOOL_SEARCH_LIMIT, |l| usize::try_from(l).unwrap_or(1).clamp(1, TOOL_SEARCH_LIMIT));
-                let (total, items) =
-                    ostore::secure_search(tx.conn(), &sec, self.def.as_ref(), ty, q, limit).await.map_err(|e| ToolError::Failed(e.to_string()))?;
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map_or(TOOL_SEARCH_LIMIT, |l| usize::try_from(l).unwrap_or(1).clamp(1, TOOL_SEARCH_LIMIT));
+                let (total, items) = ostore::secure_search(tx.conn(), &sec, self.def.as_ref(), ty, q, limit)
+                    .await
+                    .map_err(|e| ToolError::Failed(e.to_string()))?;
                 let (classification, markings) = label(&items);
                 Ok(ToolOutput {
                     data: json!({"total_visible": total, "items": items.iter().map(view).collect::<Vec<_>>()}),

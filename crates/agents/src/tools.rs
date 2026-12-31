@@ -41,8 +41,12 @@ impl ToolSpec {
     pub fn check_args(&self, args: &Value) -> Result<(), String> {
         let Some(obj) = args.as_object() else { return Err("arguments must be a JSON object".into()) };
         let props = self.parameters.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
-        let required: Vec<&str> =
-            self.parameters.get("required").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let required: Vec<&str> = self
+            .parameters
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         if let Some(r) = required.iter().find(|r| !obj.contains_key(**r)) {
             return Err(format!("missing argument {r}"));
         }
