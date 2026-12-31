@@ -536,6 +536,7 @@ dependencies = [
  "axiom-audit",
  "axiom-authorization",
  "axiom-config",
+ "axiom-contracts",
  "axiom-evidence",
  "axiom-identity",
  "axiom-ontology",
@@ -552,6 +553,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -578,8 +580,12 @@ dependencies = [
 name = "axiom-authorization"
 version = "0.1.0"
 dependencies = [
+ "axiom-authorization",
  "axiom-evidence",
+ "axiom-tenancy",
+ "axiom-testkit",
  "chrono",
+ "futures",
  "hex",
  "hmac 0.12.1",
  "proptest",
@@ -587,7 +593,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "thiserror",
+ "tokio",
  "uuid",
 ]
 
@@ -783,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-contracts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axiom-authorization",
  "axiom-cloud",
