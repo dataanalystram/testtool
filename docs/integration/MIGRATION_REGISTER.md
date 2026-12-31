@@ -40,6 +40,7 @@ test; a migration never edits another block's objects without a recorded decisio
 | Version | File | Branch / PR | Block | Status |
 |---|---|---|---|---|
 | 20261231000008 | 20261231000008_durable_permits_and_approvals.sql | hardening/m0.2 / PR #10 | A | open (durable permit ledger + approval store; 000007 stays withdrawn, never reused) |
+| 20261231000009 | 20261231000009_session_revocations.sql | hardening/m0.2 / PR #10 | A | open (IdP session revocations shared across API instances; owner-locked) |
 | 20261231000005 | 20261231000005_r1_transaction_bound_binding.sql | hardening/m0.1 / PR #3 | A | open (in PR #3, merges with M0.1) |
 | 20261231000006 | 20261231000006_principal_binding_and_policy_approvals.sql | hardening/m0.1 / PR #3 | A | open (in PR #3, merges with M0.1) |
 | 20261231000007 | 20261231000007_ontology_engine.sql | ~~hardening/m0.1~~ removed from PR #3 (2d2e733); kept only on `ontology/king-handoff` | A number, ontology content | withdrawn by A; ontology tables are C's (OD-1) and use C's block |
