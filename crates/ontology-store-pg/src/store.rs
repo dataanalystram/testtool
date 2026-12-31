@@ -386,43 +386,128 @@ fn object_from(r: &sqlx::postgres::PgRow) -> Result<ObjectRecord, sqlx::Error> {
     })
 }
 
-pub(crate) async fn raw_objects(
-    conn: &mut PgConnection,
-    ids: Option<&[Uuid]>,
-    object_type: Option<&str>,
-    q: Option<&str>,
-    cap: i64,
-) -> Result<Vec<ObjectRecord>, OntologyError> {
+/// Rows by id, whatever their validity (callers filter by valid time).
+pub(crate) async fn objects_by_id(conn: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<ObjectRecord>, OntologyError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let sql = format!(
         "SELECT {OBJECT_COLS} FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
-         WHERE ($1::uuid[] IS NULL OR e.id = ANY($1)) AND ($2::text IS NULL OR t.api_name = $2)
-           AND ($3::text IS NULL OR e.properties::text ILIKE '%' || $3 || '%')
-         ORDER BY e.id LIMIT $4"
+         WHERE e.id = ANY($1) ORDER BY e.id"
     );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(ids.map(|i| i.to_vec()))
-        .bind(object_type)
-        .bind(q)
-        .bind(cap)
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(ids.to_vec()).fetch_all(&mut *conn).await?;
     Ok(rows.iter().map(object_from).collect::<Result<Vec<_>, _>>()?)
 }
 
-/// Upper bound on rows examined by one secure read (pagination comes later).
-pub const SCAN_CAP: i64 = 5000;
+/// Maximum rows one secure scan (search / counts) examines. Beyond it the read FAILS with
+/// [`OntologyError::TooLarge`] instead of returning a partial, and therefore wrong, total.
+pub const SCAN_LIMIT: usize = 200_000;
+/// Keyset page size of a secure scan.
+const SCAN_BATCH: i64 = 1_000;
+/// Default and maximum page size of a search response.
+pub const SEARCH_DEFAULT_LIMIT: usize = 50;
+pub const SEARCH_MAX_LIMIT: usize = 500;
 
+/// Escape LIKE metacharacters so the user's text is matched literally.
+fn like_escape(q: &str) -> String {
+    let mut s = String::with_capacity(q.len());
+    for c in q.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            s.push('\\');
+        }
+        s.push(c);
+    }
+    s
+}
+
+/// Text form of a property value as matched by search (strings raw, other values as JSON).
+fn value_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// True when `q` (already lower-cased) occurs in a VISIBLE (post-redaction) property value.
+pub fn matches_visible(v: &VisibleObject, q_lower: &str) -> bool {
+    v.object.properties.values().any(|val| value_text(val).to_lowercase().contains(q_lower))
+}
+
+/// Keyset scan over CURRENT rows (valid at `at`), optionally narrowed by type and by a SQL
+/// prefilter on top-level property values. The prefilter is only a superset narrowing; the exact
+/// decision is made by the caller on visible values. Errors when more than [`SCAN_LIMIT`] rows
+/// would be examined.
+async fn scan_current(
+    conn: &mut PgConnection,
+    at: DateTime<Utc>,
+    object_type: Option<&str>,
+    q: Option<&str>,
+    mut each: impl FnMut(&ObjectRecord) + Send,
+) -> Result<(), OntologyError> {
+    let sql = format!(
+        "SELECT {OBJECT_COLS} FROM axiom.entities e JOIN axiom.object_types t ON t.tenant_id = e.tenant_id AND t.id = e.object_type_id
+         WHERE ($1::text IS NULL OR t.api_name = $1)
+           AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM jsonb_each_text(e.properties) kv WHERE kv.value ILIKE '%' || $2 || '%'))
+           AND e.valid_from <= $3 AND (e.valid_to IS NULL OR e.valid_to > $3)
+           AND ($4::uuid IS NULL OR e.id > $4)
+         ORDER BY e.id LIMIT $5"
+    );
+    let pattern = q.map(like_escape);
+    let mut after: Option<Uuid> = None;
+    let mut examined = 0usize;
+    loop {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            .bind(object_type)
+            .bind(pattern.as_deref())
+            .bind(at)
+            .bind(after)
+            .bind(SCAN_BATCH)
+            .fetch_all(&mut *conn)
+            .await?;
+        examined += rows.len();
+        if examined > SCAN_LIMIT {
+            return Err(OntologyError::TooLarge(format!("more than {SCAN_LIMIT} candidate objects; narrow the query")));
+        }
+        let page = rows.iter().map(object_from).collect::<Result<Vec<_>, _>>()?;
+        for o in &page {
+            each(o);
+        }
+        match page.last() {
+            Some(last) if page.len() as i64 == SCAN_BATCH => after = Some(last.id),
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
+/// One object at the context's `now` (None when missing, not current, or not visible).
 pub async fn secure_get(
     conn: &mut PgConnection,
     sec: &SecurityContext,
     def: Option<&OntologyDefinition>,
     id: Uuid,
 ) -> Result<Option<VisibleObject>, OntologyError> {
-    let rows = raw_objects(conn, Some(&[id]), None, None, 1).await?;
-    Ok(rows.first().filter(|o| sec.is_current(o.valid_from, o.valid_to, sec.now)).and_then(|o| sec.present(o, def)))
+    secure_get_as_of(conn, sec, def, id, sec.now).await
 }
 
-/// Search: only visible, current objects; `total` counts visible matches only.
+/// One object valid at `as_of`. Only the current row is stored in `axiom.entities`, so an
+/// instant before the current row's `valid_from` yields None (history reads come with
+/// `axiom.entity_history`).
+pub async fn secure_get_as_of(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    def: Option<&OntologyDefinition>,
+    id: Uuid,
+    as_of: DateTime<Utc>,
+) -> Result<Option<VisibleObject>, OntologyError> {
+    let rows = objects_by_id(conn, &[id]).await?;
+    Ok(rows.first().filter(|o| sec.is_current(o.valid_from, o.valid_to, as_of)).and_then(|o| sec.present(o, def)))
+}
+
+/// Search over visible, current objects. `q` is matched case-insensitively against VISIBLE
+/// (post-redaction) property values only, so a hidden field can never decide whether an object is
+/// returned; the total is the exact number of visible matches (no sampling, no cap: an
+/// over-large scan fails instead).
 pub async fn secure_search(
     conn: &mut PgConnection,
     sec: &SecurityContext,
@@ -431,21 +516,100 @@ pub async fn secure_search(
     q: Option<&str>,
     limit: usize,
 ) -> Result<(usize, Vec<VisibleObject>), OntologyError> {
-    let rows = raw_objects(conn, None, object_type, q, SCAN_CAP).await?;
-    let visible: Vec<VisibleObject> =
-        rows.iter().filter(|o| sec.is_current(o.valid_from, o.valid_to, sec.now)).filter_map(|o| sec.present(o, def)).collect();
-    let total = visible.len();
-    Ok((total, visible.into_iter().take(limit).collect()))
+    let q = q.map(str::trim).filter(|s| !s.is_empty());
+    let q_lower = q.map(str::to_lowercase);
+    let limit = if limit == 0 { SEARCH_DEFAULT_LIMIT } else { limit.min(SEARCH_MAX_LIMIT) };
+    let mut total = 0usize;
+    let mut items = Vec::new();
+    scan_current(conn, sec.now, object_type, q, |o| {
+        let Some(v) = sec.present(o, def) else { return };
+        if q_lower.as_deref().is_some_and(|ql| !matches_visible(&v, ql)) {
+            return;
+        }
+        total += 1;
+        if items.len() < limit {
+            items.push(v);
+        }
+    })
+    .await?;
+    Ok((total, items))
 }
 
-/// Counts per object type over VISIBLE objects only.
+/// Exact counts per object type over VISIBLE, current objects only.
 pub async fn secure_counts(conn: &mut PgConnection, sec: &SecurityContext) -> Result<BTreeMap<String, usize>, OntologyError> {
-    let rows = raw_objects(conn, None, None, None, SCAN_CAP).await?;
     let mut m = BTreeMap::new();
-    for o in rows.iter().filter(|o| sec.is_current(o.valid_from, o.valid_to, sec.now) && sec.can_see(o)) {
-        *m.entry(o.object_type.clone()).or_insert(0) += 1;
-    }
+    scan_current(conn, sec.now, None, None, |o| {
+        if sec.can_see(o) {
+            *m.entry(o.object_type.clone()).or_insert(0) += 1;
+        }
+    })
+    .await?;
     Ok(m)
+}
+
+/// Maximum events returned for one subject.
+pub const EVENTS_LIMIT: usize = 10_000;
+
+/// Business events about a visible object, oldest first, occurring at or before `as_of`.
+/// None when the subject is missing or hidden. Payload fields are withheld unless the ontology
+/// definition declares the field with a classification within the caller's clearance (fail
+/// closed: no definition, or an undeclared field, means the field is withheld).
+pub async fn secure_events(
+    conn: &mut PgConnection,
+    sec: &SecurityContext,
+    def: Option<&OntologyDefinition>,
+    subject: Uuid,
+    as_of: DateTime<Utc>,
+) -> Result<Option<Vec<axiom_ontology::api::EventRecord>>, OntologyError> {
+    if secure_get(conn, sec, def, subject).await?.is_none() {
+        return Ok(None);
+    }
+    let rows = sqlx::query(
+        "SELECT id, event_type, subject_entity_id, occurred_at, recorded_at, payload, provenance, synthetic
+         FROM axiom.business_events WHERE subject_entity_id = $1 AND occurred_at <= $2
+         ORDER BY occurred_at, id LIMIT $3",
+    )
+    .bind(subject)
+    .bind(as_of)
+    .bind(EVENTS_LIMIT as i64 + 1)
+    .fetch_all(&mut *conn)
+    .await?;
+    if rows.len() > EVENTS_LIMIT {
+        return Err(OntologyError::TooLarge(format!("more than {EVENTS_LIMIT} events for one object; narrow by as_of")));
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let event_type: String = r.try_get("event_type")?;
+        let payload: Value = r.try_get("payload")?;
+        let declared = def.and_then(|d| d.event_type(&event_type));
+        let mut kept = BTreeMap::new();
+        let mut redacted = Vec::new();
+        for (k, v) in payload.as_object().cloned().unwrap_or_default() {
+            let allowed = declared.and_then(|e| e.payload.iter().find(|p| p.api_name == k)).is_some_and(|p| {
+                p.classification
+                    .as_deref()
+                    .map_or(Some(axiom_authorization::Classification::Internal), axiom_authorization::Classification::parse)
+                    .is_some_and(|c| c <= sec.subject.clearance)
+            });
+            if allowed {
+                kept.insert(k, v);
+            } else {
+                redacted.push(k);
+            }
+        }
+        out.push(axiom_ontology::api::EventRecord {
+            id: r.try_get("id")?,
+            event_type,
+            subject: r.try_get("subject_entity_id")?,
+            occurred_at: r.try_get("occurred_at")?,
+            recorded_at: r.try_get("recorded_at")?,
+            payload: kept,
+            provenance: r.try_get("provenance")?,
+            synthetic: r.try_get("synthetic")?,
+            redacted_fields: redacted,
+        });
+    }
+    Ok(Some(out))
 }
 
 pub(crate) async fn raw_links(conn: &mut PgConnection, around: &[Uuid], as_of: DateTime<Utc>) -> Result<Vec<LinkRecord>, OntologyError> {
