@@ -8,7 +8,10 @@
 //! * `entry_hash = SHA-256("axiom-assurance-ledger/v1\nentry\n" ‖ seq ‖ "\n" ‖ prev ‖ "\n" ‖ record_sha256)`,
 //!   `prev` of entry 0 is `header_hash`
 //! * seal: `head` (last entry hash, or `header_hash` when empty), `count`, and when a key is
-//!   configured `mac = HMAC-SHA256(key, "axiom-assurance-ledger/v1\nseal\n" ‖ header_hash ‖ "\n" ‖ head ‖ "\n" ‖ count)`.
+//!   configured `mac = HMAC-SHA256(key, "axiom-assurance-ledger/v1\nseal\n" ‖ header_hash ‖ "\n" ‖ head ‖ "\n" ‖ count
+//!   [‖ "\nreport\n" ‖ report_sha256])`. `report_sha256` is the digest of the readiness report
+//!   generated from this ledger ([`crate::report::Report::digest`]); binding it under the MAC means
+//!   an edited report body (a promoted control, a reworded disclaimer) fails verification.
 //!
 //! Without a key the chain detects any edit, insertion, deletion, reordering or truncation that
 //! leaves the seal in place, but NOT a forger who recomputes every hash: anchor the head
@@ -117,6 +120,9 @@ pub struct Signature {
 pub struct LedgerSeal {
     pub head: String,
     pub count: u64,
+    /// Digest of the report generated from this ledger (covered by the MAC when signed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_sha256: Option<String>,
     pub signature: Option<Signature>,
 }
 
@@ -171,8 +177,22 @@ pub fn entry_hash(seq: u64, prev: &str, record_sha256: &str) -> String {
     sha_hex(&[LEDGER_FORMAT.as_bytes(), b"\nentry\n", seq.to_string().as_bytes(), b"\n", prev.as_bytes(), b"\n", record_sha256.as_bytes()])
 }
 
-fn seal_message(header_hash: &str, head: &str, count: u64) -> Vec<u8> {
-    format!("{LEDGER_FORMAT}\nseal\n{header_hash}\n{head}\n{count}").into_bytes()
+fn seal_message(header_hash: &str, head: &str, count: u64, report_sha256: Option<&str>) -> Vec<u8> {
+    let mut m = format!("{LEDGER_FORMAT}\nseal\n{header_hash}\n{head}\n{count}");
+    if let Some(r) = report_sha256 {
+        m.push_str("\nreport\n");
+        m.push_str(r);
+    }
+    m.into_bytes()
+}
+
+fn make_seal(header_hash: &str, head: String, count: u64, report_sha256: Option<String>, key: Option<&SigningKey>) -> LedgerSeal {
+    let signature = key.map(|k| Signature {
+        alg: MAC_ALG.to_string(),
+        key_id: k.key_id.clone(),
+        mac: hex::encode(hmac::sign(&k.key, &seal_message(header_hash, &head, count, report_sha256.as_deref())).as_ref()),
+    });
+    LedgerSeal { head, count, report_sha256, signature }
 }
 
 impl Ledger {
@@ -190,12 +210,19 @@ impl Ledger {
             prev = eh;
         }
         let count = entries.len() as u64;
-        let signature = key.map(|k| Signature {
-            alg: MAC_ALG.to_string(),
-            key_id: k.key_id.clone(),
-            mac: hex::encode(hmac::sign(&k.key, &seal_message(&hh, &prev, count)).as_ref()),
-        });
-        Ok(Self { header, entries, seal: LedgerSeal { head: prev, count, signature } })
+        let seal = make_seal(&hh, prev, count, None, key);
+        Ok(Self { header, entries, seal })
+    }
+
+    /// Re-seal with the digest of the report generated from this ledger (signed when `key` is
+    /// given). The chain is unchanged; only the seal (and its MAC) now also covers the report.
+    pub fn bind_report(&mut self, report_sha256: &str, key: Option<&SigningKey>) -> Result<(), LedgerError> {
+        if report_sha256.len() != 64 || !report_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(LedgerError::Malformed("report digest must be 64 hex characters".into()));
+        }
+        let hh = header_hash(&self.header)?;
+        self.seal = make_seal(&hh, self.seal.head.clone(), self.seal.count, Some(report_sha256.to_ascii_lowercase()), key);
+        Ok(())
     }
 
     /// Verify every hash, the chain, the seal and (with a key) the MAC.
@@ -236,7 +263,7 @@ impl Ledger {
                     return Err(LedgerError::KeyId { found: s.key_id.clone(), expected: k.key_id.clone() });
                 }
                 let mac = hex::decode(&s.mac).map_err(|_| LedgerError::Mac)?;
-                hmac::verify(&k.key, &seal_message(&hh, &self.seal.head, self.seal.count), &mac).map_err(|_| LedgerError::Mac)?;
+                hmac::verify(&k.key, &seal_message(&hh, &self.seal.head, self.seal.count, self.seal.report_sha256.as_deref()), &mac).map_err(|_| LedgerError::Mac)?;
                 Ok(SignatureCheck::Verified)
             }
         }
