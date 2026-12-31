@@ -1,0 +1,99 @@
+import {
+  API_VERSION,
+  API_VERSION_HEADER,
+  IDEMPOTENCY_KEY_HEADER,
+  isProblem,
+  PROBLEM_JSON_CONTENT_TYPE,
+  REQUEST_ID_HEADER,
+  type ErrorResponse,
+} from "./contracts";
+
+/** An RFC 9457 problem (application/problem+json) or a transport-level failure. */
+export class ApiError extends Error {
+  override name = "ApiError";
+  constructor(
+    readonly status: number,
+    readonly problem: ErrorResponse | null,
+    readonly requestId: string,
+    message: string,
+  ) {
+    super(message);
+  }
+  get code(): string | null {
+    return this.problem?.code ?? null;
+  }
+}
+
+export interface ApiClientOptions {
+  baseUrl: string;
+  getAccessToken: () => string | null;
+  fetchImpl?: typeof fetch;
+  newId?: () => string;
+}
+
+export interface ApiClient {
+  get<T>(path: string, init?: { signal?: AbortSignal }): Promise<T>;
+  /** GET that also returns the response's x-request-id (correlation id shown to users and support). */
+  getWithMeta<T>(path: string, init?: { signal?: AbortSignal }): Promise<{ data: T; requestId: string }>;
+  /** Mutations always carry an idempotency-key (generated when not supplied). */
+  post<T>(path: string, body: unknown, init?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<T>;
+}
+
+function defaultId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/**
+ * Typed fetch client following CONTRACTS.md API conventions: x-axiom-api-version: 1, x-request-id on
+ * every call, idempotency-key on mutations, problem+json errors. The tenant is never sent by the
+ * browser: the API derives it from the validated bearer token.
+ */
+export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = defaultId }: ApiClientOptions): ApiClient {
+  const doFetch = fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+
+  async function send<T>(method: "GET" | "POST", path: string, body: unknown, signal?: AbortSignal, idempotencyKey?: string): Promise<T> {
+    return (await sendMeta<T>(method, path, body, signal, idempotencyKey)).data;
+  }
+
+  async function sendMeta<T>(method: "GET" | "POST", path: string, body: unknown, signal?: AbortSignal, idempotencyKey?: string): Promise<{ data: T; requestId: string }> {
+    if (!path.startsWith("/")) throw new Error(`API path must start with '/': ${path}`);
+    const requestId = newId();
+    const headers: Record<string, string> = {
+      accept: `application/json, ${PROBLEM_JSON_CONTENT_TYPE}`,
+      [API_VERSION_HEADER]: API_VERSION,
+      [REQUEST_ID_HEADER]: requestId,
+    };
+    const token = getAccessToken();
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (method !== "GET") {
+      headers["content-type"] = "application/json";
+      headers[IDEMPOTENCY_KEY_HEADER] = idempotencyKey ?? newId();
+    }
+    const res = await doFetch(`${baseUrl}${path}`, {
+      method,
+      headers,
+      credentials: "omit",
+      signal,
+      body: method === "GET" ? undefined : JSON.stringify(body),
+    });
+    const rid = res.headers.get(REQUEST_ID_HEADER) ?? requestId;
+    if (!res.ok) {
+      let problem: ErrorResponse | null = null;
+      try {
+        const parsed: unknown = await res.json();
+        problem = isProblem(parsed) ? parsed : null;
+      } catch {
+        problem = null;
+      }
+      throw new ApiError(res.status, problem, rid, problem ? (problem.detail ?? problem.title) : `HTTP ${res.status}`);
+    }
+    if (res.status === 204) return { data: undefined as T, requestId: rid };
+    return { data: (await res.json()) as T, requestId: rid };
+  }
+
+  return {
+    get: (path, init) => send("GET", path, undefined, init?.signal),
+    getWithMeta: (path, init) => sendMeta("GET", path, undefined, init?.signal),
+    post: (path, body, init) => send("POST", path, body, init?.signal, init?.idempotencyKey),
+  };
+}
