@@ -141,7 +141,7 @@ test("mock Home: j/k move, e marks done optimistically, Signal/Noise tabs, comma
   await user.click(screen.getByRole("tab", { name: /Noise/ }));
   expect(screen.getAllByTestId("feed-row")).toHaveLength(3);
   await user.keyboard("{Control>}k{/Control}");
-  const input = await screen.findByRole("combobox");
+  const input = await screen.findByRole("combobox", { name: "Search actions and modules" });
   await user.type(input, "mark done");
   expect(screen.getByRole("option", { name: /Mark done/ })).toHaveTextContent("E");
 });

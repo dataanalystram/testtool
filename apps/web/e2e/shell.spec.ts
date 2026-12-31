@@ -63,7 +63,7 @@ test("command palette, theme toggle and navigation are keyboard/touch operable",
   const problems = watchPage(page);
   await signIn(page);
   await page.getByTestId("open-palette").click();
-  const input = page.getByRole("combobox");
+  const input = page.getByRole("combobox", { name: "Search actions and modules" });
   await expect(input).toBeFocused();
   await input.fill("lineage");
   await snap(page, info, "05-command-palette");

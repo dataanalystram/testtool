@@ -66,6 +66,10 @@ function TriageWorkspace() {
   const index = list.findIndex((i) => i.id === selectedId);
   const selected = index >= 0 ? list[index] : undefined;
   const linkables: LinkRef[] = linkQ.data?.items ?? [];
+  // Keyboard actions read the live selection (not a render-time closure) so a key pressed right after a
+  // state change never acts on a stale row.
+  const live = useRef({ list, index, selected });
+  live.current = { list, index, selected };
 
   useEffect(() => {
     if (!selected && list.length > 0) setSelectedId(list[0]?.id ?? null);
@@ -85,8 +89,9 @@ function TriageWorkspace() {
     onMutate: ({ item, how }) => {
       // Optimistic: the row leaves the list immediately; selection moves to the next row.
       const prev = qc.getQueryData<Paged<FeedItem>>(["feed"]);
-      const i = list.findIndex((x) => x.id === item.id);
-      setSelectedId(nextAfterRemoval(list, i));
+      const cur = live.current.list;
+      const i = cur.findIndex((x) => x.id === item.id);
+      setSelectedId(nextAfterRemoval(cur, i));
       patch(item.id, (x) => ({ ...x, status: how }));
       setAnnounce(`${how === "done" ? "Marked done" : "Will remind you later"}: ${item.title} (mock session — not saved to a backend)`);
       return { prev };
@@ -104,8 +109,9 @@ function TriageWorkspace() {
     if (open) setMobileDetail(true);
   };
   const move = (d: number) => {
-    const i = moveIndex(index, d, list.length);
-    if (i >= 0) setSelectedId(list[i]?.id ?? null);
+    const { list: cur, index: at } = live.current;
+    const i = moveIndex(at, d, cur.length);
+    if (i >= 0) setSelectedId(cur[i]?.id ?? null);
   };
   const switchTab = (t: FeedTab) => {
     setTab(t);
@@ -129,17 +135,17 @@ function TriageWorkspace() {
     () => [
       { id: "feed-next", title: "Next item", section: "Feed", shortcut: "j", keywords: ["down"], run: () => move(1) },
       { id: "feed-prev", title: "Previous item", section: "Feed", shortcut: "k", keywords: ["up"], run: () => move(-1) },
-      { id: "feed-open", title: "Open selected item", section: "Feed", shortcut: "o", run: () => selected && select(selected.id, true), disabledReason: none },
-      { id: "feed-done", title: "Mark done", section: "Feed", shortcut: "e", keywords: ["archive", "complete"], run: () => done(selected), disabledReason: none },
-      { id: "feed-remind", title: "Remind me later", section: "Feed", shortcut: "h", keywords: ["snooze"], run: () => remind(selected), disabledReason: none },
+      { id: "feed-open", title: "Open selected item", section: "Feed", shortcut: "o", run: () => live.current.selected && select(live.current.selected.id, true), disabledReason: none },
+      { id: "feed-done", title: "Mark done", section: "Feed", shortcut: "e", keywords: ["archive", "complete"], run: () => done(live.current.selected), disabledReason: none },
+      { id: "feed-remind", title: "Remind me later", section: "Feed", shortcut: "h", keywords: ["snooze"], run: () => remind(live.current.selected), disabledReason: none },
       { id: "feed-agent", title: agentOpen ? "Close agent panel" : "Open agent panel", section: "Feed", shortcut: "a", keywords: ["ai", "draft", "approve"], run: () => setAgentOpen((o) => !o), disabledReason: none },
       { id: "feed-note", title: "Add a note with @-links", section: "Feed", shortcut: "c", keywords: ["comment", "mention"], run: () => noteRef.current?.focus(), disabledReason: none },
       { id: "feed-signal", title: "Show Signal (needs you)", section: "Feed", shortcut: "1", run: () => switchTab("signal") },
       { id: "feed-noise", title: "Show Noise (informational)", section: "Feed", shortcut: "2", run: () => switchTab("noise") },
       { id: "feed-clear-tag", title: "Clear tag filter", section: "Feed", run: () => setTagFilter(null), disabledReason: tagFilter ? undefined : "No tag filter active" },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers close over the current list/selection
-    [list, index, selected, agentOpen, tagFilter],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers read `live`; deps only refresh titles/disabled states
+    [none, agentOpen, tagFilter],
   );
   useActions("home-feed", actions);
 
