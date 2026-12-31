@@ -1,0 +1,80 @@
+# SYNTHETIC fixture: a minimal OpenAPI 3.0.3 document using the envelope, parameter and
+# security-scheme conventions of the Skilljar OpenAPI document (https://api.skilljar.com/docs/schema.yml).
+# Not a copy of the vendor document; descriptions and examples are invented.
+openapi: 3.0.3
+info: {title: Synthetic LMS API (Skilljar-shaped fixture), version: 1.0.0}
+paths:
+  /v1/courses:
+    get:
+      operationId: courses_list
+      summary: Courses
+      parameters:
+        - {in: query, name: label__name, schema: {type: string}}
+        - {name: page, required: false, in: query, schema: {type: integer}}
+        - {name: page_size, required: false, in: query, schema: {type: integer}}
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PaginatedCourseList"}
+  /v1/courses/{id}:
+    get:
+      operationId: courses_retrieve
+      parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Course"}
+  /v1/users:
+    get:
+      operationId: users_list
+      parameters: [{in: query, name: email, schema: {type: string}}]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/UserOverview"}}
+  /v1/ping:
+    get:
+      operationId: ping_retrieve
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+components:
+  securitySchemes:
+    OrganizationApiKey: {type: http, scheme: basic}
+  schemas:
+    PaginatedCourseList:
+      type: object
+      required: [count, results]
+      properties:
+        count: {type: integer}
+        next: {type: string, nullable: true, format: uri}
+        previous: {type: string, nullable: true, format: uri}
+        results: {type: array, items: {$ref: "#/components/schemas/Course"}}
+    Course:
+      type: object
+      required: [id, title]
+      properties:
+        id: {type: string, readOnly: true}
+        title: {type: string}
+        short_description: {type: string}
+        labels: {type: array, items: {type: string}}
+        enforce_sequential_navigation: {type: boolean}
+    ReadOnlyUser:
+      type: object
+      properties:
+        id: {type: string}
+        email: {type: string, format: email}
+    UserOverview:
+      type: object
+      properties:
+        user:
+          allOf: [{$ref: "#/components/schemas/ReadOnlyUser"}]
+          readOnly: true
+        registration_count: {type: integer}
+        signed_up_at: {type: string, format: date-time}
+        inactive_at: {type: string, format: date-time, nullable: true}
