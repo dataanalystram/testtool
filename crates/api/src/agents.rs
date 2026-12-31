@@ -603,12 +603,13 @@ async fn decide_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Jso
     if event == DraftEvent::Approve {
         // MFA and the Approve decisions come BEFORE a transaction carrying the approve capability
         // is opened (the capability is only ever bound for a caller who already passed them).
-        if !cx.p.mfa {
-            return Err(cx.deny(AGENT_DRAFT, Some(id.to_string()), "decide", "mfa_required".into()).await);
-        }
+        // Visibility first: an invisible draft stays a 404 (hidden == missing).
         let mut pre = cx.tx().await?;
         let (d, _) = load_visible(&cx, &mut pre, id, false).await?;
         let _ = pre.rollback().await;
+        if !cx.p.mfa {
+            return Err(cx.deny(AGENT_DRAFT, Some(id.to_string()), "decide", "mfa_required".into()).await);
+        }
         let class = Classification::parse(&d.classification).unwrap_or(Classification::Restricted);
         let marks: BTreeSet<String> = d.markings.iter().cloned().collect();
         let action_res = action_resource(cx.tenant(), Some(d.id), &d.requested_by, class, &marks);
