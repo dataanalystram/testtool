@@ -343,3 +343,48 @@ fn no_machine_approve_survives_policy_install() {
         ),
     );
 }
+
+/// M0.4: automation and assurance resource types in the central registry and the default policy.
+/// The auditor is read-only (Read/List only, MFA required, nothing above Confidential); the
+/// ontology admin authors workflows and runs but never certifies, decides or administers them;
+/// analysts get nothing on either surface.
+#[test]
+fn m04_automation_and_assurance_grants() {
+    let p = policy();
+    let c = Classification::Confidential;
+    let auditor = subj(SubjectKind::Human, &[AUDITOR_ROLE], c, true);
+    let auditor_no_mfa = subj(SubjectKind::Human, &[AUDITOR_ROLE], c, false);
+    let report = res(rt::ASSURANCE_REPORT, c);
+    let ai = res(rt::ASSURANCE_AI_REGISTER, c);
+    let reads = [Verb::Read, Verb::List].iter().all(|v| allowed(&p, &auditor, *v, &report) && allowed(&p, &auditor, *v, &ai));
+    let no_mfa = [Verb::Read, Verb::List].iter().any(|v| allowed(&p, &auditor_no_mfa, *v, &report) || allowed(&p, &auditor_no_mfa, *v, &ai));
+    let writes: Vec<(&str, Verb)> = rt::ALL
+        .iter()
+        .flat_map(|t| Verb::ALL.iter().filter(|v| !matches!(v, Verb::Read | Verb::List)).map(move |v| (*t, *v)))
+        .filter(|(t, v)| allowed(&p, &auditor, *v, &res(t, c)))
+        .collect();
+    let above = allowed(&p, &auditor, Verb::Read, &res(rt::ASSURANCE_REPORT, Classification::Restricted));
+    let author = subj(SubjectKind::Human, &["ontology_admin"], c, true);
+    let authors = [Verb::Read, Verb::List, Verb::Create, Verb::Update]
+        .iter()
+        .all(|v| allowed(&p, &author, *v, &res(rt::WORKFLOW, c)) && allowed(&p, &author, *v, &res(rt::WORKFLOW_RUN, c)));
+    let author_decides = allowed(&p, &author, Verb::Approve, &res(rt::WORKFLOW, c))
+        || allowed(&p, &author, Verb::Approve, &res(rt::WORKFLOW_RUN, c))
+        || allowed(&p, &author, Verb::Approve, &res(rt::WORKFLOW_APPROVAL, c))
+        || allowed(&p, &author, Verb::Administer, &res(rt::WORKFLOW, c));
+    let analyst = subj(SubjectKind::Human, &["analyst"], c, true);
+    let analyst_any = [rt::WORKFLOW, rt::WORKFLOW_RUN, rt::WORKFLOW_APPROVAL, rt::ASSURANCE_REPORT, rt::ASSURANCE_AI_REGISTER]
+        .iter()
+        .any(|t| Verb::ALL.iter().any(|v| allowed(&p, &analyst, *v, &res(t, c))));
+    let admin = subj(SubjectKind::Human, &["axiom_admin"], Classification::Restricted, true);
+    let admin_ok = allowed(&p, &admin, Verb::Approve, &res(rt::WORKFLOW_APPROVAL, c)) && allowed(&p, &admin, Verb::Read, &ai);
+    let ok = reads && !no_mfa && writes.is_empty() && !above && authors && !author_decides && !analyst_any && admin_ok;
+    record(
+        "M04-002-automation-assurance-grants",
+        "auditor reads report + AI register only with MFA, writes nothing anywhere, nothing above Confidential; ontology_admin authors workflows/runs, decides nothing; analyst nothing; MFA admin keeps all",
+        ok,
+        format!(
+            "reads={reads} no_mfa={no_mfa} writes={writes:?} above={above} authors={authors} author_decides={author_decides} analyst_any={analyst_any} admin_ok={admin_ok}"
+        ),
+    );
+}

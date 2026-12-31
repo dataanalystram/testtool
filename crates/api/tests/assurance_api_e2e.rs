@@ -151,7 +151,7 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
         denied.push((path, r.status, problem(&r, "forbidden")));
     }
     let deny_audits: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'assurance_report' AND decision = 'deny'")
+        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type IN ('assurance_report', 'assurance_ai_register') AND decision = 'deny'")
             .fetch_one(&db.admin)
             .await
             .unwrap_or(0);

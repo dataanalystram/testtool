@@ -1,18 +1,20 @@
 //! Resource types and role grants for automation. The central policy engine
 //! (`axiom-authorization`, owner: security workstream) decides every request; this module only
 //! supplies the grants a tenant installs, as the agent runtime and the catalog do.
-//! Requested from the security owner: add these names to `axiom_authorization::resource_types`.
+//! M0.4: the resource types live in `axiom_authorization::resource_types` and the default policy
+//! carries the author grants (`m04_grants`); [`automation_grants`] remains for tenants that map
+//! other roles onto authoring, certifying and administering workflows.
 
 use std::collections::BTreeSet;
 
 use axiom_authorization::{Classification, Condition, FieldRule, RoleGrant, Verb};
 
 /// A workflow definition (Create/Update = author; Approve = certify/publish; Administer = kill switch).
-pub const WORKFLOW: &str = "workflow";
+pub const WORKFLOW: &str = axiom_authorization::resource_types::WORKFLOW;
 /// A run (Create = start manually; Read; Update = cancel; Approve = compensate).
-pub const WORKFLOW_RUN: &str = "workflow_run";
+pub const WORKFLOW_RUN: &str = axiom_authorization::resource_types::WORKFLOW_RUN;
 /// A human approval step (Approve = decide).
-pub const WORKFLOW_APPROVAL: &str = "workflow_approval";
+pub const WORKFLOW_APPROVAL: &str = axiom_authorization::resource_types::WORKFLOW_APPROVAL;
 
 /// Capability bound (after an Approve decision on the workflow) to publish a version.
 pub const CERTIFY_CAPABILITY: &str = "automation.certify";

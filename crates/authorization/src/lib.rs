@@ -162,7 +162,19 @@ pub mod resource_types {
     // M0.4: principal administration (A).
     /// A person's status in the tenant (Administer = disable / offboard / re-activate).
     pub const PRINCIPAL: &str = "principal";
-    pub const ALL: [&str; 23] = [
+    // M0.4: automation (I, M7).
+    /// A workflow definition (Create/Update = author; Approve = certify/publish; Administer = kill switch).
+    pub const WORKFLOW: &str = "workflow";
+    /// A workflow run (Create = start manually; Update = cancel; Approve = compensate).
+    pub const WORKFLOW_RUN: &str = "workflow_run";
+    /// A human approval step of a run (Approve = decide).
+    pub const WORKFLOW_APPROVAL: &str = "workflow_approval";
+    // M0.4: assurance (K, M9). Read-only surfaces.
+    /// The readiness report (summary, controls, evidence).
+    pub const ASSURANCE_REPORT: &str = "assurance_report";
+    /// The AI system register.
+    pub const ASSURANCE_AI_REGISTER: &str = "assurance_ai_register";
+    pub const ALL: [&str; 28] = [
         ENTITY,
         OBJECT_TYPE,
         RELATIONSHIP,
@@ -186,6 +198,11 @@ pub mod resource_types {
         AGENT_DRAFT,
         ONTOLOGY_ACTION,
         PRINCIPAL,
+        WORKFLOW,
+        WORKFLOW_RUN,
+        WORKFLOW_APPROVAL,
+        ASSURANCE_REPORT,
+        ASSURANCE_AI_REGISTER,
     ];
 }
 
@@ -949,6 +966,7 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
         ]
         .into_iter()
         .chain(m03_grants())
+        .chain(m04_grants())
         .collect(),
         denies: vec![
             DenyRule {
@@ -1064,6 +1082,40 @@ pub fn m03_grants() -> Vec<RoleGrant> {
         g("data-steward-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Read, List], vec![]),
         // M0.4: certification is an approval and needs MFA, like the finance approver's.
         g("data-steward-certify-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Approve], mfa()),
+    ]
+}
+
+/// Policy role of the read-only auditor (Keycloak realm role `axiom-auditor`).
+pub const AUDITOR_ROLE: &str = "auditor";
+
+/// M0.4 default grants for automation (M7) and assurance (M9), replacing the stopgaps (the
+/// automation crate's own grant list; assurance readable only through `admin-all`).
+///
+/// * `ontology_admin` authors workflows and starts / cancels runs (Confidential ceiling); it never
+///   certifies, decides approvals, compensates or administers (those stay with the MFA admin's
+///   `admin-all`, and the stores keep separation of duties: author != certifier, owner/starter
+///   never decide their run's drafts or approvals);
+/// * readers (`analyst`, `viewer`) get nothing on automation (unchanged from the stopgap);
+/// * `auditor` is READ-ONLY and needs MFA: the readiness report and the AI register, nothing else
+///   new (its existing grant is audit read). No write verb is granted to the role anywhere.
+pub fn m04_grants() -> Vec<RoleGrant> {
+    use Verb::*;
+    use resource_types as rt;
+    let g = |id: &str, role: &str, t: &str, v: &[Verb], max: Classification, conds: Vec<Condition>| RoleGrant {
+        id: id.into(),
+        role: role.into(),
+        resource_type: t.into(),
+        verbs: v.iter().copied().collect(),
+        max_classification: max,
+        conditions: conds,
+        fields: FieldRule::All,
+    };
+    let c = Classification::Confidential;
+    vec![
+        g("ontology-admin-workflows", "ontology_admin", rt::WORKFLOW, &[Read, List, Create, Update], c, vec![]),
+        g("ontology-admin-workflow-runs", "ontology_admin", rt::WORKFLOW_RUN, &[Read, List, Create, Update], c, vec![]),
+        g("auditor-read-assurance-report", AUDITOR_ROLE, rt::ASSURANCE_REPORT, &[Read, List], c, vec![Condition::RequireMfa]),
+        g("auditor-read-ai-register", AUDITOR_ROLE, rt::ASSURANCE_AI_REGISTER, &[Read, List], c, vec![Condition::RequireMfa]),
     ]
 }
 
