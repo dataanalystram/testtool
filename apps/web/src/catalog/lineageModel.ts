@@ -30,10 +30,10 @@ export function signedLevels(focus: string, edges: Iterable<LineageEdge>): Map<s
     const l = out.get(cur) ?? 0;
     for (const e of list) {
       if (e.source === cur && !out.has(e.target)) {
-        out.set(e.target, l >= 0 ? l + 1 : l + 1);
+        out.set(e.target, l + 1);
         queue.push(e.target);
       } else if (e.target === cur && !out.has(e.source)) {
-        out.set(e.source, l <= 0 ? l - 1 : l - 1);
+        out.set(e.source, l - 1);
         queue.push(e.source);
       }
     }
