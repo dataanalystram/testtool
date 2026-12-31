@@ -149,3 +149,18 @@ pub async fn finding(tx: &mut TenantTx, id: Uuid) -> Result<Option<FindingRow>, 
 pub fn counts_of(run: &RunRow) -> Counts {
     serde_json::from_value(run.counts.clone()).unwrap_or_default()
 }
+
+/// The engine form of a stored finding (for fix parameters).
+pub fn to_finding(f: &FindingRow) -> Result<axiom_reconcile::engine::Finding, StoreError> {
+    use axiom_reconcile::engine::{FACT, Finding, FindingKind};
+    Ok(Finding {
+        finding_key: f.finding_key.clone(),
+        kind: FindingKind::parse(&f.kind).ok_or_else(|| StoreError::Corrupt("finding kind".into()))?,
+        match_key: f.match_key.clone(),
+        label: FACT,
+        diffs: serde_json::from_value(f.diffs.clone()).map_err(json_err)?,
+        evidence: serde_json::from_value(f.evidence.clone()).map_err(json_err)?,
+        classification: f.classification,
+        markings: f.markings.iter().cloned().collect(),
+    })
+}
