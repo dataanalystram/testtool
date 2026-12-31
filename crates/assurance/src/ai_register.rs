@@ -105,8 +105,7 @@ pub struct EvalSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiSystem {
-    #[serde(flatten)]
-    pub decl: AiSystemDecl,
+    pub system: AiSystemDecl,
     pub eval_summary: EvalSummary,
     pub eval_records: Vec<EvalRecordRow>,
 }
@@ -177,7 +176,7 @@ impl AiRegister {
                     entry_hash: e.entry_hash.clone(),
                 });
             }
-            systems.push(AiSystem { decl: s, eval_summary: summary, eval_records: rows });
+            systems.push(AiSystem { system: s, eval_summary: summary, eval_records: rows });
         }
         let tools = builtin_tools()
             .into_iter()
