@@ -233,6 +233,20 @@ pub fn definition() -> OntologyDefinition {
             traverses: vec!["contract_with".into(), "invoice_for".into(), "delivers".into(), "depends_on".into()],
             deterministic: true,
         }],
+        event_types: vec![
+            EventType {
+                api_name: "invoice_overdue".into(),
+                display_name: "Invoice overdue".into(),
+                subject: "invoice".into(),
+                payload: vec![p("days_overdue", D::Integer, true), pc("amount", D::Money, "confidential")],
+            },
+            EventType {
+                api_name: "ticket_escalated".into(),
+                display_name: "Support ticket escalated".into(),
+                subject: "support_ticket".into(),
+                payload: vec![p("severity", en(&["sev1", "sev2", "sev3"]), true)],
+            },
+        ],
     }
 }
 
