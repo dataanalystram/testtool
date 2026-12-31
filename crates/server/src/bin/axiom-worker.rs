@@ -13,8 +13,11 @@
 //! * **automation** (`AXIOM_WORKER_AUTOMATION`, default `on`): for each tenant in
 //!   `AXIOM_WORKER_TENANTS` every `AXIOM_AUTOMATION_POLL_SECS` (default 5): ingest trigger
 //!   events, poll insights, wake waiting runs and advance due runs on the durable job queue
-//!   (`axiom_automation_store_pg::worker::Worker`, lease-based). Action drafts it proposes are
-//!   executed by the agents worker, which is not started (below), so approved action steps wait.
+//!   (`axiom_automation_store_pg::worker::AutomationWorker`, lease-based; at most 50 advances per
+//!   tenant per cycle). It has no write path to ontology objects: each data change is an M5
+//!   agent draft that a different MFA-authenticated human approves and the M5 agents worker
+//!   executes under a single-use permit. The agents worker is not started in this build (below),
+//!   so approved action steps stay waiting until it is.
 //! * **agents queue**: not started. No hosted model adapter in this build makes live calls
 //!   (`axiom_model_gateway::StubAdapter`), so planning jobs would only fail; the gauge
 //!   `axiom_worker_agents_enabled` reports 0 until a provider adapter lands.
