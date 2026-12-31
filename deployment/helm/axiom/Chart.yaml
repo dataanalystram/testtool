@@ -1,0 +1,7 @@
+apiVersion: v2
+name: axiom
+description: Axiom API server, worker and web app for pooled, silo and BYOC deployments (M8)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.29.0-0"

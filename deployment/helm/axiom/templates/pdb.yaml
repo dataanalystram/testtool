@@ -1,0 +1,20 @@
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- range $c := list "server" "web" }}
+{{- $replicas := int (index $.Values $c).replicas }}
+{{- if and (gt $replicas 1) (or (ne $c "web") $.Values.web.enabled) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: axiom-{{ $c }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "axiom.labels" $ | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "axiom.selector" (dict "root" $ "component" $c) | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}

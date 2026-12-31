@@ -32,6 +32,7 @@ members = [
     "crates/assurance",
     "crates/automation",
     "crates/automation-store-pg",
+    "crates/server",
     "tests/recovery",
     "tests/cloud-e2e",
 ]

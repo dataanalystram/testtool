@@ -1,0 +1,8 @@
+# BYOC: runs in the customer's cloud account. Restricted telemetry, no customer-data export to
+# the provider control plane (enforced by axiom-config), workload identity only.
+profile: byoc-gcp
+isolation: byoc
+config:
+  telemetryMode: restricted
+  controlPlaneUrl: ""   # optional, metadata only
+server: { replicas: 2 }

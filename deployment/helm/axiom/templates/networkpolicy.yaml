@@ -1,0 +1,123 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+# Default deny for every pod of this release (ingress and egress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: axiom-default-deny
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiom.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+---
+# Web: from the ingress controller; to the API service and DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: axiom-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiom.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "axiom.selector" (dict "root" . "component" "web") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $np.ingressControllerNamespaceLabels | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "axiom.selector" (dict "root" . "component" "server") | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+    {{- include "axiom.np.dns" $np | nindent 4 }}
+---
+# Server: API from web pods (and the ingress controller for direct API routing), admin from
+# monitoring; egress to the database, the identity provider, cloud APIs and DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: axiom-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiom.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "axiom.selector" (dict "root" . "component" "server") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "axiom.selector" (dict "root" . "component" "web") | nindent 14 }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $np.ingressControllerNamespaceLabels | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $np.monitoringNamespaceLabels | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 9090 }
+  egress:
+    {{- include "axiom.np.dns" $np | nindent 4 }}
+    {{- include "axiom.np.cidrs" $np.database | nindent 4 }}
+    {{- include "axiom.np.cidrs" $np.identityProvider | nindent 4 }}
+    {{- include "axiom.np.cidrs" $np.cloudApis | nindent 4 }}
+---
+# Worker: admin from monitoring; egress to the database, cloud APIs and DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: axiom-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiom.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "axiom.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $np.monitoringNamespaceLabels | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 9090 }
+  egress:
+    {{- include "axiom.np.dns" $np | nindent 4 }}
+    {{- include "axiom.np.cidrs" $np.database | nindent 4 }}
+    {{- include "axiom.np.cidrs" $np.cloudApis | nindent 4 }}
+---
+# Migration Job: database and DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: axiom-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiom.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "axiom.selector" (dict "root" . "component" "migrate") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "axiom.np.dns" $np | nindent 4 }}
+    {{- include "axiom.np.cidrs" $np.database | nindent 4 }}
+{{- end }}
