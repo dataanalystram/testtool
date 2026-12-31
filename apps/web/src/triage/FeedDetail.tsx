@@ -39,7 +39,7 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
     setTag("");
   };
   return (
-    <article className="ax-detail" aria-labelledby="detail-title" data-testid="feed-detail">
+    <article className="ax-detail" aria-labelledby="detail-title" data-testid="feed-detail" data-id={item.id}>
       <Button variant="ghost" size="sm" className="ax-detail__back" onClick={onBack}>
         ← Back to feed
       </Button>
