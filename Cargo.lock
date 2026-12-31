@@ -516,6 +516,9 @@ version = "0.1.0"
 dependencies = [
  "axiom-audit",
  "axiom-authorization",
+ "axiom-catalog",
+ "axiom-catalog-store-pg",
+ "axiom-contracts",
  "axiom-evidence",
  "axiom-identity",
  "axiom-tenancy",
