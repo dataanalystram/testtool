@@ -76,7 +76,7 @@ impl Snapshot {
     }
 
     /// Visible objects of one type, in id order.
-    pub fn of_type<'a>(&'a self, t: &str) -> impl Iterator<Item = &'a VisibleObject> + 'a {
+    pub fn of_type<'a>(&'a self, t: &str) -> impl Iterator<Item = &'a VisibleObject> + use<'a> {
         self.by_type.get(t).into_iter().flatten().filter_map(|id| self.objects.get(id))
     }
 
@@ -90,7 +90,7 @@ impl Snapshot {
     }
 
     /// Links of `link_type` whose SOURCE is `id`, with their (visible) targets, in link-id order.
-    pub fn outgoing<'a>(&'a self, id: Uuid, link_type: &str) -> impl Iterator<Item = (&'a LinkRecord, &'a VisibleObject)> + 'a {
+    pub fn outgoing<'a>(&'a self, id: Uuid, link_type: &str) -> impl Iterator<Item = (&'a LinkRecord, &'a VisibleObject)> + use<'a> {
         self.out_idx
             .get(&(id, link_type.to_string()))
             .into_iter()
@@ -100,7 +100,7 @@ impl Snapshot {
     }
 
     /// Links of `link_type` whose TARGET is `id`, with their (visible) sources, in link-id order.
-    pub fn incoming<'a>(&'a self, id: Uuid, link_type: &str) -> impl Iterator<Item = (&'a LinkRecord, &'a VisibleObject)> + 'a {
+    pub fn incoming<'a>(&'a self, id: Uuid, link_type: &str) -> impl Iterator<Item = (&'a LinkRecord, &'a VisibleObject)> + use<'a> {
         self.in_idx
             .get(&(id, link_type.to_string()))
             .into_iter()
