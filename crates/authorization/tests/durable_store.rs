@@ -17,7 +17,8 @@ use futures::future::join_all;
 use uuid::Uuid;
 
 const SUITE: &str = "authz-durable-store";
-const CONTROLS: &[&str] = &["DIRECTIVE-M0.2-AUTHZ", "SOC2-CC6.1", "SOC2-CC6.3", "ISO27001-A.5.15", "ISO27001-A.8.2", "OWASP-A01", "CWE-362"];
+const CONTROLS: &[&str] =
+    &["DIRECTIVE-M0.2-AUTHZ", "SOC2-CC6.1", "SOC2-CC6.3", "ISO27001-A.5.15", "ISO27001-A.8.2", "OWASP-A01", "CWE-362"];
 const KEY: [u8; 32] = [42u8; 32];
 
 fn record(id: &str, expected: &str, ok: bool, actual: String) {
@@ -134,7 +135,11 @@ async fn permit_is_single_use_across_instances_under_concurrency() {
     let mut tx = begin(d, beta, &bob, &[]).await;
     let rows_beta: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.permit_redemptions").fetch_one(tx.conn()).await.unwrap();
     tx.rollback().await.unwrap();
-    let ok = first.is_ok() && second.is_ok() && third.as_ref().err() == Some(&PermitError::AlreadyRedeemed) && rows_alpha == 26 && rows_beta == 0;
+    let ok = first.is_ok()
+        && second.is_ok()
+        && third.as_ref().err() == Some(&PermitError::AlreadyRedeemed)
+        && rows_alpha == 26
+        && rows_beta == 0;
     record(
         "DUR-002-atomic-with-operation-and-tenant-scoped",
         "rolled-back redemption leaves the permit usable; after a commit every instance gets AlreadyRedeemed; ledger rows invisible to another tenant",
@@ -151,10 +156,11 @@ async fn permit_is_single_use_across_instances_under_concurrency() {
         .await;
     tx.rollback().await.unwrap();
     let mut tx = begin(a, alpha, &alice, &[]).await;
-    let other: Result<bool, _> = sqlx::query_scalar("SELECT axiom.consume_permit($1, 'mallory', 'read', 'entity', NULL, now() + interval '1 minute')")
-        .bind(Uuid::new_v4())
-        .fetch_one(tx.conn())
-        .await;
+    let other: Result<bool, _> =
+        sqlx::query_scalar("SELECT axiom.consume_permit($1, 'mallory', 'read', 'entity', NULL, now() + interval '1 minute')")
+            .bind(Uuid::new_v4())
+            .fetch_one(tx.conn())
+            .await;
     tx.rollback().await.unwrap();
     let code = |e: &sqlx::Error| e.as_database_error().and_then(|d| d.code()).map(|c| c.to_string()).unwrap_or_default();
     let ok = direct.as_ref().err().map(code).as_deref() == Some("42501") && other.as_ref().err().map(code).as_deref() == Some("42501");
@@ -177,8 +183,13 @@ async fn approvals_are_shared_revocable_and_tenant_scoped() {
     let rita = human(alpha, "rita", &["ontology_admin"], true);
     let res = entity(alpha, "e1");
     let update = Action::new(Verb::Update, "entity");
-    let request =
-        ApprovalRequest { requester: "rita".into(), tenant_id: alpha, resource_type: "entity".into(), resource_id: Some("e1".into()), verb: Verb::Update };
+    let request = ApprovalRequest {
+        requester: "rita".into(),
+        tenant_id: alpha,
+        resource_type: "entity".into(),
+        resource_id: Some("e1".into()),
+        verb: Verb::Update,
+    };
 
     // APR-001: recorded on instance A, honoured on instance B.
     let c = ctx(None);
@@ -234,10 +245,12 @@ async fn approvals_are_shared_revocable_and_tenant_scoped() {
     let cross_check = b.enforcer.check_durable(&bob, &update, &entity(beta, "e1"), &ctx(Some(apr2.clone())), &mut tx).await;
     tx.rollback().await.unwrap();
     let mut tx = begin(&a, alpha, &ada, &[APPROVE_CAPABILITY]).await;
-    let self_approve: Result<String, _> = sqlx::query_scalar("SELECT axiom.record_authz_approval('ada', 'entity', 'e1', 'update', 60)").fetch_one(tx.conn()).await;
+    let self_approve: Result<String, _> =
+        sqlx::query_scalar("SELECT axiom.record_authz_approval('ada', 'entity', 'e1', 'update', 60)").fetch_one(tx.conn()).await;
     tx.rollback().await.unwrap();
     let mut tx = begin(&a, alpha, &ada, &[]).await;
-    let no_cap: Result<String, _> = sqlx::query_scalar("SELECT axiom.record_authz_approval('rita', 'entity', 'e1', 'update', 60)").fetch_one(tx.conn()).await;
+    let no_cap: Result<String, _> =
+        sqlx::query_scalar("SELECT axiom.record_authz_approval('rita', 'entity', 'e1', 'update', 60)").fetch_one(tx.conn()).await;
     tx.rollback().await.unwrap();
     let mut tx = begin(&a, alpha, &ada, &[APPROVE_CAPABILITY]).await;
     let direct = sqlx::query(
