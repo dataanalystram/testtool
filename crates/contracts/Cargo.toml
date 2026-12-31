@@ -3,7 +3,7 @@ name = "axiom-contracts"
 description = "Versioned shared interface contracts for all Axiom workstreams: pure types and traits, no I/O"
 # Semver of the CONTRACT, independent of the workspace version. Must equal CONTRACTS_VERSION
 # and the version recorded in schema/contracts.schema.json (enforced by tests and integration-guards).
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
