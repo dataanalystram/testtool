@@ -237,7 +237,7 @@ async fn rp_001_reader_scoped_records_and_runs() {
     );
 
     // Tenant isolation: another tenant sees no rules, runs or records.
-    let other = env.db.provision_tenant("reconcile_other").await;
+    let other = env.db.provision_tenant("reconcileother").await;
     let mut tx = as_human(&env.db, other, "fern").await;
     let r = rules::list(&mut tx).await.unwrap();
     let rr = runs::get(&mut tx, run.id).await.unwrap();

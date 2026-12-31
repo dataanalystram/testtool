@@ -30,9 +30,10 @@ pub const MAX_SPEC_BYTES: usize = 128 * 1024;
 /// What every report says about execution.
 pub const EXECUTION: &str = "not_available: dry-run only; target-system writes are compiled out (connector write gate off)";
 
-/// A typed field transform.
+/// A typed field transform. Written as a name (`trim`, `to_decimal`, ...) or as a one-member
+/// object (`{constant: <value>}`, `{lookup: <mapping>}`), identically in JSON and YAML.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(try_from = "TransformRepr", into = "TransformRepr")]
 pub enum Transform {
     #[default]
     Copy,
@@ -48,6 +49,53 @@ pub enum Transform {
     Constant(Value),
     /// The id of the record another mapping produces for this key value (dependency edge).
     Lookup(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum TransformRepr {
+    Name(String),
+    Constant { constant: Value },
+    Lookup { lookup: String },
+}
+
+impl TryFrom<TransformRepr> for Transform {
+    type Error = String;
+    fn try_from(r: TransformRepr) -> Result<Self, String> {
+        Ok(match r {
+            TransformRepr::Constant { constant } => Transform::Constant(constant),
+            TransformRepr::Lookup { lookup } => Transform::Lookup(lookup),
+            TransformRepr::Name(n) => match n.as_str() {
+                "copy" => Transform::Copy,
+                "trim" => Transform::Trim,
+                "lower" => Transform::Lower,
+                "upper" => Transform::Upper,
+                "to_integer" => Transform::ToInteger,
+                "to_decimal" => Transform::ToDecimal,
+                "to_boolean" => Transform::ToBoolean,
+                "to_date" => Transform::ToDate,
+                other => return Err(format!("unknown transform {other}")),
+            },
+        })
+    }
+}
+
+impl From<Transform> for TransformRepr {
+    fn from(t: Transform) -> Self {
+        let n = |s: &str| TransformRepr::Name(s.to_string());
+        match t {
+            Transform::Copy => n("copy"),
+            Transform::Trim => n("trim"),
+            Transform::Lower => n("lower"),
+            Transform::Upper => n("upper"),
+            Transform::ToInteger => n("to_integer"),
+            Transform::ToDecimal => n("to_decimal"),
+            Transform::ToBoolean => n("to_boolean"),
+            Transform::ToDate => n("to_date"),
+            Transform::Constant(constant) => TransformRepr::Constant { constant },
+            Transform::Lookup(lookup) => TransformRepr::Lookup { lookup },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

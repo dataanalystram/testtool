@@ -288,7 +288,7 @@ impl DiscoveryRunner {
     }
 
     fn ctx(&self, tenant: Uuid) -> TenantContext {
-        TenantContext::new(TenantId::from_uuid(tenant), &self.actor, ActorType::Service, &format!("discovery-{}", Uuid::now_v7()))
+        TenantContext::new(TenantId::from_uuid(tenant), &self.actor, ActorType::Service, format!("discovery-{}", Uuid::now_v7()))
     }
 
     async fn tx(&self, tenant: Uuid) -> Result<TenantTx, StoreError> {
