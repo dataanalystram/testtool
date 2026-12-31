@@ -38,6 +38,9 @@ pub use enforcer::{
 /// PostgreSQL-backed permit ledger and approval store (feature `pg`).
 #[cfg(feature = "pg")]
 pub mod durable;
+/// PostgreSQL-backed agent policy profiles (feature `pg`).
+#[cfg(feature = "pg")]
+pub mod profiles;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
