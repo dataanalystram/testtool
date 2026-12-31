@@ -711,7 +711,7 @@ async fn outcomes_end_to_end_on_postgres() {
         && general.attribution.intervention_at.map(|t| t.date_naive()) == Some(pre.occurred_at.date_naive())
         && base_c.spec.base_fee.to_string() == "100.000000"
         && base_amount == "1060.000000"
-        && base_basis_t0.is_some_and(|s| !s.starts_with(&pre.occurred_at.date_naive().to_string()))
+        && base_basis_t0.as_deref().is_some_and(|s| !s.starts_with(&pre.occurred_at.date_naive().to_string()))
         && matches!(next, Err(Error::Unprocessable(_)))
         && matches!(&usd, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "currency"))
         && matches!(&sub_cent, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "cap"));
