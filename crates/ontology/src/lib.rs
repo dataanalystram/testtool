@@ -68,7 +68,16 @@ impl OntologyError {
 
 #[cfg(feature = "sqlx")]
 impl From<sqlx::Error> for OntologyError {
+    /// Integrity violations a caller can cause by racing or by deleting referenced data become
+    /// [`OntologyError::Conflict`] (HTTP 409), never a 500: a unique violation (23505, e.g. two
+    /// drafts saved at once claim the same version number) and a foreign-key violation (23503,
+    /// e.g. deleting an entity that retained business events still reference). The message is
+    /// generic so no constraint or row detail leaks.
     fn from(e: sqlx::Error) -> Self {
-        OntologyError::Database(e.to_string())
+        match e.as_database_error().and_then(|d| d.code()).as_deref() {
+            Some("23505") => OntologyError::Conflict("a concurrent or duplicate write claimed the same key; retry".into()),
+            Some("23503") => OntologyError::Conflict("the record is referenced by retained records".into()),
+            _ => OntologyError::Database(e.to_string()),
+        }
     }
 }

@@ -66,8 +66,11 @@ CREATE TABLE axiom.business_events (
     synthetic         boolean NOT NULL DEFAULT false,
     PRIMARY KEY (tenant_id, id),
     UNIQUE (tenant_id, source_system, event_type, source_id),
-    FOREIGN KEY (tenant_id, subject_entity_id) REFERENCES axiom.entities (tenant_id, id),
-    FOREIGN KEY (tenant_id, evidence_id) REFERENCES axiom.evidence (tenant_id, id)
+    -- Retention decision (review #12): events are retained facts, so an entity that events
+    -- reference cannot be deleted (RESTRICT; the store maps the violation to 409 Conflict).
+    -- Retire such an entity by closing its validity (valid_to) instead.
+    FOREIGN KEY (tenant_id, subject_entity_id) REFERENCES axiom.entities (tenant_id, id) ON DELETE RESTRICT,
+    FOREIGN KEY (tenant_id, evidence_id) REFERENCES axiom.evidence (tenant_id, id) ON DELETE RESTRICT
 );
 CREATE INDEX business_events_subject_idx ON axiom.business_events (tenant_id, subject_entity_id, occurred_at, id);
 CREATE TRIGGER business_events_append_only BEFORE UPDATE ON axiom.business_events
