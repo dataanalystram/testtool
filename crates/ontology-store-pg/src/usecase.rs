@@ -282,6 +282,27 @@ pub struct SeedReport {
     pub objects: usize,
     pub links: usize,
     pub already_seeded: bool,
+    /// Set when this call saved and published the use-case definition (so the caller can audit it).
+    pub published_version: Option<i32>,
+    /// Every object written (created or updated), for per-write audit by the caller.
+    #[serde(skip)]
+    pub written_objects: Vec<Uuid>,
+    /// Every link written, for per-write audit by the caller.
+    #[serde(skip)]
+    pub written_links: Vec<Uuid>,
+    /// Evidence records written.
+    #[serde(skip)]
+    pub written_evidence: Vec<Uuid>,
+}
+
+/// What seeding may do to an already published ontology.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplacePublished {
+    /// Supersede whatever is published (tests, local tooling).
+    Any,
+    /// Refuse with [`OntologyError::Conflict`] when a published ontology other than the use-case
+    /// definition exists (the demo API route: never replaces a tenant's real ontology).
+    OnlyDemoOrNone,
 }
 
 struct Seeder<'a> {
@@ -290,6 +311,9 @@ struct Seeder<'a> {
     version: i32,
     objects: usize,
     links: usize,
+    written_objects: Vec<Uuid>,
+    written_links: Vec<Uuid>,
+    written_evidence: Vec<Uuid>,
 }
 
 impl Seeder<'_> {
@@ -335,11 +359,13 @@ impl Seeder<'_> {
         if let Some((s2, o2, i2)) = extra {
             store::add_source(&mut *self.conn, id, s2, o2, i2, None).await?;
         }
+        self.written_evidence.push(ev);
+        self.written_objects.push(id);
         self.objects += 1;
         Ok(id)
     }
     async fn link(&mut self, t: &str, s: Uuid, d: Uuid, a: Assertion, conf: Option<f64>, rule: Option<&str>) -> Result<(), OntologyError> {
-        store::link(
+        let id = store::link(
             &mut *self.conn,
             &self.def,
             &LinkInput {
@@ -354,6 +380,7 @@ impl Seeder<'_> {
             },
         )
         .await?;
+        self.written_links.push(id);
         self.links += 1;
         Ok(())
     }
@@ -363,13 +390,26 @@ fn day(offset: i64) -> String {
     (Utc::now().date_naive() + Duration::days(offset)).format("%Y-%m-%d").to_string()
 }
 
-/// Seed the synthetic multi-system dataset into the caller's tenant (idempotent).
+/// Seed the synthetic multi-system dataset into the caller's tenant (idempotent), superseding
+/// whatever ontology is published. Tests and local tooling only; the API uses [`seed_with`] with
+/// [`ReplacePublished::OnlyDemoOrNone`].
 pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, OntologyError> {
+    seed_with(conn, actor, ReplacePublished::Any).await
+}
+
+/// Seed the synthetic dataset; `replace` decides whether a published non-demo ontology may be
+/// superseded (else [`OntologyError::Conflict`], before any write).
+pub async fn seed_with(conn: &mut PgConnection, actor: &str, replace: ReplacePublished) -> Result<SeedReport, OntologyError> {
+    let mut published_version = None;
     let version = match store::published(conn).await? {
         Some((v, d)) if d == definition() => v,
+        Some(_) if replace == ReplacePublished::OnlyDemoOrNone => {
+            return Err(OntologyError::Conflict("a published ontology other than the synthetic demo exists; it is never replaced".into()));
+        }
         _ => {
             let v = store::save_draft(conn, &definition(), actor).await?;
             store::publish(conn, v, actor).await?;
+            published_version = Some(v);
             v
         }
     };
@@ -378,9 +418,27 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
             .fetch_one(&mut *conn)
             .await?;
     if seeded > 0 {
-        return Ok(SeedReport { ontology_version: version, objects: 0, links: 0, already_seeded: true });
+        return Ok(SeedReport {
+            ontology_version: version,
+            objects: 0,
+            links: 0,
+            already_seeded: true,
+            published_version,
+            written_objects: vec![],
+            written_links: vec![],
+            written_evidence: vec![],
+        });
     }
-    let mut s = Seeder { conn, def: definition(), version, objects: 0, links: 0 };
+    let mut s = Seeder {
+        conn,
+        def: definition(),
+        version,
+        objects: 0,
+        links: 0,
+        written_objects: vec![],
+        written_links: vec![],
+        written_evidence: vec![],
+    };
     use Assertion::*;
     // (key, name, segment, arr, currency, health, region)
     let customers = [
@@ -511,7 +569,16 @@ pub async fn seed(conn: &mut PgConnection, actor: &str) -> Result<SeedReport, On
         )
         .await?;
     s.link("risk_on", r, cust["a"], Predicted, Some(0.72), Some("synthetic churn model v0 (illustrative)")).await?;
-    Ok(SeedReport { ontology_version: version, objects: s.objects, links: s.links, already_seeded: false })
+    Ok(SeedReport {
+        ontology_version: version,
+        objects: s.objects,
+        links: s.links,
+        already_seeded: false,
+        published_version,
+        written_objects: s.written_objects,
+        written_links: s.written_links,
+        written_evidence: s.written_evidence,
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
