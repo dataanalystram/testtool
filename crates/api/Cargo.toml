@@ -47,6 +47,9 @@ legacy-role-markings = []
 [dev-dependencies]
 axiom-api = { path = ".", features = ["legacy-role-markings"] }
 axiom-model-gateway = { workspace = true }
+# Section 18 demonstration (tests/demo_e2e_18.rs): read-only connectors feed catalog discovery.
+axiom-connector-sdk = { path = "../connector-sdk" }
+axiom-connectors-builtin = { path = "../connectors-builtin" }
 async-trait = { workspace = true }
 axiom-testkit = { workspace = true }
 axiom-evidence = { workspace = true }

@@ -9,6 +9,7 @@
 #   make test-portability same contract suite across every adapter available locally
 #   make test-byoc        static BYOC checks (tofu fmt/validate, checkov); no cloud is touched
 #   make test-recovery    outbox / idempotency recovery suite
+#   make demo-e2e         section 18 end-to-end business demonstration (PostgreSQL 18 + Keycloak)
 #   make clean-test-environment   stop containers, delete volumes and leftover test databases
 
 SHELL := /usr/bin/env bash
@@ -23,6 +24,7 @@ PG_URL       = postgres://postgres:$$(grep '^AXIOM_PG_ADMIN_PASSWORD=' $(ENV_FIL
 
 .PHONY: help env dev dev-aws dev-gcp dev-azure wait-core wait-aws test test-security test-cloud \
         test-portability test-byoc test-recovery clean-test-environment
+.PHONY: demo-e2e
 
 help:
 	@grep -E '^#   make' Makefile | sed 's/^#   //'
@@ -78,6 +80,14 @@ test-byoc:
 
 test-recovery: dev
 	AXIOM_TEST_ADMIN_URL="$(PG_URL)" $(NEXTEST) -E 'package(axiom-recovery-tests)'
+
+# Section 18 demonstration (docs/DEMO_E2E.md): one HTTP-level test on the local stack. CI runs the
+# same test inside Stage A (cargo nextest --workspace).
+demo-e2e: dev
+	AXIOM_TEST_ADMIN_URL="$(PG_URL)" AXIOM_TEST_KEYCLOAK_URL=http://127.0.0.1:8080 \
+	  AXIOM_TEST_KEYCLOAK_ADMIN_USER=axiom-local-admin \
+	  AXIOM_TEST_KEYCLOAK_ADMIN_PASSWORD="$$(grep '^AXIOM_KC_ADMIN_PASSWORD=' $(ENV_FILE) | cut -d= -f2)" \
+	  AXIOM_REQUIRE_INTEGRATION=1 cargo nextest run --locked -p axiom-api --test demo_e2e_18
 
 clean-test-environment:
 	-@if [ -f $(ENV_FILE) ] && $(COMPOSE) ps --status running postgres -q | grep -q .; then \
