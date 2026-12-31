@@ -8,6 +8,7 @@
 //! Without the feature, [`WriteGate::check`] always refuses, whatever the grants say.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use crate::ConnectorError;
 use axiom_contracts::ConnectorManifest;
@@ -41,9 +42,17 @@ pub struct WriteGrant {
     pub operation: String,
 }
 
+/// The object and operation a write request performs; the gate matches it against a grant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WriteTarget {
+    pub object: String,
+    pub operation: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct WriteGate {
     grants: BTreeSet<WriteGrant>,
+    manifest: Option<Arc<ConnectorManifest>>,
 }
 
 impl WriteGate {
@@ -62,8 +71,18 @@ impl WriteGate {
         self
     }
 
+    /// The manifest of the connector this gate guards (needed to check that a write is documented).
+    pub fn with_manifest(mut self, manifest: Arc<ConnectorManifest>) -> Self {
+        self.manifest = Some(manifest);
+        self
+    }
+
     pub fn check(&self, manifest: &ConnectorManifest, object: &str, operation: &str) -> Result<(), ConnectorError> {
-        if !Self::compiled() {
+        self.check_with(Self::compiled(), manifest, object, operation)
+    }
+
+    fn check_with(&self, compiled: bool, manifest: &ConnectorManifest, object: &str, operation: &str) -> Result<(), ConnectorError> {
+        if !compiled {
             return Err(ConnectorError::WriteDisabled("write-capability feature is not compiled in".into()));
         }
         if !documents_operation(manifest, object, operation) {
@@ -77,12 +96,23 @@ impl WriteGate {
         }
     }
 
-    /// Guard used by the HTTP client before every request.
-    pub fn guard(&self, access: Access) -> Result<(), ConnectorError> {
+    /// Guard used by the HTTP client before every request. A write must name its object and
+    /// operation, and passes only if [`WriteGate::check`] passes for exactly that pair.
+    pub fn guard(&self, access: Access, target: Option<&WriteTarget>) -> Result<(), ConnectorError> {
+        self.guard_with(Self::compiled(), access, target)
+    }
+
+    fn guard_with(&self, compiled: bool, access: Access, target: Option<&WriteTarget>) -> Result<(), ConnectorError> {
         match access {
             Access::Read => Ok(()),
-            Access::Write if Self::compiled() && !self.grants.is_empty() => Ok(()),
-            Access::Write => Err(ConnectorError::WriteDisabled("connection is read-only".into())),
+            Access::Write => {
+                if !compiled {
+                    return Err(ConnectorError::WriteDisabled("connection is read-only".into()));
+                }
+                let t = target.ok_or_else(|| ConnectorError::WriteDisabled("write request does not name its object and operation".into()))?;
+                let m = self.manifest.as_deref().ok_or_else(|| ConnectorError::WriteDisabled("write gate has no connector manifest".into()))?;
+                self.check_with(compiled, m, &t.object, &t.operation)
+            }
         }
     }
 }
@@ -125,7 +155,26 @@ sources: [{url: "https://support.gainsight.com/docs/company-api-documentation", 
         });
         assert!(!WriteGate::compiled(), "CI must never compile the write path");
         assert!(matches!(gate.check(&m, "Company", "create"), Err(ConnectorError::WriteDisabled(_))));
-        assert!(matches!(gate.guard(Access::Write), Err(ConnectorError::WriteDisabled(_))));
-        assert!(gate.guard(Access::Read).is_ok());
+        let target = WriteTarget { object: "Company".into(), operation: "create".into() };
+        assert!(matches!(gate.guard(Access::Write, Some(&target)), Err(ConnectorError::WriteDisabled(_))));
+        assert!(gate.guard(Access::Read, None).is_ok());
+    }
+
+    #[test]
+    fn a_grant_only_authorises_its_own_object_and_operation() {
+        // Exercises the decision logic as if the feature were compiled (it never is in CI).
+        let m = Arc::new(manifest());
+        let grant = WriteGrant { connector: "gainsight".into(), object: "Company".into(), operation: "create".into() };
+        let gate = WriteGate::read_only().with_grant(grant).with_manifest(m);
+        let t = |o: &str, op: &str| WriteTarget { object: o.into(), operation: op.into() };
+        assert!(gate.guard_with(true, Access::Write, Some(&t("Company", "create"))).is_ok());
+        for (o, op) in [("Company", "delete"), ("Company", "update"), ("Person", "create"), ("company", "create")] {
+            assert!(matches!(gate.guard_with(true, Access::Write, Some(&t(o, op))), Err(ConnectorError::WriteDisabled(_))), "{o}/{op}");
+        }
+        assert!(gate.guard_with(true, Access::Write, None).is_err(), "an unnamed write is refused");
+        let no_manifest =
+            WriteGate::read_only().with_grant(WriteGrant { connector: "gainsight".into(), object: "Company".into(), operation: "create".into() });
+        assert!(no_manifest.guard_with(true, Access::Write, Some(&t("Company", "create"))).is_err());
+        assert!(gate.guard_with(false, Access::Write, Some(&t("Company", "create"))).is_err());
     }
 }
