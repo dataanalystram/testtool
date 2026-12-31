@@ -55,7 +55,7 @@ CREATE TABLE axiom.catalog_assets (
     FOREIGN KEY (tenant_id, source_id) REFERENCES axiom.catalog_sources (tenant_id, id),
     FOREIGN KEY (tenant_id, discovered_from) REFERENCES axiom.catalog_sources (tenant_id, id),
     CHECK (parent_id IS NULL OR parent_id <> id),
-    CHECK ((certification = 'certified') = (certified_by IS NOT NULL AND certified_at IS NOT NULL) OR certification <> 'certified')
+    CHECK (certification <> 'certified' OR (certified_by IS NOT NULL AND certified_at IS NOT NULL))
 );
 CREATE INDEX catalog_assets_parent_idx ON axiom.catalog_assets (tenant_id, parent_id);
 CREATE INDEX catalog_assets_type_idx ON axiom.catalog_assets (tenant_id, asset_type);
