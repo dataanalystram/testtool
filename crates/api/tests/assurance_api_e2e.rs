@@ -248,13 +248,15 @@ async fn assurance_api_is_read_only_authorised_audited_and_honest() {
 
     // AS-009 successful reads are audited as allows in the tenant's chain
     let allow_audits: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'assurance_report' AND decision = 'allow'")
+        sqlx::query_scalar(
+            "SELECT count(*) FROM axiom.audit_events WHERE resource_type IN ('assurance_report', 'assurance_ai_register') AND decision = 'allow'",
+        )
             .fetch_one(&db.admin)
             .await
             .unwrap_or(0);
     record(
         "AS-009-reads-audited",
-        "every authorised read appends an allow audit event (6 reads)",
+        "every authorised read appends an allow audit event (6 reads; the AI register is its own resource type)",
         allow_audits >= 6,
         format!("allow_audits={allow_audits}"),
     );

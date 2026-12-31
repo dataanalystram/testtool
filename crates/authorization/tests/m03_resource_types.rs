@@ -357,7 +357,8 @@ fn m04_automation_and_assurance_grants() {
     let report = res(rt::ASSURANCE_REPORT, c);
     let ai = res(rt::ASSURANCE_AI_REGISTER, c);
     let reads = [Verb::Read, Verb::List].iter().all(|v| allowed(&p, &auditor, *v, &report) && allowed(&p, &auditor, *v, &ai));
-    let no_mfa = [Verb::Read, Verb::List].iter().any(|v| allowed(&p, &auditor_no_mfa, *v, &report) || allowed(&p, &auditor_no_mfa, *v, &ai));
+    let no_mfa =
+        [Verb::Read, Verb::List].iter().any(|v| allowed(&p, &auditor_no_mfa, *v, &report) || allowed(&p, &auditor_no_mfa, *v, &ai));
     let writes: Vec<(&str, Verb)> = rt::ALL
         .iter()
         .flat_map(|t| Verb::ALL.iter().filter(|v| !matches!(v, Verb::Read | Verb::List)).map(move |v| (*t, *v)))
