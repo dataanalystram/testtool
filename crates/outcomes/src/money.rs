@@ -136,7 +136,7 @@ impl Decimal {
     }
 
     /// A JSON number from a metric result: integers exactly; a float only through its shortest
-    /// round-trip decimal text (anything that is not a plain decimal, such as `1e21`, is refused).
+    /// round-trip decimal text (values beyond 24 integer digits are refused).
     pub fn from_json_number(v: &serde_json::Value) -> Option<Decimal> {
         if let Some(i) = v.as_i64() {
             return Some(Decimal::from_int(i));
@@ -247,7 +247,7 @@ mod tests {
         for (s, out) in [("0", "0.000000"), ("12.5", "12.500000"), ("-0.000001", "-0.000001"), ("960", "960.000000")] {
             assert_eq!(Decimal::parse(s).map(|d| d.to_string()), Ok(out.to_string()));
         }
-        for bad in ["", "-", "1.", ".5", "1.1234567", "1e3", "NaN", "+1", "1,0", &"9".repeat(25)] {
+        for bad in ["", "-", "1.", ".5", "1.1234567", "1e3", "NaN", "+1", "1,0", "9999999999999999999999999"] {
             assert!(Decimal::parse(bad).is_err(), "{bad}");
         }
     }
