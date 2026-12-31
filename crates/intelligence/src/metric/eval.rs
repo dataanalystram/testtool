@@ -299,6 +299,8 @@ pub fn evaluate(m: &CompiledMetric, ctx: &Ctx<'_>, version: i32, certified: bool
             let v = match cm.func {
                 AggFn::Count => json!(acc.count),
                 AggFn::CountDistinct => json!(acc.distinct.len()),
+                // A sum over no visible value is unknown, not zero.
+                AggFn::Sum if acc.non_null == 0 => Value::Null,
                 AggFn::Sum if acc.is_dec => Number::from_f64(acc.dec_sum).map_or(Value::Null, Value::Number),
                 AggFn::Sum => match i64::try_from(acc.int_sum) {
                     Ok(v) => json!(v),

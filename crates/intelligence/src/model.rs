@@ -52,28 +52,3 @@ impl PredictionModel for NoModel {
         None
     }
 }
-
-/// Test-only stub: predicts churn for customers with low health. Compiled only in this crate's
-/// tests, so it cannot be selected in any deployment.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct StubModel;
-
-#[cfg(test)]
-impl PredictionModel for StubModel {
-    fn model_id(&self) -> &str {
-        "stub"
-    }
-    fn model_version(&self) -> &str {
-        "test"
-    }
-    fn predict(&self, f: &CustomerFeatures) -> Option<Prediction> {
-        let h = f.health_score?;
-        (h < 50).then(|| Prediction {
-            kind: "churn".into(),
-            probability_bp: 7_000,
-            model_id: self.model_id().into(),
-            model_version: self.model_version().into(),
-        })
-    }
-}
