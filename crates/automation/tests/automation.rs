@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axiom_authorization::{Classification, Subject, SubjectKind, default_policy};
 use axiom_automation::definition::{StepKind, ValidationContext, WorkflowDefinition};
 use axiom_automation::expr::{self, parse};
-use axiom_automation::gate::{FieldLabel, Gate, TriggerInput, gate};
+use axiom_automation::gate::{FieldLabel, Gate, TriggerInput, covers, gate};
 use axiom_automation::runtime::{
     DraftObservation, StepEvent, StepStatus, TriggerOccurrence, backoff_ms, schedule_slot, step_transition, trigger_key,
 };
@@ -295,6 +295,24 @@ fn au_gate_003_manual_inputs_must_be_visible() {
     t.input_objects.insert("customer".into(), Some(object("internal", &[], json!({"health_score": 1}))));
     let Gate::Fire(scope) = gate(&analyst, None, &t) else { panic!("visible") };
     assert_eq!(scope["inputs"]["customer"]["properties"]["health_score"], json!(1));
+}
+
+#[test]
+fn au_gate_004_view_coverage_fails_closed() {
+    // An analyst sees the object with `bank_account` redacted (role field rule); the ontology
+    // admin sees it whole. Results over the admin's view must not be shown to the analyst.
+    let analyst = sec(human(&[], &["analyst"], Classification::Confidential));
+    let admin = sec(human(&[], &["ontology_admin"], Classification::Confidential));
+    let mut t = TriggerInput { kind: "manual".into(), ..TriggerInput::default() };
+    t.input_objects.insert("customer".into(), Some(object("internal", &[], json!({"health_score": 1, "bank_account": 7}))));
+    let (Gate::Fire(a), Gate::Fire(o)) = (gate(&analyst, None, &t), gate(&admin, None, &t)) else { panic!("visible to both") };
+    assert!(a["inputs"]["customer"]["properties"].get("bank_account").is_none(), "redacted for the analyst");
+    assert!(!covers(&a, &o), "the analyst's view does not cover the admin's");
+    assert!(covers(&o, &a), "the admin's view covers the analyst's");
+    assert!(covers(&o, &o) && covers(&a, &a));
+    assert!(!covers(&json!({"x": [1, 2]}), &json!({"x": [1]})), "arrays must be equal");
+    assert!(!covers(&json!({"x": 1}), &json!({"x": 2})));
+    assert!(!covers(&json!({}), &json!({"x": null})), "a missing key is not covered, even for null");
 }
 
 const MARKS: [&str; 3] = ["finance", "hr", "legal"];

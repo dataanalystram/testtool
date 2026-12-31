@@ -120,3 +120,16 @@ pub fn event_labels(def: &OntologyDefinition, event_type: &str) -> BTreeMap<Stri
         .map(|et| et.payload.iter().map(|p| (p.api_name.clone(), FieldLabel::from_property(p))).collect())
         .unwrap_or_default()
 }
+
+/// Whether a reader's gated scope `caller` contains everything the workflow principal's gated
+/// scope `principal` contains, with the same values (objects: every key of `principal` is present
+/// in `caller` and covered recursively; any other value, arrays included, must be equal). Used to
+/// decide whether results computed over the principal's view (condition and branch outcomes,
+/// refusal reasons, labels) may be shown to the reader: when it does not hold, those results could
+/// carry information the reader cannot see, so they are withheld. Fails closed on any difference.
+pub fn covers(caller: &Value, principal: &Value) -> bool {
+    match (caller, principal) {
+        (Value::Object(c), Value::Object(p)) => p.iter().all(|(k, pv)| c.get(k).is_some_and(|cv| covers(cv, pv))),
+        (c, p) => c == p,
+    }
+}
