@@ -28,6 +28,7 @@ use axiom_ontology::security::{LinkRecord, ObjectRecord, VisibleObject};
 use axiom_ontology::traverse::GraphBackend;
 
 /// The PostgreSQL ontology store / graph over one tenant-bound connection.
+#[derive(Debug)]
 pub struct PgGraph<'c> {
     conn: &'c mut PgConnection,
 }
