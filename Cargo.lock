@@ -723,7 +723,6 @@ dependencies = [
  "async-trait",
  "axiom-cloud-local",
  "axiom-config",
- "axiom-connector-sdk",
  "axiom-contracts",
  "axiom-events",
  "axiom-tenancy",

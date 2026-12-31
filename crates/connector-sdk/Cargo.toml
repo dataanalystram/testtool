@@ -49,8 +49,6 @@ wiremock = "0.6"
 axiom-testkit = { workspace = true }
 axiom-cloud-local = { workspace = true }
 sqlx = { workspace = true }
-# Integration tests use the in-memory doubles (dev only; never in the production graph).
-axiom-connector-sdk = { path = ".", features = ["test-impls"] }
 
 [lints]
 workspace = true
