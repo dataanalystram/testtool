@@ -856,6 +856,7 @@ name = "axiom-intelligence"
 version = "0.1.0"
 dependencies = [
  "axiom-authorization",
+ "axiom-evidence",
  "axiom-ontology",
  "axiom-ontology-store-pg",
  "chrono",

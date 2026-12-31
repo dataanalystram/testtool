@@ -754,14 +754,19 @@ fn benchmark_full_analysis_14k_objects() {
     let a = calc::analyse(&ctx, &NoModel).unwrap();
     let feed = insights(&a, None);
     let elapsed = started.elapsed();
-    println!(
-        "benchmark: objects={} links={} exposed={} insights={} elapsed_ms={}",
+    let msg = format!(
+        "objects={} links={} exposed={} insights={} elapsed_ms={}",
         s.len(),
         s.link_count(),
         a.exposure.len(),
         feed.len(),
         elapsed.as_millis()
     );
+    axiom_evidence::Evidence::new("intelligence-m4-engine", "IE-BENCH-001-full-analysis-14k")
+        .controls(&["DIRECTIVE-M4-BENCHMARK"])
+        .expected("secure snapshot + full analysis + insights over 14,000 objects / 12,000 links (debug build, shared runner) < 60 s")
+        .outcome(elapsed.as_secs() < 60, msg.clone());
+    println!("benchmark: {msg}");
     assert_eq!(s.len(), 14_000);
     assert_eq!(s.link_count(), 12_000);
     assert!(elapsed.as_secs() < 60, "analysis took {elapsed:?}");

@@ -21,6 +21,7 @@ hex = { workspace = true }
 [dev-dependencies]
 axiom-authorization = { workspace = true }
 axiom-ontology-store-pg = { workspace = true }
+axiom-evidence = { workspace = true }
 proptest = { workspace = true }
 
 [lints]
