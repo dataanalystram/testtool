@@ -74,16 +74,14 @@ async fn run_migrations(env: &EnvSnapshot, cfg: &AppConfig, rt: &Runtime) -> Exi
             return ExitCode::from(EXIT_CONFIG);
         }
     };
-    match migrate::run(&pool, Duration::from_secs(lock_wait)).await {
+    // Schema changes and the binding-key / deployment-identity install happen under ONE advisory
+    // lock (M0.5): a concurrent runner waits for both.
+    match migrate::run_and_configure(&pool, Duration::from_secs(lock_wait), rt).await {
         Ok(r) => tracing::info!(applied_now = ?r.applied_now, total = r.total, "migrations complete"),
         Err(e) => {
-            tracing::error!(error = %e, "migration refused or failed");
+            tracing::error!(error = %e, "migration or deployment configuration refused or failed");
             return ExitCode::from(EXIT_RUNTIME);
         }
-    }
-    if let Err(e) = migrate::configure_deployment(&pool, rt).await {
-        tracing::error!(error = %e, "installing the binding key / deployment identity failed");
-        return ExitCode::from(EXIT_RUNTIME);
     }
     tracing::info!(deployment = %rt.deployment_id, isolation = rt.isolation.as_str(), key_id = %rt.binding_key_id, "deployment identity configured");
     pool.close().await;

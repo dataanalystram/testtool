@@ -97,6 +97,18 @@ pub struct MigrateReport {
 /// Apply pending migrations under the advisory lock. `pool` must connect as the migration role
 /// with `search_path=axiom`.
 pub async fn run(pool: &PgPool, lock_wait: Duration) -> Result<MigrateReport, MigrateError> {
+    run_locked(pool, lock_wait, None).await
+}
+
+/// As [`run`], then install the tenant-binding key and the deployment identity
+/// ([`configure_deployment`]) on the lock-holding session BEFORE the advisory lock is released, so
+/// two concurrent runners (e.g. an overlapping upgrade) can never interleave a schema change with
+/// a key or identity install (M0.5).
+pub async fn run_and_configure(pool: &PgPool, lock_wait: Duration, rt: &crate::settings::Runtime) -> Result<MigrateReport, MigrateError> {
+    run_locked(pool, lock_wait, Some(rt)).await
+}
+
+async fn run_locked(pool: &PgPool, lock_wait: Duration, rt: Option<&crate::settings::Runtime>) -> Result<MigrateReport, MigrateError> {
     let mut lock_conn = pool.acquire().await.map_err(db)?.detach();
     let started = Instant::now();
     loop {
@@ -118,6 +130,9 @@ pub async fn run(pool: &PgPool, lock_wait: Duration) -> Result<MigrateReport, Mi
         MIGRATOR.run(pool).await.map_err(db)?;
         let after = schema_state(&mut lock_conn).await?;
         preflight(&after)?;
+        if let Some(rt) = rt {
+            configure_deployment(&mut lock_conn, rt).await?;
+        }
         Ok(MigrateReport { applied_now: pending, total: after.applied.len() })
     }
     .await;
@@ -126,18 +141,19 @@ pub async fn run(pool: &PgPool, lock_wait: Duration) -> Result<MigrateReport, Mi
     outcome
 }
 
-/// Install the tenant-binding key and the deployment identity (migration role; idempotent).
-pub async fn configure_deployment(pool: &PgPool, rt: &crate::settings::Runtime) -> Result<(), MigrateError> {
+/// Install the tenant-binding key and the deployment identity (migration role; idempotent). Runs on
+/// the session holding [`MIGRATION_LOCK`] (see [`run_and_configure`]).
+pub async fn configure_deployment(conn: &mut PgConnection, rt: &crate::settings::Runtime) -> Result<(), MigrateError> {
     sqlx::query("SELECT axiom.install_binding_key($1, $2)")
         .bind(&rt.binding_key_id)
         .bind(rt.binding_key())
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(db)?;
     sqlx::query("SELECT axiom.configure_deployment($1, $2, 300)")
         .bind(&rt.deployment_id)
         .bind(rt.isolation.as_str())
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(db)?;
     Ok(())
