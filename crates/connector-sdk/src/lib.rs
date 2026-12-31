@@ -5,6 +5,8 @@
 //! * [`auth`]: API-key header, HTTP Basic, bearer token, OAuth 2.0 client credentials and
 //!   OAuth 2.0 JWT bearer (RFC 7523). Configuration holds only **secret names**; secret values
 //!   come from an [`axiom_contracts::cloud::SecretProvider`] at call time and are never logged.
+//! * [`egress`]: SSRF guard for every outbound request (https only outside local profiles,
+//!   internal / metadata / private destinations refused at connect time via a guarded resolver).
 //! * [`http`]: one HTTP client per connection with authentication, a token-bucket
 //!   [`ratelimit`] limiter, `Retry-After` handling, jittered exponential [`retry`] and a
 //!   read-only guard ([`write_gate`]).
@@ -26,6 +28,7 @@
 
 pub mod auth;
 pub mod connector;
+pub mod egress;
 pub mod error;
 pub mod http;
 pub mod idempotency;

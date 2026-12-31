@@ -34,6 +34,8 @@ pub enum ConnectorError {
     Outbox(String),
     #[error("source database error: {0}")]
     Source(String),
+    #[error("egress refused: {0}")]
+    Egress(String),
 }
 
 impl ConnectorError {
@@ -77,7 +79,7 @@ impl ConnectorError {
         let (status, code) = match self {
             ConnectorError::Config(_) | ConnectorError::Manifest(_) => (400, codes::VALIDATION_FAILED),
             ConnectorError::Webhook(_) | ConnectorError::Auth(_) => (401, codes::UNAUTHENTICATED),
-            ConnectorError::WriteDisabled(_) => (403, codes::FORBIDDEN),
+            ConnectorError::WriteDisabled(_) | ConnectorError::Egress(_) => (403, codes::FORBIDDEN),
             ConnectorError::RateLimited { .. } => (429, codes::RATE_LIMITED),
             ConnectorError::Drift(_) => (409, codes::CONFLICT),
             ConnectorError::Http { .. } | ConnectorError::Transport(_) | ConnectorError::Source(_) | ConnectorError::Secret(_) => {
