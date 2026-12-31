@@ -793,7 +793,7 @@ async fn relink(
     recs: &BTreeMap<Uuid, ObjectRecord>,
     live: &BTreeMap<Uuid, bool>,
     tenant: Uuid,
-    allow: &dyn Fn(Verb, &Resource) -> Result<(), StoreError>,
+    allow: &(dyn Fn(Verb, &Resource) -> Result<(), StoreError> + Sync),
     draft_id: Uuid,
     link_type: &str,
     source: Uuid,
