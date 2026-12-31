@@ -32,7 +32,16 @@
         "name": "axiom-ontology-admin"
       },
       {
-        "name": "axiom-marking-finance"
+        "name": "axiom-marking-finance",
+        "description": "Legacy pre-OD-10 role name; confers NO marking in production builds (markings come from /axiom-markings/<m> groups). Kept so older test realms still import."
+      },
+      {
+        "name": "axiom-data-steward",
+        "description": "Catalog curation (catalog_asset CRUD) and metric certification"
+      },
+      {
+        "name": "axiom-finance-approver",
+        "description": "Outcome contract approval and value-ledger certification (MFA required)"
       }
     ]
   },
@@ -60,6 +69,14 @@
           "0193f5a0-0000-7000-8000-0000000c0570"
         ]
       }
+    },
+    {
+      "name": "axiom-markings",
+      "subGroups": [
+        {
+          "name": "finance"
+        }
+      ]
     }
   ],
   "clients": [
@@ -117,6 +134,20 @@
             "multivalued": "false",
             "aggregate.attrs": "false"
           }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "true",
+            "claim.name": "groups",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     },
@@ -166,6 +197,20 @@
             "introspection.token.claim": "true",
             "multivalued": "false",
             "aggregate.attrs": "false"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "true",
+            "claim.name": "groups",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
           }
         }
       ]
@@ -354,11 +399,11 @@
       "firstName": "Fiona",
       "lastName": "Synthetic",
       "groups": [
-        "/tenant-alpha"
+        "/tenant-alpha",
+        "/axiom-markings/finance"
       ],
       "realmRoles": [
-        "axiom-analyst",
-        "axiom-marking-finance"
+        "axiom-analyst"
       ],
       "credentials": [
         {
