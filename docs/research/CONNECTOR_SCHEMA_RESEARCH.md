@@ -2,7 +2,7 @@
 
 Reviewed 2026-12-30. Machine-readable outputs:
 - `schemas/connectors/manifest.schema.json` — capability manifest (JSON Schema 2020-12) covering every item in directive §10: auth, API versions, permissions, objects, schema/property/association discovery, read/write/config operations, pagination, rate limits, webhooks, incremental sync, deletion, retries, idempotency, limitations, sources. `default_mode` is fixed to `read_only`; every write operation carries `requires_write_grant`.
-- `schemas/connectors/manifests/{gainsight,salesforce,hubspot}.yaml` — validated against the schema (jsonschema Draft 2020-12, 0 errors).
+- `connectors/manifests/*.yaml` — one capability manifest per built-in connector (files, gainsight, hubspot, openapi, postgres, salesforce, skilljar), validated against the schema by `crates/connectors-builtin/tests/manifests.rs`. The original research drafts that lived in `schemas/connectors/manifests/` were superseded by these (see the README left there).
 - `schemas/connectors/gainsight/{company,person,company_person,relationship,cta}.json` — vendor source schemas, only documented fields, each with `x-verification` and `x-source`; unknowns listed in `x-unknowns`.
 
 Verification levels: **verified** = read on the cited official page this run or in run 1; **excerpt_only** = seen in a search excerpt of the official page, not opened; **unverified** = our assumption. Nothing is invented: where a path or field is not documented it is left out.

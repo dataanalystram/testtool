@@ -1,0 +1,6 @@
+{"results": [
+ {"name": "name", "label": "Company name", "type": "string", "fieldType": "text", "groupName": "companyinformation", "hubspotDefined": true, "calculated": false},
+ {"name": "hs_object_id", "label": "Record ID", "type": "number", "fieldType": "number", "groupName": "companyinformation", "hubspotDefined": true, "calculated": false},
+ {"name": "hs_lastmodifieddate", "label": "Last Modified Date", "type": "datetime", "fieldType": "date", "groupName": "companyinformation", "hubspotDefined": true, "calculated": false},
+ {"name": "synthetic_tier", "label": "Synthetic tier", "type": "enumeration", "fieldType": "select", "groupName": "companyinformation", "hubspotDefined": false, "options": [{"label": "Gold", "value": "gold"}]}
+]}

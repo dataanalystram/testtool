@@ -1,0 +1,5 @@
+{"totalSize": 3, "done": false, "nextRecordsUrl": "/services/data/v62.0/query/01gSYNTHETIC0001-2000",
+ "records": [
+  {"attributes": {"type": "Account", "url": "/services/data/v62.0/sobjects/Account/001SYNTHETIC0001AAA"}, "Id": "001SYNTHETIC0001AAA", "Name": "Example Alpha Ltd", "ParentId": null, "Synthetic_Tier__c": "Gold", "SystemModstamp": "2026-11-01T10:00:00.000+0000"},
+  {"attributes": {"type": "Account", "url": "/services/data/v62.0/sobjects/Account/001SYNTHETIC0002AAA"}, "Id": "001SYNTHETIC0002AAA", "Name": "Example Beta Ltd", "ParentId": "001SYNTHETIC0001AAA", "Synthetic_Tier__c": null, "SystemModstamp": "2026-11-02T10:00:00.000+0000"}
+ ]}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://axiom.wigmoreit.com/schemas/connectors/manifest.schema.json",
+  "$id": "https://schemas.axiom.invalid/connectors/manifest.schema.json",
   "title": "Axiom connector capability manifest",
   "description": "One manifest per connector and API version (directive \u00a710). Every capability states its verification status and source. Read-only is the default; write capabilities are disabled until a tenant grants them explicitly.",
   "type": "object",

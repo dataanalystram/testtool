@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://axiom.wigmoreit.com/schemas/connectors/gainsight/relationship.json",
+  "$id": "https://schemas.axiom.invalid/connectors/gainsight/relationship.json",
   "title": "Gainsight Relationship",
   "description": "Gainsight reference schema from public docs (reviewed 2026-12-30). Tenant schemas differ: discover via describe before use. Field keys are display names from docs unless marked as API names.",
   "type": "object",
