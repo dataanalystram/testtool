@@ -84,6 +84,16 @@ claim + complete each in its own tenant-bound transaction (binding token, RLS, p
 the real path), 1 / 4 / 8 concurrent workers, PostgreSQL 18 service container on a GitHub-hosted
 `ubuntu-24.04` runner. Every job must be processed exactly once (asserted).
 
-Results: recorded from the CI run linked in `work/coord/WS_G_STATUS.md` / the PR body
-(`AG-PG-012-queue-benchmark` evidence line). These are single-runner numbers for comparison only,
-not a capacity claim.
+Results (one CI run, `ci-stage-a` run 52909043193, branch head 4fbad91, evidence file
+`evidence-out/agents-pg-20261231T053328Z.jsonl` in artifact `evidence-stage-a`, test status pass):
+
+| Concurrent workers | Jobs | Wall time (s) | Jobs/s |
+|---:|---:|---:|---:|
+| 1 | 1,500 | 12.187 | 123.1 |
+| 4 | 1,500 | 4.915 | 305.2 |
+| 8 | 1,500 | 3.327 | 450.8 |
+
+Every job was processed exactly once in each round (asserted). These are single-run numbers on a
+shared 2-vCPU GitHub-hosted runner with PostgreSQL in a service container on the same host; they
+vary between runs and are for comparison only, not a capacity claim. Temporal was not benchmarked
+(no Temporal cluster was run), so there is no like-for-like comparison yet.
