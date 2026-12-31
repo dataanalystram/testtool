@@ -951,12 +951,16 @@ async fn demo_e2e_18_business_scenario() {
         &did,
     )
     .await;
+    // A trigger-started run is audited as `create` (service principal) and `complete`; the
+    // insights of the other exposed customers are audited as `trigger_condition_false`.
     let run_audit = count(
         &db,
-        "SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'workflow_run' AND action IN ('start', 'complete') AND tenant_id = $1::uuid",
-        T_ALPHA,
+        "SELECT count(DISTINCT action) FROM axiom.audit_events WHERE resource_id = $1 AND action IN ('create', 'complete')",
+        &run_id,
     )
     .await;
+    let cond_false =
+        count(&db, "SELECT count(*) FROM axiom.audit_events WHERE resource_id = $1 AND action = 'trigger_condition_false'", WORKFLOW).await;
     let denials = count(
         &db,
         "SELECT count(*) FROM axiom.audit_events WHERE resource_type = 'agent_draft' AND decision = 'deny' AND tenant_id = $1::uuid",
@@ -972,12 +976,13 @@ async fn demo_e2e_18_business_scenario() {
     let ev = events.first().cloned().unwrap_or(Value::Null);
     record(
         "DEMO-18-10-governed-execution-audit-outbox",
-        "the M5 worker executes the approved draft once; the run succeeds; the invoice is now paid; the approval is audited with its approval reference, the run start/complete are audited, the refused decisions are audited as denials; exactly one outcomes.action_taken event (source automation, completed, approval_ref, the invoice as target, the insight id) is in the outbox",
+        "the M5 worker executes the approved draft once; the run succeeds; the invoice is now paid; the approval is audited with its approval reference, the trigger-started run's create and complete are audited, the other customers' insights are audited as trigger_condition_false, the refused decisions are audited as denials; exactly one outcomes.action_taken event (source automation, completed, approval_ref, the invoice as target, the insight id) is in the outbox",
         exec.iter().any(|p| matches!(p, Processed::Executed { .. }))
             && done.body["status"] == json!("succeeded")
             && paid_after == Some(true)
             && approved_audit >= 1
-            && run_audit >= 2
+            && run_audit == 2
+            && cond_false >= 1
             && denials >= 1
             && events.len() == 1
             && ev["source"] == json!("automation")
@@ -986,7 +991,7 @@ async fn demo_e2e_18_business_scenario() {
             && ev["targets"].as_array().is_some_and(|t| t.contains(&json!(invoice)))
             && s(&ev["insight_id"]) == insight_id,
         format!(
-            "exec={exec:?} run={} paid_after={paid_after:?} approved_audit={approved_audit} run_audit={run_audit} denials={denials} events={events:?}",
+            "exec={exec:?} run={} paid_after={paid_after:?} approved_audit={approved_audit} run_audit={run_audit} cond_false={cond_false} denials={denials} events={events:?}",
             done.body["status"]
         ),
     );
