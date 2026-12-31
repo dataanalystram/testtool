@@ -135,7 +135,7 @@ fn event(key: &str, outcome: &str, rec: Option<Uuid>, insight: Option<String>) -
         insight_id: insight,
         targets: vec![],
         evidence: vec![],
-        markings: Default::default(),
+        markings: ["finance".to_string()].into_iter().collect(),
         approval_ref: None,
     }
 }
@@ -403,9 +403,50 @@ async fn outcomes_end_to_end_on_postgres() {
     let unapproved = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 2, today()).await;
     tx.rollback().await.unwrap();
     let mut tx = tx_as(&db, t, "olga", false).await;
-    let fee = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 1, today()).await.unwrap();
-    let est = ledger::record_estimated(tx.conn(), &olga, "reduce_overdue_eur", None, today()).await.unwrap();
+    let fee = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 1, Some("fee-run-1")).await.unwrap();
+    let est = ledger::record_estimated(tx.conn(), &olga, "reduce_overdue_eur", None, today(), Some("est-run-1")).await.unwrap();
     tx.commit().await.unwrap();
+    // Idempotency: a retry with the same key returns the same entry; a second record of the
+    // same billing period / estimate (no key, another key, another author) is 409; the same key
+    // on a different request is 409; the database refuses a direct duplicate insert (23505).
+    let mut tx = tx_as(&db, t, "olga", false).await;
+    let fee_replay = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 1, Some("fee-run-1")).await.unwrap();
+    let fee_dup = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 1, None).await;
+    let fee_dup_key = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_fee", 1, Some("fee-run-2")).await;
+    let est_dup = ledger::record_estimated(tx.conn(), &olga, "reduce_overdue_eur", None, today(), None).await;
+    let key_other = ledger::record_estimated(tx.conn(), &olga, "reduce_overdue_eur", None, today(), Some("fee-run-1")).await;
+    tx.rollback().await.unwrap();
+    let mut tx = tx_as(&db, t, "fiona", false).await;
+    let fiona_dup = ledger::record_contracted(tx.conn(), &fiona, "overdue_recovery_fee", 1, Some("fee-run-1")).await;
+    tx.rollback().await.unwrap();
+    let mut tx = tx_as(&db, t, "olga", false).await;
+    let raw_dup = sqlx::query(
+        "INSERT INTO axiom.value_ledger (kind, outcome_name, outcome_version, contract_name, contract_version, currency, amount, label, basis, clearance, created_by)
+         VALUES ('contracted', 'reduce_overdue_eur', 1, 'overdue_recovery_fee', 1, 'EUR', 1, 'DERIVED', '{}'::jsonb, 'confidential', 'olga')",
+    )
+    .execute(tx.conn())
+    .await;
+    tx.rollback().await.unwrap();
+    let ok = fee_replay.entry.id == fee.entry.id
+        && fee.created
+        && !fee_replay.created
+        && matches!(fee_dup, Err(Error::Conflict(_)))
+        && matches!(fee_dup_key, Err(Error::Conflict(_)))
+        && matches!(est_dup, Err(Error::Conflict(_)))
+        && matches!(key_other, Err(Error::Conflict(_)))
+        && matches!(fiona_dup, Err(Error::Conflict(_)))
+        && code(&raw_dup).as_deref() == Some("23505");
+    record(
+        "OP-008-ledger-idempotency",
+        "same key replays the same entry (created=false); a second contracted record of the billing period (no key / new key / other author) 409; second estimate 409; same key on a different request 409; direct duplicate INSERT refused by the slot guard 23505",
+        ok,
+        format!(
+            "replay_same={} fee_dup={fee_dup:?} fee_dup_key={fee_dup_key:?} est_dup={est_dup:?} key_other={key_other:?} fiona={fiona_dup:?} raw={:?}",
+            fee_replay.entry.id == fee.entry.id,
+            code(&raw_dup)
+        ),
+    );
+    let (fee, est) = (fee.entry, est.entry);
     let mut tx = tx_as(&db, t, "olga", false).await;
     let forged_fee = sqlx::query(
         "INSERT INTO axiom.value_ledger (kind, outcome_name, outcome_version, contract_name, contract_version, currency, amount, label, basis, clearance, created_by)
@@ -435,10 +476,36 @@ async fn outcomes_end_to_end_on_postgres() {
         imm.push(code(&r));
         tx.rollback().await.unwrap();
     }
-    let mut tx = tx_as(&db, t, "olga", false).await;
-    let rev = ledger::reverse(tx.conn(), &olga, fee.id, "billing correction (synthetic)").await.unwrap();
-    let rev_again = ledger::reverse(tx.conn(), &olga, fee.id, "again").await;
+    // Reversal: never by the author; a certified entry needs MFA (application AND database).
+    let mut tx = tx_as(&db, t, "olga", true).await;
+    let rev_author = ledger::reverse(tx.conn(), &olga_mfa, fee.id, "author tries (synthetic)").await;
+    tx.rollback().await.unwrap();
+    let mut tx = tx_as(&db, t, "fiona", false).await;
+    let rev_nomfa = ledger::reverse(tx.conn(), &fiona, fee.id, "no MFA (synthetic)").await;
+    tx.rollback().await.unwrap();
+    let mut tx = tx_as(&db, t, "olga", true).await;
+    let rev_author_db = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO axiom.value_ledger (kind, outcome_name, outcome_version, contract_name, contract_version, currency, amount, label, basis, markings, clearance, reverses, created_by)
+         SELECT 'reversal', outcome_name, outcome_version, contract_name, contract_version, currency, -amount, label, '{{}}'::jsonb, markings, clearance, id, 'olga'
+         FROM axiom.value_ledger WHERE id = '{}'",
+        fee.id
+    )))
+    .execute(tx.conn())
+    .await;
+    tx.rollback().await.unwrap();
+    let mut tx = tx_as(&db, t, "carol", true).await;
+    let rev = ledger::reverse(tx.conn(), &carol, fee.id, "billing correction (synthetic)").await.unwrap();
+    let rev_again = ledger::reverse(tx.conn(), &carol, fee.id, "again").await;
     tx.commit().await.unwrap();
+    let sod_ok = matches!(rev_author, Err(Error::Forbidden(_)))
+        && matches!(rev_nomfa, Err(Error::Forbidden(_)))
+        && code(&rev_author_db).as_deref() == Some("42501");
+    record(
+        "OP-009-reversal-separation-of-duties",
+        "the author cannot reverse (403, and 42501 in the database); a certified entry cannot be reversed without MFA (403); carol (not the author, MFA) reverses",
+        sod_ok,
+        format!("author={rev_author:?} nomfa={rev_nomfa:?} db={:?}", code(&rev_author_db)),
+    );
     let mut tx = tx_as(&db, t, "fiona", false).await;
     let totals = ledger::totals(tx.conn(), &fiona, None).await.unwrap();
     tx.rollback().await.unwrap();
@@ -560,6 +627,102 @@ async fn outcomes_end_to_end_on_postgres() {
             b_get.is_some(),
             b_contract.is_some(),
             b_entry.is_some()
+        ),
+    );
+
+    // OP-010 back-dating, outcome visibility and markings on action ingestion; billing period
+    // and base fee on the contracted basis.
+    let mut tx = tx_as(&db, t, "olga", false).await;
+    let mut old = event("backdated-8d", "reduce_overdue_eur", None, None);
+    old.occurred_at = Utc::now() - Duration::days(8);
+    let too_old = actions::ingest(tx.conn(), &olga, &old, Utc::now()).await;
+    let mut pre = event("before-window", "reduce_overdue_eur", None, None);
+    pre.occurred_at = Utc::now() - Duration::days(3);
+    let pre_window = actions::ingest(tx.conn(), &olga, &pre, Utc::now()).await;
+    let mut unmarked = event("unmarked", "reduce_overdue_eur", None, None);
+    unmarked.markings.clear();
+    let unmarked = actions::ingest(tx.conn(), &olga, &unmarked, Utc::now()).await;
+    let unknown = actions::ingest(tx.conn(), &olga, &event("unknown-outcome", "no_such_outcome", None, None), Utc::now()).await;
+    tx.rollback().await.unwrap();
+    let mut tx = tx_as(&db, t, "alice", false).await;
+    let mut hid = event("hidden-outcome", "reduce_overdue_eur", None, None);
+    hid.markings.clear();
+    let hidden = actions::ingest(tx.conn(), &alice, &hid, Utc::now()).await;
+    tx.rollback().await.unwrap();
+    // The database bounds back-dating against a server-set recorded_at (a forged recorded_at is
+    // overwritten, so the 8-day-old row violates the CHECK).
+    let mut tx = tx_as(&db, t, "olga", false).await;
+    let raw_old = sqlx::query(
+        "INSERT INTO axiom.outcome_actions (event_id, idempotency_key, event, action_type, source, status, occurred_at, outcome_name,
+             markings, clearance, reported_by, recorded_at)
+         VALUES ($1, 'raw-old', $2, 'open_exposure_review', 'agent', 'completed', $3, 'reduce_overdue_eur', ARRAY['finance'], 'internal', 'olga', $3)",
+    )
+    .bind(old.event_id)
+    .bind(serde_json::to_value(&old).unwrap())
+    .bind(old.occurred_at)
+    .execute(tx.conn())
+    .await;
+    tx.rollback().await.unwrap();
+    // An attested action 3 days back (inside the 7-day bound, admitted directly) moves the
+    // outcome's intervention instant, but lies outside the contract's billing period, so the
+    // contracted basis ignores it.
+    let mut tx = tx_as(&db, t, "olga", false).await;
+    sqlx::query(
+        "INSERT INTO axiom.outcome_actions (event_id, idempotency_key, event, action_type, source, status, occurred_at, outcome_name,
+             markings, clearance, reported_by)
+         VALUES ($1, 'raw-3d', $2, 'open_exposure_review', 'agent', 'completed', $3, 'reduce_overdue_eur', ARRAY['finance'], 'internal', 'olga')",
+    )
+    .bind(pre.event_id)
+    .bind(serde_json::to_value(&pre).unwrap())
+    .bind(pre.occurred_at)
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    let mut base = contract("overdue_recovery_base");
+    base["base_fee"] = json!("100");
+    let base_c = contracts::save(tx.conn(), &olga, base.to_string().as_bytes()).await.unwrap();
+    let mut future = contract("overdue_recovery_next");
+    future["billing_period"] = json!({"start": day(1), "end": day(90)});
+    contracts::save(tx.conn(), &olga, future.to_string().as_bytes()).await.unwrap();
+    let mut usd = contract("overdue_recovery_usd");
+    usd["currency"] = json!("USD");
+    let usd = contracts::save(tx.conn(), &olga, usd.to_string().as_bytes()).await;
+    let mut float_cap = contract("overdue_recovery_cap");
+    float_cap["cap"] = json!("5000.123");
+    let sub_cent = contracts::save(tx.conn(), &olga, float_cap.to_string().as_bytes()).await;
+    tx.commit().await.unwrap();
+    let mut tx = tx_as(&db, t, "carol", true).await;
+    contracts::approve(tx.conn(), &carol, "overdue_recovery_base", 1).await.unwrap();
+    contracts::approve(tx.conn(), &carol, "overdue_recovery_next", 1).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = tx_as(&db, t, "olga", false).await;
+    let general = analysis::report(tx.conn(), &olga, "reduce_overdue_eur", None, today()).await.unwrap().unwrap();
+    let base_fee = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_base", 1, None).await;
+    let next = ledger::record_contracted(tx.conn(), &olga, "overdue_recovery_next", 1, None).await;
+    tx.commit().await.unwrap();
+    let base_amount = base_fee.as_ref().map(|r| r.entry.amount.to_string()).unwrap_or_default();
+    let base_basis_t0 = base_fee.as_ref().ok().and_then(|r| r.entry.basis["attribution"]["intervention_at"].as_str().map(str::to_string));
+    let ok = matches!(&too_old, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "occurred_at"))
+        && matches!(&pre_window, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "occurred_at"))
+        && matches!(&unmarked, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "markings"))
+        && matches!(&unknown, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "outcome"))
+        && matches!(&hidden, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "outcome"))
+        && code(&raw_old).as_deref() == Some("23514")
+        && general.attribution.intervention_at.map(|t| t.date_naive()) == Some(pre.occurred_at.date_naive())
+        && base_c.spec.base_fee.to_string() == "100.000000"
+        && base_amount == "1060.000000"
+        && base_basis_t0.is_some_and(|s| !s.starts_with(&pre.occurred_at.date_naive().to_string()))
+        && matches!(next, Err(Error::Unprocessable(_)))
+        && matches!(&usd, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "currency"))
+        && matches!(&sub_cent, Err(Error::Invalid(i)) if i.iter().any(|x| x.path == "cap"));
+    record(
+        "OP-010-backdating-period-base-fee",
+        "ingest refuses occurred_at 8 days back, before the measurement window, without the outcome's markings, an unknown outcome and (for alice) a hidden outcome (422); a raw 8-day-old row violates the CHECK against the server-set recorded_at (23514); a 3-day-old attested action moves the general intervention instant but not the billing-period basis: base 100.00 + 960.00 = 1060.000000 EUR; a contract whose billing period has no data records nothing (422); USD contract on a EUR KPI and a sub-cent cap refused (422)",
+        ok,
+        format!(
+            "too_old={too_old:?} pre={pre_window:?} unmarked={unmarked:?} unknown={unknown:?} hidden={hidden:?} raw_old={:?} general_t0={:?} base={base_amount} base_t0={base_basis_t0:?} next={next:?} usd={usd:?} cap={sub_cent:?}",
+            code(&raw_old),
+            general.attribution.intervention_at
         ),
     );
 }
