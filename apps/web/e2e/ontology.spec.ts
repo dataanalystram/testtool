@@ -9,6 +9,8 @@ import { captureBearer, clientNav, expectAccessible, setTheme, signIn, snap, wat
 test.describe.configure({ mode: "serial" });
 
 const API = "/api/v1";
+/** The customer (not the organisation of the same name): option text is "<title><type label>". */
+const CUSTOMER_N = /Customer November \(synthetic\)\s*Customer\b/;
 let invoiceId = "";
 
 /** Collect JSON bodies of the app's own API responses (what the browser actually received). */
@@ -83,9 +85,10 @@ test("analyst: explorer search over visible values, preview split, source eviden
   invoiceId = (await preview.getAttribute("data-object-id")) ?? "";
   expect(invoiceId).toMatch(/^[0-9a-f-]{36}$/);
 
+  await page.getByTestId("explorer-search").fill("");
+  await clientNav(page, "/ontology/entities?type=customer");
   await page.getByTestId("explorer-search").fill("Customer November");
-  await expect(page.getByTestId("type-suggestions").or(page.getByTestId("results"))).toBeVisible();
-  await page.getByTestId("result-row").filter({ hasText: "Customer November" }).first().click();
+  await page.getByTestId("result-row").filter({ hasText: CUSTOMER_N }).first().click();
   await expect(page.getByTestId("object-properties")).toContainText("health_score");
   await expectAccessible(page, "entity explorer preview");
   await snap(page, info, "ont-03-explorer-preview-light");
@@ -112,7 +115,7 @@ test("analyst: knowledge graph opens one hop, expands, caps expand-all, shows li
   const problems = watchPage(page);
   await signIn(page, "analyst");
   await clientNav(page, "/ontology/graph");
-  await pickFocus(page, "graph-focus-picker", "Customer November", /Customer November/);
+  await pickFocus(page, "graph-focus-picker", "Customer November", CUSTOMER_N);
   await expect(page.getByTestId("cytoscape-graph")).toBeVisible();
   await expect(page.getByTestId("graph-stats")).toContainText("objects");
   const before = await page.getByTestId("node-row").count();
@@ -143,7 +146,7 @@ test("analyst: path finder connects a customer to a contributing project", async
   const problems = watchPage(page);
   await signIn(page, "analyst");
   await clientNav(page, "/ontology/path");
-  await pickFocus(page, "path-from", "Customer November", /Customer November/);
+  await pickFocus(page, "path-from", "Customer November", CUSTOMER_N);
   await pickFocus(page, "path-to", "data migration", /data migration/);
   await expect(page.getByTestId("path-result")).toBeVisible();
   await expect(page.getByTestId("path-result")).toContainText("Customer N data migration");
@@ -204,7 +207,7 @@ test("restricted user: graph, search, counts and exposure never reveal marked ob
 
   // Graph around the same customer, fully expanded: no invoice is ever drawn or listed.
   await clientNav(page, "/ontology/graph");
-  await pickFocus(page, "graph-focus-picker", "Customer November", /Customer November/);
+  await pickFocus(page, "graph-focus-picker", "Customer November", CUSTOMER_N);
   await expect(page.getByTestId("cytoscape-graph")).toBeVisible();
   await page.getByTestId("expand-all").click();
   await expect(page.getByTestId("expand-all")).toBeEnabled({ timeout: 60_000 });
