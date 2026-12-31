@@ -104,7 +104,12 @@ async fn get_status(
     Path(subject): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     precheck(&st, &p, &headers, &rid, &subject, "read_status").await?;
-    let mut tx = st.inner.tdb.begin_as(&p.tenant_context(&rid.0), &bound_principal(&p)).await.map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
+    let mut tx = st
+        .inner
+        .tdb
+        .begin_as(&p.tenant_context(&rid.0), &bound_principal(&p))
+        .await
+        .map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
     let policy = permit(&st, &p, &rid, &subject, "read_status", &mut tx).await?;
     let cur = principals::status(&mut tx, &subject).await.map_err(|e| ApiError::internal(&rid, &e.to_string()))?;
     let ev = AuditEvent::new(PRINCIPAL, Some(subject.clone()), "read_status", AuditDecision::Allow, Outcome::Success).policy(policy);
@@ -143,7 +148,8 @@ async fn put_status(
     let res = resource(&p, &subject);
     let policy_now = st.inner.enforcer.policy_for(p.tenant_id.as_uuid());
     if !axiom_authorization::authorize(&policy_now, &s, &Action::new(Verb::Administer, PRINCIPAL), &res, &req_ctx()).allowed {
-        audit_denial(&st, &p.tenant_context(&rid.0), PRINCIPAL, Some(subject.clone()), "set_status", "administer_not_permitted".into()).await;
+        audit_denial(&st, &p.tenant_context(&rid.0), PRINCIPAL, Some(subject.clone()), "set_status", "administer_not_permitted".into())
+            .await;
         return Err(forbidden(&rid));
     }
     let bp = bound_principal(&p).with_capability(PRINCIPAL_ADMIN_CAPABILITY);

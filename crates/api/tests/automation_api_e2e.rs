@@ -987,7 +987,8 @@ async fn automation_api_end_to_end() {
     .fetch_all(&db.admin)
     .await
     .unwrap();
-    let bob_on = call(&http, put.clone(), ps.clone(), Some(&bob), &[], Some(json!({"status": "active", "reason": "synthetic re-activation"}))).await;
+    let bob_on =
+        call(&http, put.clone(), ps.clone(), Some(&bob), &[], Some(json!({"status": "active", "reason": "synthetic re-activation"}))).await;
     let restored = call(&http, post.clone(), a("/workflows/mira_flow/runs"), Some(&mira), &[], Some(body.clone())).await;
     record(
         "AE-014-owner-offboarded",
