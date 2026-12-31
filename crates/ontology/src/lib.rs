@@ -24,6 +24,7 @@ pub mod model;
 pub mod security;
 pub mod traverse;
 pub mod validate;
+pub mod values;
 
 #[cfg(test)]
 mod traverse_tests;
