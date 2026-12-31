@@ -29,6 +29,8 @@ test-support = ["dep:aws-lc-rs", "dep:base64"]
 [dev-dependencies]
 axiom-identity = { path = ".", features = ["test-support"] }
 axiom-evidence = { workspace = true }
+hmac = "0.12"
+sha2 = { workspace = true }
 
 [lints]
 workspace = true

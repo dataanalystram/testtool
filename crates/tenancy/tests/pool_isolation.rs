@@ -1,6 +1,7 @@
 //! Connection-pool isolation: tenant context must never survive a transaction boundary,
 //! including under concurrency and after rollbacks. Optionally repeats the check through
-//! PgBouncer in transaction-pooling mode when `AXIOM_TEST_PGBOUNCER_PORT` is set.
+//! PgBouncer in transaction-pooling mode when `AXIOM_TEST_PGBOUNCER_PORT` is set (required in CI:
+//! `AXIOM_REQUIRE_INTEGRATION=1` turns a missing PgBouncer into a failure).
 
 // Integration-test helpers outside #[test] fns: panicking on setup failure is the intent.
 #![allow(clippy::unwrap_used)]
@@ -129,7 +130,9 @@ async fn no_context_leak_across_pooled_connections() {
     // PI-005 PgBouncer transaction pooling (optional; needs a running pgbouncer).
     match std::env::var("AXIOM_TEST_PGBOUNCER_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
         None => {
-            Evidence::new(SUITE, "PI-005-pgbouncer-transaction-mode").controls(CONTROLS).skipped("AXIOM_TEST_PGBOUNCER_PORT not set");
+            Evidence::new(SUITE, "PI-005-pgbouncer-transaction-mode")
+                .controls(CONTROLS)
+                .dependency_missing("AXIOM_TEST_PGBOUNCER_PORT not set");
         }
         Some(port) => {
             let opts = db.connect_options("axiom_app").host("127.0.0.1").port(port);

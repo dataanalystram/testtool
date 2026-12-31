@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub mod enforcer;
-pub use enforcer::{Enforcer, Permit};
+pub use enforcer::{Approval, ApprovalRequest, Authorized, Denied, Enforcer, POLICY_RESOURCE, Permit, PermitBinding, PermitError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

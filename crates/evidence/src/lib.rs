@@ -121,6 +121,20 @@ impl Evidence {
         self.write()
     }
 
+    /// A REQUIRED integration dependency (database, Keycloak, PgBouncer, ...) is absent.
+    /// With `AXIOM_REQUIRE_INTEGRATION=1` (set in CI) this is recorded as a failure and panics,
+    /// so a misconfigured job can never pass by skipping. Otherwise it is recorded as a skip.
+    pub fn dependency_missing(mut self, reason: impl Into<String>) -> EvidenceRecord {
+        let reason = reason.into();
+        if integration_required() {
+            self.rec.actual = format!("required dependency missing: {reason}");
+            self.rec.status = Status::Fail;
+            let _ = self.write();
+            panic!("required integration dependency missing (AXIOM_REQUIRE_INTEGRATION=1): {reason}");
+        }
+        self.skipped(reason)
+    }
+
     fn write(mut self) -> EvidenceRecord {
         self.rec.timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
         let dir = evidence_dir();
@@ -133,6 +147,11 @@ impl Evidence {
         }
         self.rec
     }
+}
+
+/// `AXIOM_REQUIRE_INTEGRATION=1`: required integration tests must run, never skip.
+pub fn integration_required() -> bool {
+    std::env::var("AXIOM_REQUIRE_INTEGRATION").as_deref() == Ok("1")
 }
 
 fn sanitize(s: &str) -> String {

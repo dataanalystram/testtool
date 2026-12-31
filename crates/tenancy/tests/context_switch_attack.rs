@@ -10,8 +10,8 @@
 #![allow(clippy::unwrap_used)]
 
 use axiom_evidence::Evidence;
-use axiom_tenancy::{ActorType, TenancyError, TenantBinder, TenantContext, TenantId, TenantTx};
-use axiom_testkit::{TestDb, craft_token, nonce, now_unix};
+use axiom_tenancy::{ActorType, TenancyError, TenantContext, TenantId, TenantTx};
+use axiom_testkit::{TEST_DEPLOYMENT, TestDb, TokenSpec, current_xact, nonce, now_unix};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -23,7 +23,7 @@ fn ctx(t: Uuid) -> TenantContext {
 }
 
 fn record(id: &str, expected: &str, ok: bool, actual: String) {
-    Evidence::new(SUITE, id).controls(CONTROLS).version("bind-tenant-v1").expected(expected).outcome(ok, actual.clone());
+    Evidence::new(SUITE, id).controls(CONTROLS).version("bind-tenant-v2").expected(expected).outcome(ok, actual.clone());
     assert!(ok, "{id}: expected {expected}; actual {actual}");
 }
 
@@ -42,6 +42,21 @@ async fn try_bind(db: &TestDb, token: &str) -> Result<Uuid, String> {
     let r = bind(&mut tx, token).await;
     let _ = tx.rollback().await;
     r
+}
+
+/// Bind in a fresh transaction whose token is made for that transaction's id, then roll back.
+async fn try_bind_with(db: &TestDb, f: impl FnOnce(i64) -> String) -> Result<Uuid, String> {
+    let mut tx = db.app.begin().await.unwrap();
+    let x = current_xact(&mut tx).await;
+    let r = bind(&mut tx, &f(x)).await;
+    let _ = tx.rollback().await;
+    r
+}
+
+/// Bind on an open transaction with a valid token for `t` made for that transaction.
+async fn bind_valid(db: &TestDb, conn: &mut PgConnection, t: Uuid) -> Result<Uuid, String> {
+    let x = current_xact(&mut *conn).await;
+    bind(conn, &db.token(t, x).craft()).await
 }
 
 async fn count_entities(conn: &mut PgConnection) -> i64 {
@@ -124,33 +139,35 @@ async fn context_switch_attacks_are_blocked() {
     );
 
     // CS-002 forged tokens: wrong key; right key but tenant swapped after signing; truncated MAC.
-    let wrong_key = craft_token(&[0x41u8; 32], &b.to_string(), exp(), &nonce(), "test-key");
-    let genuine_a = craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key");
-    let swapped = genuine_a.replacen(&a.to_string(), &b.to_string(), 1);
-    let unknown_kid = craft_token(&key, &b.to_string(), exp(), &nonce(), "other-key");
-    let mut flipped = craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key");
-    let last = flipped.pop().unwrap();
-    flipped.push(if last == '0' { '1' } else { '0' });
     let results = [
-        ("wrong-key", try_bind(&db, &wrong_key).await),
-        ("tenant-swapped", try_bind(&db, &swapped).await),
-        ("unknown-key-id", try_bind(&db, &unknown_kid).await),
-        ("mac-bit-flip", try_bind(&db, &flipped).await),
+        ("wrong-key", try_bind_with(&db, |x| TokenSpec { key: vec![0x41u8; 32], ..db.token(b, x) }.craft()).await),
+        ("tenant-swapped", try_bind_with(&db, |x| db.token(a, x).craft().replacen(&a.to_string(), &b.to_string(), 1)).await),
+        ("unknown-key-id", try_bind_with(&db, |x| TokenSpec { key_id: "other-key".into(), ..db.token(b, x) }.craft()).await),
+        (
+            "mac-bit-flip",
+            try_bind_with(&db, |x| {
+                let mut t = db.token(b, x).craft();
+                let last = t.pop().unwrap();
+                t.push(if last == '0' { '1' } else { '0' });
+                t
+            })
+            .await,
+        ),
     ];
     let bad: Vec<_> = results.iter().filter(|(_, r)| !denied(r)).collect();
     record("CS-002-forged-tokens-rejected", "every forged token rejected with 42501", bad.is_empty(), format!("{results:?}"));
 
     // CS-003 expiry: expired, expiring now, and over-long (> 5 min) tokens signed with the real key.
     let results = [
-        ("expired", try_bind(&db, &craft_token(&key, &b.to_string(), now_unix() - 1, &nonce(), "test-key")).await),
-        ("over-long-1h", try_bind(&db, &craft_token(&key, &b.to_string(), now_unix() + 3600, &nonce(), "test-key")).await),
-        ("over-long-301s", try_bind(&db, &craft_token(&key, &b.to_string(), now_unix() + 302, &nonce(), "test-key")).await),
+        ("expired", try_bind_with(&db, |x| TokenSpec { exp_unix: now_unix() - 1, ..db.token(b, x) }.craft()).await),
+        ("over-long-1h", try_bind_with(&db, |x| TokenSpec { exp_unix: now_unix() + 3600, ..db.token(b, x) }.craft()).await),
+        ("over-long-301s", try_bind_with(&db, |x| TokenSpec { exp_unix: now_unix() + 302, ..db.token(b, x) }.craft()).await),
     ];
     let bad: Vec<_> = results.iter().filter(|(_, r)| !denied(r)).collect();
-    let binder_expired = TenantBinder::new("test-key", key.clone())
-        .unwrap()
-        .mint_at(TenantId::from_uuid(b), std::time::SystemTime::now() - std::time::Duration::from_secs(5));
-    let via_api = TenantTx::begin_with_token(&db.app, &binder_expired, &ctx(b)).await;
+    let via_api = TenantTx::begin_with(&db.app, &ctx(b), |x| {
+        db.binder.mint_for_at(TenantId::from_uuid(b), x, std::time::SystemTime::now() - std::time::Duration::from_secs(5))
+    })
+    .await;
     let ok = bad.is_empty() && matches!(via_api, Err(TenancyError::TenantRejected));
     record(
         "CS-003-expired-and-overlong-tokens-rejected",
@@ -160,13 +177,14 @@ async fn context_switch_attacks_are_blocked() {
     );
 
     // CS-004 replay: a token used by a committed transaction cannot bind again.
-    let token = craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key");
     let mut tx = db.app.begin().await.unwrap();
+    let x = current_xact(&mut tx).await;
+    let token = db.token(b, x).craft();
     let first = bind(&mut tx, &token).await;
     tx.commit().await.unwrap();
     let replay = try_bind(&db, &token).await;
     // A different nonce with otherwise identical fields is a new token (expected to work).
-    let fresh = try_bind(&db, &craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key")).await;
+    let fresh = try_bind_with(&db, |x| db.token(b, x).craft()).await;
     let ok = first == Ok(b) && denied(&replay) && fresh == Ok(b);
     record(
         "CS-004-replay-rejected",
@@ -177,13 +195,13 @@ async fn context_switch_attacks_are_blocked() {
 
     // CS-005 bind twice in one transaction: same tenant or another tenant, both refused, tx aborted.
     let mut tx = db.app.begin().await.unwrap();
-    let r1 = bind(&mut tx, &craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key")).await;
-    let r2 = bind(&mut tx, &craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key")).await;
+    let r1 = bind_valid(&db, &mut tx, a).await;
+    let r2 = bind_valid(&db, &mut tx, b).await;
     let after = sqlx::query("SELECT 1").execute(&mut *tx).await;
     tx.rollback().await.unwrap();
     let mut tx = db.app.begin().await.unwrap();
-    let r3 = bind(&mut tx, &craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key")).await;
-    let r4 = bind(&mut tx, &craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key")).await;
+    let r3 = bind_valid(&db, &mut tx, a).await;
+    let r4 = bind_valid(&db, &mut tx, a).await;
     tx.rollback().await.unwrap();
     let ok = r1 == Ok(a) && denied(&r2) && after.is_err() && r3 == Ok(a) && denied(&r4);
     record(
@@ -208,7 +226,7 @@ async fn context_switch_attacks_are_blocked() {
         for bound in [false, true] {
             let mut tx = db.app.begin().await.unwrap();
             if bound {
-                bind(&mut tx, &craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key")).await.unwrap();
+                bind_valid(&db, &mut tx, a).await.unwrap();
             }
             let r = sqlx::raw_sql(sqlx::AssertSqlSafe(stmt.clone())).execute(&mut *tx).await;
             let code = r.as_ref().err().and_then(|e| e.as_database_error()).and_then(|d| d.code()).map(|c| c.to_string());
@@ -266,6 +284,7 @@ async fn context_switch_attacks_are_blocked() {
     }
     let mut conn = db.pool_for("axiom_app", 1, None).await.acquire().await.unwrap().detach();
     let mut tx = sqlx::Connection::begin(&mut conn).await.unwrap();
+    let x8 = current_xact(&mut tx).await;
     let plant = format!(
         "CREATE TEMP TABLE tenant_bindings (xact bigint, tenant_id uuid, nonce text, expires_at timestamptz);
          INSERT INTO pg_temp.tenant_bindings VALUES (pg_current_xact_id()::text::bigint, '{b}', 'n', now() + interval '1 minute');
@@ -283,7 +302,7 @@ async fn context_switch_attacks_are_blocked() {
     // the RIGHT reason: "bad signature" (42501). A rejection aborts the transaction, so the bind
     // runs inside a savepoint; the planted objects and SET LOCAL search_path (made before the
     // savepoint) stay in force for the follow-up checks, which must still see no tenant/rows.
-    let forged = format!("v1.{b}.{}.{}.test-key.{}", exp(), nonce(), "0".repeat(64));
+    let forged = format!("v2.{b}.{}.{}.{x8}.{TEST_DEPLOYMENT}.pooled.{}.axiom_app.test-key.{}", exp(), nonce(), db.name, "0".repeat(64));
     sqlx::raw_sql("SAVEPOINT cs008").execute(&mut *tx).await.unwrap();
     let hijack_detail =
         sqlx::query_scalar::<_, Uuid>("SELECT axiom.bind_tenant($1)").bind(&forged).fetch_one(&mut *tx).await.map_err(|e| {
@@ -348,7 +367,7 @@ async fn context_switch_attacks_are_blocked() {
     let mut conn = single.acquire().await.unwrap();
     let before = current_tenant(&mut conn).await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await.unwrap();
-    bind(&mut tx, &craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key")).await.unwrap();
+    bind_valid(&db, &mut tx, a).await.unwrap();
     let during = count_entities(&mut tx).await;
     tx.commit().await.unwrap();
     let after_commit = (current_tenant(&mut conn).await, count_entities(&mut conn).await);
@@ -365,7 +384,7 @@ async fn context_switch_attacks_are_blocked() {
     let mut conn = single.acquire().await.unwrap();
     let mut tx = sqlx::Connection::begin(&mut *conn).await.unwrap();
     sqlx::raw_sql("SAVEPOINT s1").execute(&mut *tx).await.unwrap();
-    bind(&mut tx, &craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key")).await.unwrap();
+    bind_valid(&db, &mut tx, a).await.unwrap();
     let inside = count_entities(&mut tx).await;
     sqlx::raw_sql("ROLLBACK TO SAVEPOINT s1").execute(&mut *tx).await.unwrap();
     let after = (current_tenant(&mut tx).await, count_entities(&mut tx).await);
@@ -380,8 +399,8 @@ async fn context_switch_attacks_are_blocked() {
     drop(conn);
 
     // CS-012 suspended and unknown tenants cannot be bound even with a validly signed token.
-    let susp = try_bind(&db, &craft_token(&key, &c.to_string(), exp(), &nonce(), "test-key")).await;
-    let unknown = try_bind(&db, &craft_token(&key, &Uuid::now_v7().to_string(), exp(), &nonce(), "test-key")).await;
+    let susp = try_bind_with(&db, |x| db.token(c, x).craft()).await;
+    let unknown = try_bind_with(&db, |x| db.token(Uuid::now_v7(), x).craft()).await;
     record(
         "CS-012-inactive-or-unknown-tenant",
         "42501 for suspended and unknown tenants",
@@ -401,6 +420,10 @@ async fn context_switch_attacks_are_blocked() {
         format!("v1.{b}' OR '1'='1.{}.{}.test-key.{}", exp(), nonce(), "0".repeat(64)),
         format!("v1.not-a-uuid.{}.{}.test-key.{}", exp(), nonce(), "0".repeat(64)),
         format!("v1.{b}.99999999999999999999999.{}.test-key.{}", nonce(), "0".repeat(64)),
+        format!("v2.{b}.{}.{}.1.{TEST_DEPLOYMENT}.pooled.x' OR '1'='1.axiom_app.test-key.{}", exp(), nonce(), "0".repeat(64)),
+        format!("v2.{b}.{}.{}.99999999999999999999.{TEST_DEPLOYMENT}.pooled.db.axiom_app.test-key.{}", exp(), nonce(), "0".repeat(64)),
+        format!("v2.{b}.{}.{}.1.{TEST_DEPLOYMENT}.shared.db.axiom_app.test-key.{}", exp(), nonce(), "0".repeat(64)),
+        format!("v2.{b}.{}.{}.1.UPPER.pooled.db.axiom_app.test-key.{}", exp(), nonce(), "0".repeat(64)),
         long,
     ];
     let mut bad = Vec::new();
@@ -421,8 +444,9 @@ async fn context_switch_attacks_are_blocked() {
     );
 
     // CS-014 the token value is not visible to other sessions of the same role.
-    let token = craft_token(&key, &a.to_string(), exp(), &nonce(), "test-key");
     let mut tx = db.app.begin().await.unwrap();
+    let x = current_xact(&mut tx).await;
+    let token = db.token(a, x).craft();
     bind(&mut tx, &token).await.unwrap();
     let visible: i64 =
         sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%' || $1 || '%' AND pid <> pg_backend_pid()")
@@ -439,8 +463,7 @@ async fn context_switch_attacks_are_blocked() {
     );
 
     // CS-015 the API layer refuses a token whose tenant differs from the authenticated context.
-    let token_b = craft_token(&key, &b.to_string(), exp(), &nonce(), "test-key");
-    let mismatch = TenantTx::begin_with_token(&db.app, &token_b, &ctx(a)).await;
+    let mismatch = TenantTx::begin_with(&db.app, &ctx(a), |x| db.token(b, x).craft()).await;
     record(
         "CS-015-context-token-mismatch",
         "TenantRejected when token tenant != context tenant",
