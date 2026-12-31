@@ -322,9 +322,10 @@ async fn certify_metric(
     Path((name, version)): Path<(String, i32)>,
 ) -> Result<Json<Value>, ApiError> {
     tenant_guard(&st, &p, &headers, &rid, "certify").await?;
-    // Certification is an approval: only roles granted `approve` on object types (today the
-    // MFA-bound administrator) may certify, and never the definition's author.
-    let policy = require(&st, &p, &rid, Verb::Approve, "object_type", "metric_definition", "certify").await?;
+    // Certification is an approval: only roles granted `approve` on `metric_definition` (the
+    // MFA-bound administrator and, since M0.4, the data steward with MFA) may certify, never a
+    // machine principal and never the definition's author.
+    let policy = require(&st, &p, &rid, Verb::Approve, "metric_definition", "metric_definition", "certify").await?;
     let mut tx = begin(&st, &p, &rid).await?;
     let mv = match metrics::certify(tx.conn(), &name, version, &p.subject).await {
         Ok(mv) => mv,

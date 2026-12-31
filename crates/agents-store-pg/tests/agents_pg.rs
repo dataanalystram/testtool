@@ -1086,7 +1086,9 @@ async fn compensation_is_version_checked_and_authorised_per_edit() {
         "AG-PG-015-compensation-checked",
         "compensation records the post-execution version; an unauthorised human and a stale rollback are refused with nothing written; the requester cannot compensate; an authorised reviewer restores the value",
         versioned
-            && matches!(unauth, Err(StoreError::Forbidden(_)))
+            // M0.4: a target the human cannot see is NotFound (hidden == missing); a visible one
+            // without a grant is Forbidden. Either way nothing is written.
+            && matches!(unauth, Err(StoreError::Forbidden(_)) | Err(StoreError::NotFound))
             && matches!(stale, Err(StoreError::Conflict(ref m)) if m.contains("stale"))
             && h_stale == 77
             && matches!(by_requester, Err(StoreError::Forbidden(_)))

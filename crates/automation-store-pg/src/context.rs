@@ -11,8 +11,13 @@
 //! version's snapshot and the owner's latest ATTESTATION (`axiom.automation_owner_attestations`,
 //! written only by the owner from their own validated token; refreshes need MFA). An attestation
 //! older than [`OWNER_ATTESTATION_MAX_AGE_HOURS`], or followed by a session revocation recorded for
-//! the owner (`axiom.session_revocations_since`), is not fresh: no trigger starts a run and the
-//! worker pauses in-flight runs until the owner re-attests (or the run times out).
+//! the owner (`axiom.subject_revoked_since`, durable: it does not lapse with the revocation row's
+//! TTL), is not fresh: no trigger starts a run and the worker pauses in-flight runs until the owner
+//! re-attests (or the run times out).
+//!
+//! Owner status (M0.4): an owner who is DISABLED or OFFBOARDED in the tenant
+//! (`axiom.principal_inactive`, set by an MFA administrator) is checked first, whatever the
+//! attestation says: no run starts and in-flight runs FAIL (they do not pause).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -44,6 +49,8 @@ pub enum OwnerState {
     Expired,
     /// A session revocation for the owner was recorded after the attestation.
     Revoked,
+    /// The owner is disabled or offboarded in the tenant (runs fail, never resume).
+    Disabled,
 }
 
 impl OwnerState {
@@ -54,6 +61,7 @@ impl OwnerState {
             OwnerState::Missing => "owner_attestation_missing",
             OwnerState::Expired => "owner_attestation_expired",
             OwnerState::Revoked => "owner_session_revoked",
+            OwnerState::Disabled => "owner_disabled",
         }
     }
 }
@@ -80,26 +88,10 @@ pub async fn attestation(tx: &mut TenantTx, workflow_id: &str) -> Result<Option<
     r.map(|(s, at)| Ok((serde_json::from_value(s)?, at))).transpose()
 }
 
-/// Whether a session revocation for `subject` was issued at or after `since` (realm-level table,
-/// read through its SECURITY DEFINER function, paged).
+/// Whether a session revocation for `subject` was issued at or after `since` (durable
+/// per-subject marks; not bounded by the revocation rows' TTL).
 pub async fn revoked_since(tx: &mut TenantTx, subject: &str, since: DateTime<Utc>) -> Result<bool, StoreError> {
-    let mut after: i64 = 0;
-    for _ in 0..20 {
-        let rows: Vec<(i64, Option<String>, DateTime<Utc>)> =
-            sqlx::query_as("SELECT id, subject, issued_at FROM axiom.session_revocations_since($1)")
-                .bind(after)
-                .fetch_all(tx.conn())
-                .await?;
-        if rows.iter().any(|(_, s, at)| s.as_deref() == Some(subject) && *at >= since) {
-            return Ok(true);
-        }
-        match rows.last() {
-            Some((id, _, _)) if rows.len() >= 10_000 => after = *id,
-            _ => return Ok(false),
-        }
-    }
-    // More pages than we read: fail closed.
-    Ok(true)
+    Ok(axiom_authorization::principals::subject_revoked_since(tx, subject, since).await?)
 }
 
 /// The owner as the run sees them: markings ∩ workflow ceiling, clearance ≤ workflow ceiling.
@@ -168,6 +160,9 @@ impl RunContext {
 
     /// Whether the owner's authority is fresh at `now` (see the module docs).
     pub async fn owner_state(&self, tx: &mut TenantTx, now: DateTime<Utc>) -> Result<OwnerState, StoreError> {
+        if axiom_authorization::principals::is_inactive(tx, &self.version.owner_id).await? {
+            return Ok(OwnerState::Disabled);
+        }
         let Some(at) = self.attested_at else { return Ok(OwnerState::Missing) };
         if now - at > chrono::Duration::hours(OWNER_ATTESTATION_MAX_AGE_HOURS) {
             return Ok(OwnerState::Expired);

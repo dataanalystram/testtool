@@ -6,14 +6,23 @@
 //! PostgreSQL (`axiom.record_session_revocation`, migration 20261231000009). Every instance runs
 //! [`RevocationHub::spawn_poller`], which applies revocations recorded by other instances, so a
 //! logged-out session is refused everywhere within one poll interval.
+//!
+//! M0.4: the hub also follows durable principal status (`axiom.principal_status_changes_since`,
+//! migration 20261231000012). A principal disabled or offboarded in a tenant is refused by the
+//! authentication layer of every instance (keyed by tenant AND subject, so one tenant's
+//! administrator cannot lock out another tenant's principal), immediately on the instance that
+//! recorded it and within one poll interval elsewhere. Re-activation lifts it the same way.
 
-use std::sync::Arc;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+use axiom_authorization::principals::{self, PrincipalStatus};
 use axiom_identity::{LogoutEvent, RevocationSet};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 /// Revocation state shared by the validator (in-process set) and the cluster (PostgreSQL).
 #[derive(Debug)]
@@ -23,6 +32,9 @@ pub struct RevocationHub {
     audiences: Vec<String>,
     max_token_lifetime_secs: i64,
     last_id: AtomicI64,
+    /// (tenant, subject) pairs currently disabled or offboarded.
+    disabled: RwLock<HashSet<(Uuid, String)>>,
+    last_status_seq: AtomicI64,
 }
 
 impl RevocationHub {
@@ -36,6 +48,8 @@ impl RevocationHub {
             audiences,
             max_token_lifetime_secs: max_token_lifetime_secs.clamp(60, 172_800),
             last_id: AtomicI64::new(0),
+            disabled: RwLock::new(HashSet::new()),
+            last_status_seq: AtomicI64::new(0),
         }
     }
 
@@ -72,9 +86,51 @@ impl RevocationHub {
         Ok(())
     }
 
+    /// Apply one principal status change to this instance's refusal set.
+    pub fn apply_status(&self, tenant: Uuid, subject: &str, status: PrincipalStatus) {
+        if let Ok(mut g) = self.disabled.write() {
+            if status.is_inactive() {
+                g.insert((tenant, subject.to_string()));
+            } else {
+                g.remove(&(tenant, subject.to_string()));
+            }
+        }
+    }
+
+    /// Whether `subject` is disabled or offboarded in `tenant` (a poisoned lock answers true).
+    pub fn is_disabled(&self, tenant: Uuid, subject: &str) -> bool {
+        match self.disabled.read() {
+            Ok(g) => g.contains(&(tenant, subject.to_string())),
+            Err(_) => true,
+        }
+    }
+
+    /// Apply principal status changes recorded since the last poll. Returns how many.
+    pub async fn poll_status_once(&self) -> Result<usize, sqlx::Error> {
+        let Some(pool) = &self.store else { return Ok(0) };
+        let mut total = 0;
+        // Pages of at most 10 000; bounded so one poll cannot spin forever.
+        for _ in 0..100 {
+            let after = self.last_status_seq.load(Ordering::Acquire);
+            let rows = principals::status_changes_since(pool, after).await?;
+            let mut max = after;
+            for c in &rows {
+                self.apply_status(c.tenant_id, &c.subject, c.status);
+                max = max.max(c.seq);
+            }
+            self.last_status_seq.store(max, Ordering::Release);
+            total += rows.len();
+            if rows.len() < 10_000 {
+                break;
+            }
+        }
+        Ok(total)
+    }
+
     /// Apply revocations recorded since the last poll (by any instance). Returns how many.
     pub async fn poll_once(&self) -> Result<usize, sqlx::Error> {
         let Some(pool) = &self.store else { return Ok(0) };
+        self.poll_status_once().await?;
         let after = self.last_id.load(Ordering::Acquire);
         type Row = (i64, String, Option<String>, Option<String>, DateTime<Utc>, DateTime<Utc>);
         let rows: Vec<Row> =

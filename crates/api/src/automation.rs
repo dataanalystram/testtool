@@ -545,6 +545,10 @@ async fn simulate_workflow(cx: Cx, Path(id): Path<String>, body: Bytes) -> Resul
     // rolled back), and limited per principal per hour.
     let _ = tx.rollback().await;
     let mut log = cx.tx().await?;
+    // Count-then-insert is serialised per principal (F3): a parallel burst cannot exceed the limit.
+    axiom_automation_store_pg::runs::admission_lock(&mut log, &format!("sim:{}", cx.p.subject))
+        .await
+        .map_err(|e| cx.internal(&e.to_string()))?;
     let recent = simulate::recent(&mut log, &cx.p.subject).await.map_err(|e| cx.internal(&e.to_string()))?;
     if recent >= simulate::SIMULATIONS_PER_HOUR {
         let _ = log.rollback().await;
@@ -669,6 +673,10 @@ async fn start_run(cx: Cx, Path(id): Path<String>, headers: HeaderMap, body: Byt
                 "this Idempotency-Key was used with a different request body",
                 &cx.rid,
             ));
+        }
+        StartOutcome::OwnerStale(axiom_automation_store_pg::context::OwnerState::Disabled) => {
+            tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
+            return Err(ApiError::new(StatusCode::CONFLICT, "owner_disabled", "the workflow's owner is disabled or offboarded", &cx.rid));
         }
         StartOutcome::OwnerStale(st) => {
             tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;

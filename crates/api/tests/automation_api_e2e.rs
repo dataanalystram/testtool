@@ -969,4 +969,51 @@ async fn automation_api_end_to_end() {
             again.status
         ),
     );
+
+    // AE-014 (M0.4, follow-up F1) durable owner status: an MFA administrator offboards the owner;
+    // starts answer 409 owner_disabled, pending runs FAIL (outcome owner_disabled, not paused);
+    // non-admins and the subject itself are refused; re-activation restores starts.
+    let ps = format!("{api}/api/v1/admin/principals/{mira_sub}/status");
+    let off = json!({"status": "offboarded", "reason": "synthetic offboarding (AE-014)"});
+    let olga_off = call(&http, put.clone(), ps.clone(), Some(&olga), &[], Some(off.clone())).await;
+    let mira_self = call(&http, put.clone(), ps.clone(), Some(&mira), &[], Some(json!({"status": "active", "reason": "self"}))).await;
+    let bob_off = call(&http, put.clone(), ps.clone(), Some(&bob), &[], Some(off.clone())).await;
+    let bob_get = call(&http, get.clone(), ps.clone(), Some(&bob), &[], None).await;
+    let disabled_start = call(&http, post.clone(), a("/workflows/mira_flow/runs"), Some(&mira), &[], Some(body.clone())).await;
+    auto.run_until_idle(alpha, 20).await.unwrap();
+    let outcomes: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT status, outcome FROM axiom.automation_runs WHERE workflow_id = 'mira_flow' AND status NOT IN ('succeeded', 'cancelled')",
+    )
+    .fetch_all(&db.admin)
+    .await
+    .unwrap();
+    let bob_on =
+        call(&http, put.clone(), ps.clone(), Some(&bob), &[], Some(json!({"status": "active", "reason": "synthetic re-activation"}))).await;
+    let restored = call(&http, post.clone(), a("/workflows/mira_flow/runs"), Some(&mira), &[], Some(body.clone())).await;
+    record(
+        "AE-014-owner-offboarded",
+        "offboarding by an MFA admin (olga 403, self 403) makes starts 409 owner_disabled and pending runs fail with outcome owner_disabled; status is readable by the admin; re-activation restores starts (202)",
+        olga_off.status == StatusCode::FORBIDDEN
+            && mira_self.status == StatusCode::FORBIDDEN
+            && bob_off.status == StatusCode::OK
+            && bob_get.body["status"] == "offboarded"
+            && disabled_start.status == StatusCode::CONFLICT
+            && disabled_start.body["code"] == "owner_disabled"
+            && !outcomes.is_empty()
+            && outcomes.iter().all(|(st, o)| st == "failed" && o.as_deref() == Some("owner_disabled"))
+            && bob_on.status == StatusCode::OK
+            && restored.status == StatusCode::ACCEPTED,
+        format!(
+            "olga={} self={} bob={} {} get={} start={} {} runs={outcomes:?} on={} restored={}",
+            olga_off.status,
+            mira_self.status,
+            bob_off.status,
+            bob_off.body,
+            bob_get.body,
+            disabled_start.status,
+            disabled_start.body,
+            bob_on.status,
+            restored.status
+        ),
+    );
 }

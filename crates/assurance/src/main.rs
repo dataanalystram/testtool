@@ -70,6 +70,11 @@ fn report(opts: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
     }
     let out = PathBuf::from(one(opts, "out")?);
     std::fs::create_dir_all(&out).map_err(|e| format!("create {}: {e}", out.display()))?;
+    let commit = one(opts, "commit")?;
+    if commit.trim().is_empty() {
+        // an empty commit would disable the "evidence from this commit only" filter
+        return Err("--commit must name the commit under test (empty is refused)".into());
+    }
     let key = key()?;
     let ingested = ingest_dirs(&dirs).map_err(err)?;
     let (ledger, report) = Report::generate(Inputs {
@@ -79,7 +84,7 @@ fn report(opts: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
         ai_register: &ai,
         ingested,
         run_id: one(opts, "run-id")?,
-        git_commit: one(opts, "commit")?,
+        git_commit: commit,
         now: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
         ledger_file: "evidence-ledger.jsonl".into(),
         key: key.as_ref(),

@@ -1,3 +1,6 @@
 # Forbidden-name guard list (axiom-names-guard/v1). One entry per line: <length>:<sha256("axiom-names-guard/v1:" + lowercase name)>.
+# Keyed entries (preferred): hmac:<length>:<HMAC-SHA256(AXIOM_FORBIDDEN_NAMES_KEY, "axiom-names-guard/v2:" + name)>, made with
+#   `python3 tools/assurance/control_checks.py hash-name` (key in env, names on stdin). Once a keyed entry exists, delete its
+#   legacy unkeyed <length>:<sha256> line (dictionary-reversible). Without the key in CI the guard falls back to legacy lines only.
 # Names are never committed in clear text. More names may be supplied at CI time through the AXIOM_FORBIDDEN_NAMES secret (newline separated).
 7:c079819dc1aa1bf621355b6c637d449aba8538e4b1b85ff318523df38a90be99

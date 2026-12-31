@@ -42,6 +42,9 @@ pub mod durable;
 #[cfg(feature = "pg")]
 pub mod profiles;
 
+#[cfg(feature = "pg")]
+pub mod principals;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Classification {
@@ -156,7 +159,22 @@ pub mod resource_types {
     pub const AGENT_DRAFT: &str = "agent_draft";
     /// Execution of one typed ontology action (Execute = the write; Approve = human decision).
     pub const ONTOLOGY_ACTION: &str = "ontology_action";
-    pub const ALL: [&str; 22] = [
+    // M0.4: principal administration (A).
+    /// A person's status in the tenant (Administer = disable / offboard / re-activate).
+    pub const PRINCIPAL: &str = "principal";
+    // M0.4: automation (I, M7).
+    /// A workflow definition (Create/Update = author; Approve = certify/publish; Administer = kill switch).
+    pub const WORKFLOW: &str = "workflow";
+    /// A workflow run (Create = start manually; Update = cancel; Approve = compensate).
+    pub const WORKFLOW_RUN: &str = "workflow_run";
+    /// A human approval step of a run (Approve = decide).
+    pub const WORKFLOW_APPROVAL: &str = "workflow_approval";
+    // M0.4: assurance (K, M9). Read-only surfaces.
+    /// The readiness report (summary, controls, evidence).
+    pub const ASSURANCE_REPORT: &str = "assurance_report";
+    /// The AI system register.
+    pub const ASSURANCE_AI_REGISTER: &str = "assurance_ai_register";
+    pub const ALL: [&str; 28] = [
         ENTITY,
         OBJECT_TYPE,
         RELATIONSHIP,
@@ -179,6 +197,12 @@ pub mod resource_types {
         AGENT_RUN,
         AGENT_DRAFT,
         ONTOLOGY_ACTION,
+        PRINCIPAL,
+        WORKFLOW,
+        WORKFLOW_RUN,
+        WORKFLOW_APPROVAL,
+        ASSURANCE_REPORT,
+        ASSURANCE_AI_REGISTER,
     ];
 }
 
@@ -595,6 +619,13 @@ fn authorize_depth(p: &PolicySet, s: &Subject, a: &Action, r: &Resource, ctx: &R
         dec.matched.push(format!("deny:{}", d.id));
         return dec;
     }
+    // Approval/certification is a human decision; no policy (even one that omits the deny rule)
+    // can grant it to a machine principal.
+    if a.verb == Verb::Approve && s.kind != SubjectKind::Human {
+        let mut dec = Decision::deny(Reason::ExplicitDeny);
+        dec.matched.push(format!("deny:{NO_MACHINE_APPROVE}"));
+        return dec;
+    }
     // Clearance (ABAC) applies to every subject kind.
     if r.classification > s.clearance {
         return Decision::deny(Reason::ClearanceExceeded);
@@ -935,6 +966,7 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
         ]
         .into_iter()
         .chain(m03_grants())
+        .chain(m04_grants())
         .collect(),
         denies: vec![
             DenyRule {
@@ -945,19 +977,47 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
                 subject_kinds: [SubjectKindKey::Agent].into_iter().collect(),
             },
             // M0.3: approval/certification is a human decision. No machine principal approves a
-            // draft, a contract, a ledger entry or a metric, whatever grants it holds.
-            DenyRule {
-                id: "no-machine-approve".into(),
-                resource_type: "*".into(),
-                verbs: verbs(&[Verb::Approve]),
-                roles: BTreeSet::new(),
-                subject_kinds: [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].into_iter().collect(),
-            },
+            // draft, a contract, a ledger entry or a metric, whatever grants it holds. M0.4: also
+            // structural (see `with_policy_invariants` and the hard check in `authorize`).
+            no_machine_approve_rule(),
         ],
         agents: BTreeMap::new(),
         delegations: Vec::new(),
         cross_tenant: Vec::new(),
     }
+}
+
+/// Id of the built-in deny rule that keeps approval/certification human-only.
+pub const NO_MACHINE_APPROVE: &str = "no-machine-approve";
+
+/// The built-in deny rule: agents, services and workloads never `Approve` anything.
+pub fn no_machine_approve_rule() -> DenyRule {
+    DenyRule {
+        id: NO_MACHINE_APPROVE.into(),
+        resource_type: "*".into(),
+        verbs: [Verb::Approve].into_iter().collect(),
+        roles: BTreeSet::new(),
+        subject_kinds: [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].into_iter().collect(),
+    }
+}
+
+/// True when `d` denies at least what [`no_machine_approve_rule`] denies (every type, Approve,
+/// every role, all three machine kinds).
+fn covers_no_machine_approve(d: &DenyRule) -> bool {
+    d.resource_type == "*"
+        && d.verbs.contains(&Verb::Approve)
+        && d.roles.is_empty()
+        && (d.subject_kinds.is_empty()
+            || [SubjectKindKey::Agent, SubjectKindKey::Service, SubjectKindKey::Workload].iter().all(|k| d.subject_kinds.contains(k)))
+}
+
+/// Policy invariants no installed policy may drop (M0.4): the `no-machine-approve` deny rule is
+/// added when the set lacks an equivalent one. Applied by every install path of the enforcer.
+pub fn with_policy_invariants(mut policy: PolicySet) -> PolicySet {
+    if !policy.denies.iter().any(covers_no_machine_approve) {
+        policy.denies.push(no_machine_approve_rule());
+    }
+    policy
 }
 
 /// Policy role of the data steward (Keycloak realm role `axiom-data-steward`).
@@ -971,7 +1031,7 @@ pub const FINANCE_APPROVER_ROLE: &str = "finance_approver";
 /// * readers (`analyst`) read/list metrics, insights, outcomes, ledger and feed, use agents
 ///   (read agents, start runs, read/edit drafts) but approve, certify or execute nothing;
 /// * `ontology_admin` authors metrics, outcomes and contracts and may execute ontology actions;
-/// * `data_steward` curates catalog assets (CRUD, never `ExpandAccess`) and certifies metrics;
+/// * `data_steward` curates catalog assets (CRUD, never `ExpandAccess`) and certifies metrics (MFA);
 /// * `finance_approver` approves outcome contracts and certifies the value ledger, only with MFA;
 /// * every approval/certification is human-only (deny rule `no-machine-approve`) and separation of
 ///   duties (author != certifier) stays enforced by each store.
@@ -1019,7 +1079,43 @@ pub fn m03_grants() -> Vec<RoleGrant> {
         g("ontology-admin-execute-actions", "ontology_admin", rt::ONTOLOGY_ACTION, &[Read, Execute], vec![]),
         // Data steward.
         g("data-steward-catalog-assets", DATA_STEWARD_ROLE, rt::CATALOG_ASSET, &[Read, List, Create, Update, Delete], vec![]),
-        g("data-steward-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Read, List, Approve], vec![]),
+        g("data-steward-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Read, List], vec![]),
+        // M0.4: certification is an approval and needs MFA, like the finance approver's.
+        g("data-steward-certify-metrics", DATA_STEWARD_ROLE, rt::METRIC_DEFINITION, &[Approve], mfa()),
+    ]
+}
+
+/// Policy role of the read-only auditor (Keycloak realm role `axiom-auditor`).
+pub const AUDITOR_ROLE: &str = "auditor";
+
+/// M0.4 default grants for automation (M7) and assurance (M9), replacing the stopgaps (the
+/// automation crate's own grant list; assurance readable only through `admin-all`).
+///
+/// * `ontology_admin` authors workflows and starts / cancels runs (Confidential ceiling); it never
+///   certifies, decides approvals, compensates or administers (those stay with the MFA admin's
+///   `admin-all`, and the stores keep separation of duties: author != certifier, owner/starter
+///   never decide their run's drafts or approvals);
+/// * readers (`analyst`, `viewer`) get nothing on automation (unchanged from the stopgap);
+/// * `auditor` is READ-ONLY and needs MFA: the readiness report and the AI register, nothing else
+///   new (its existing grant is audit read). No write verb is granted to the role anywhere.
+pub fn m04_grants() -> Vec<RoleGrant> {
+    use Verb::*;
+    use resource_types as rt;
+    let g = |id: &str, role: &str, t: &str, v: &[Verb], max: Classification, conds: Vec<Condition>| RoleGrant {
+        id: id.into(),
+        role: role.into(),
+        resource_type: t.into(),
+        verbs: v.iter().copied().collect(),
+        max_classification: max,
+        conditions: conds,
+        fields: FieldRule::All,
+    };
+    let c = Classification::Confidential;
+    vec![
+        g("ontology-admin-workflows", "ontology_admin", rt::WORKFLOW, &[Read, List, Create, Update], c, vec![]),
+        g("ontology-admin-workflow-runs", "ontology_admin", rt::WORKFLOW_RUN, &[Read, List, Create, Update], c, vec![]),
+        g("auditor-read-assurance-report", AUDITOR_ROLE, rt::ASSURANCE_REPORT, &[Read, List], c, vec![Condition::RequireMfa]),
+        g("auditor-read-ai-register", AUDITOR_ROLE, rt::ASSURANCE_AI_REGISTER, &[Read, List], c, vec![Condition::RequireMfa]),
     ]
 }
 
