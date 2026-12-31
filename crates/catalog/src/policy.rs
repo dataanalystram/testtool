@@ -43,6 +43,6 @@ pub fn catalog_grants(reader_role: &str, steward_role: &str) -> Vec<RoleGrant> {
             ..grant("catalog-reader-own-requests", reader_role, ACCESS_REQUEST_RESOURCE, &[Create, Read], c, FieldRule::All)
         },
         grant("catalog-steward-assets", steward_role, ASSET_RESOURCE, &curate, c, FieldRule::All),
-        grant("catalog-steward-requests", steward_role, ACCESS_REQUEST_RESOURCE, &[Read, List, Approve], c, FieldRule::All),
+        grant("catalog-steward-requests", steward_role, ACCESS_REQUEST_RESOURCE, &[Read, List, Create, Approve], c, FieldRule::All),
     ]
 }
