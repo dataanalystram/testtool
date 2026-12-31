@@ -1,0 +1,64 @@
+//! CI-only host that serves the real `axiom_api::router` for the frontend Playwright suite.
+//! Configuration comes only from environment variables set by .github/workflows/frontend.yml:
+//!   AXIOM_TEST_ADMIN_URL   PostgreSQL admin URL (axiom-testkit creates a fresh database + roles + migrations)
+//!   AXIOM_E2E_ISSUER       Keycloak issuer, e.g. http://127.0.0.1:8080/realms/axiom
+//!   AXIOM_E2E_TENANT       synthetic tenant UUID carried by the e2e user's token (provisioned here)
+//!   AXIOM_E2E_API_ADDR     loopback listen address (default 127.0.0.1:8901)
+use std::sync::Arc;
+
+use axiom_api::{AppState, RateLimits, serve};
+use axiom_authorization::Enforcer;
+use axiom_identity::{InMemoryRevocations, RemoteJwks, TokenValidator, ValidatorConfig};
+use axiom_testkit::TestDb;
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| {
+        eprintln!("api-host: {name} must be set");
+        std::process::exit(2)
+    })
+}
+
+#[tokio::main]
+async fn main() {
+    let issuer = env("AXIOM_E2E_ISSUER");
+    let tenant = env("AXIOM_E2E_TENANT");
+    let addr = std::env::var("AXIOM_E2E_API_ADDR").unwrap_or_else(|_| "127.0.0.1:8901".into());
+    if !addr.starts_with("127.0.0.1:") {
+        eprintln!("api-host: refusing non-loopback address {addr}");
+        std::process::exit(2);
+    }
+
+    let db = TestDb::create().await;
+    if let Err(e) = sqlx::query("SELECT axiom.provision_tenant($1::uuid, $2, $3)")
+        .bind(&tenant)
+        .bind("e2e-web")
+        .bind("Synthetic e2e tenant")
+        .execute(&db.provisioner)
+        .await
+    {
+        eprintln!("api-host: provisioning the synthetic tenant failed: {e}");
+        std::process::exit(1);
+    }
+
+    let jwks = match RemoteJwks::new(&format!("{issuer}/protocol/openid-connect/certs")) {
+        Ok(j) => j,
+        Err(e) => {
+            eprintln!("api-host: JWKS client: {e}");
+            std::process::exit(1)
+        }
+    };
+    let validator = TokenValidator::new(ValidatorConfig::new(&issuer, "axiom-api"), Arc::new(jwks), Arc::new(InMemoryRevocations::default()));
+    let state = AppState::new(validator, Enforcer::new(), db.tdb.clone(), RateLimits::default());
+    let listener = match tokio::net::TcpListener::bind(&addr).await {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("api-host: bind {addr}: {e}");
+            std::process::exit(1)
+        }
+    };
+    println!("api-host: axiom-api listening on http://{addr} (database {})", db.name);
+    if let Err(e) = serve(listener, state).await {
+        eprintln!("api-host: server error: {e}");
+        std::process::exit(1);
+    }
+}
