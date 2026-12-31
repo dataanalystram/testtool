@@ -307,7 +307,11 @@ async fn register_agent(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>)
         Ok(p) => p,
         Err(Denied(d)) => return Err(cx.deny(AGENT, Some(def.agent_id.clone()), "register", d.policy_ref()).await),
     };
-    let mut tx = cx.tx().await?;
+    // M0.5: the transaction carries the agent-profile capability (Administer was decided above) so
+    // the compiled profile is also written durably (axiom.put_agent_profile, MFA human only). A
+    // worker process in another pod hydrates it before executing an approved draft.
+    let bp = bound_principal(&cx.p).with_capability(axiom_authorization::profiles::AGENT_PROFILE_CAPABILITY);
+    let mut tx = cx.st.inner.tdb.begin_as(&cx.p.tenant_context(&cx.rid.0), &bp).await.map_err(|e| cx.internal(&e.to_string()))?;
     let needs = if def.allowed_actions.is_empty() {
         BTreeSet::new()
     } else {
@@ -326,8 +330,21 @@ async fn register_agent(cx: Cx, body: Bytes) -> Result<(StatusCode, Json<Value>)
         .policy(permit.decision().policy_ref())
         .result_state(serde_json::to_string(&def).unwrap_or_default().as_bytes());
     append(&mut tx, &ev).await.map_err(|e| cx.internal(&e.to_string()))?;
+    let profile = def.profile(&needs, suspended);
+    let current = axiom_authorization::profiles::load_agent_profile(&mut tx, &def.agent_id)
+        .await
+        .map_err(|e| cx.internal(&e.to_string()))?
+        .map(|p| p.version);
+    if let Err(e) = axiom_authorization::profiles::put_agent_profile(&mut tx, &profile, current).await {
+        let _ = tx.rollback().await;
+        return Err(match e {
+            axiom_authorization::profiles::ProfileStoreError::Forbidden => cx.forbidden("not authorised for this operation"),
+            axiom_authorization::profiles::ProfileStoreError::Conflict => cx.conflict("the agent profile changed concurrently; retry"),
+            other => cx.internal(&other.to_string()),
+        });
+    }
     let mut policy = (*cx.enforcer().policy_for(cx.tenant())).clone();
-    policy.agents.insert(def.agent_id.clone(), def.profile(&needs, suspended));
+    policy.agents.insert(def.agent_id.clone(), profile);
     let version =
         cx.enforcer().install_policy(permit, &subject, policy, &c).map_err(|_| cx.forbidden("not authorised for this operation"))?;
     tx.commit().await.map_err(|e| cx.internal(&e.to_string()))?;
