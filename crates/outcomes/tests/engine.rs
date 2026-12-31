@@ -132,7 +132,7 @@ fn definitions_validate() {
     assert!(bad(json!({"sql": "SELECT 1"})), "unknown keys are refused");
     assert!(bad(json!({"kpi": {"metric": "m", "metric_version": 0, "measure": "x"}})), "metric version must be pinned");
     assert!(bad(json!({"value_assumption": {"per_unit": "1", "currency": "XXX", "rationale": "r"}})));
-    assert!(OutcomeSpec::parse_json(&vec![b' '; 70 * 1024]).is_err(), "size cap");
+    assert!(OutcomeSpec::parse_json(&[b' '; 70 * 1024]).is_err(), "size cap");
 }
 
 #[test]

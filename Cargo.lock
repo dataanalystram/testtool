@@ -980,6 +980,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-outcomes"
+version = "0.1.0"
+dependencies = [
+ "axiom-authorization",
+ "axiom-contracts",
+ "axiom-intelligence",
+ "chrono",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-recovery-tests"
 version = "0.1.0"
 dependencies = [
