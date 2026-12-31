@@ -120,7 +120,7 @@ async fn golden_numbers_two_clearances_and_side_channels() {
     .unwrap();
     let invoice_evidence: Vec<Uuid> =
         sqlx::query_scalar("SELECT s.evidence_id FROM axiom.entity_sources s WHERE s.entity_id = ANY($1) AND s.evidence_id IS NOT NULL")
-            .bind(&invoice_ids)
+            .bind(invoice_ids.clone())
             .fetch_all(tx.conn())
             .await
             .unwrap();
