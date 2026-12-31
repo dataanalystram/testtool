@@ -824,7 +824,9 @@ fn inferred_and_predicted_structural_links_never_change_fact_totals_or_scores() 
     let mut extra: BTreeMap<&str, Uuid> = BTreeMap::new();
     // contract_with: large in-window contracts with FACT overdue invoices, joined to their
     // customer only by a PREDICTED / INFERRED link.
-    for (key, cust, level, tag) in [("x", custn, "predicted", "contract_with-predicted"), ("y", custt, "inferred", "contract_with-inferred")] {
+    for (key, cust, level, tag) in
+        [("x", custn, "predicted", "contract_with-predicted"), ("y", custt, "inferred", "contract_with-inferred")]
+    {
         let k = w.obj(
             &format!("contract-{key}"),
             "contract",
@@ -843,8 +845,20 @@ fn inferred_and_predicted_structural_links_never_change_fact_totals_or_scores() 
     extra.insert("invoice_for-predicted", w.link("invoice_for", inv_p, cc, "predicted", Some(0.5)));
     // delivers / depends_on: delayed projects reachable from Charlie's contract only through
     // non-fact links (directly, and through the on-track project that does deliver it).
-    let d1 = w.obj("prj-d1", "project", "internal", &[], json!({"name": "Delayed one (synthetic)", "status": "delayed", "contractual_milestone": true}));
-    let d2 = w.obj("prj-d2", "project", "internal", &[], json!({"name": "Delayed two (synthetic)", "status": "at_risk", "contractual_milestone": true}));
+    let d1 = w.obj(
+        "prj-d1",
+        "project",
+        "internal",
+        &[],
+        json!({"name": "Delayed one (synthetic)", "status": "delayed", "contractual_milestone": true}),
+    );
+    let d2 = w.obj(
+        "prj-d2",
+        "project",
+        "internal",
+        &[],
+        json!({"name": "Delayed two (synthetic)", "status": "at_risk", "contractual_milestone": true}),
+    );
     extra.insert("delivers-predicted", w.link("delivers", d1, cc, "predicted", Some(0.4)));
     extra.insert("delivers-inferred", w.link("delivers", d2, cc, "inferred", Some(0.7)));
     extra.insert("depends_on-inferred", w.link("depends_on", prjc, d1, "inferred", Some(0.7)));
