@@ -175,7 +175,7 @@ async fn bind_mfa_direct_grant(http: &Client, base: &str, admin: &str) {
             admin,
             Method::POST,
             &format!("/authentication/executions/{id}/config"),
-            Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference}})),
+            Some(json!({"alias": format!("axiom-ref-{reference}"), "config": {"default.reference.value": reference, "default.reference.maxAge": "300"}})),
         )
         .await;
         assert!(s.is_success(), "execution reference {reference}: {s}");
