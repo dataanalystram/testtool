@@ -619,6 +619,14 @@ async fn decide_draft(cx: Cx, Path(id): Path<String>, body: Bytes) -> Result<Jso
     }
     let mut tx = if event == DraftEvent::Approve { cx.approver_tx().await? } else { cx.tx().await? };
     let (d, role) = load_visible(&cx, &mut tx, id, true).await?;
+    // M7: a draft a workflow run proposed is never decided by that run's starter or the workflow
+    // owner (also enforced by the M7 database guard on axiom.agent_drafts).
+    if role == Role::Reviewer
+        && crate::automation::draft_decision_excluded(&mut tx, id, &cx.p.subject).await.map_err(|e| cx.internal(&e))?
+    {
+        let _ = tx.rollback().await;
+        return Err(cx.deny(AGENT_DRAFT, Some(id.to_string()), "decide", "automation_separation_of_duties".into()).await);
+    }
     let actor = if role == Role::Requester { Actor::Requester } else { Actor::Reviewer };
     let to = match transition(d.status, event, actor) {
         Ok(to) => to,

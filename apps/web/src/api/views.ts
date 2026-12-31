@@ -19,7 +19,11 @@ export interface ApiMeView {
   markings?: string[];
 }
 
-/** PLANNED — unified triage feed (risks, approvals, tasks, agent drafts). Owners: F (risks), G/I (approvals, drafts), I (tasks). */
+/**
+ * REAL — `GET /api/v1/feed` (crates/api/src/outcomes.rs, crates/outcomes/src/feed.rs `FeedItem`): M4 insights and M6
+ * outcome breaches classified Signal / Noise by the server rule `axiom.feed_rules/v1`, per caller (hidden == missing).
+ * The dev-only mock feed uses the same shape without `rule` / `label` / `markings`.
+ */
 export type FeedKind = "risk" | "approval" | "task" | "agent_draft";
 export type LinkKind = "entity" | "document" | "evidence" | "outcome";
 
@@ -52,4 +56,18 @@ export interface FeedItem {
   status: "open" | "done" | "reminded";
   links: LinkRef[];
   draft?: AgentDraft;
+  /** The server rule that decided `signal` (e.g. `risk_high`, `outcome_breached`, `opportunity`). */
+  rule?: string;
+  rules_version?: string;
+  /** M4 label of the underlying result: FACT / DERIVED / INFERRED / PREDICTED. */
+  label?: string;
+  /** Markings of everything the item was computed from (the caller holds all of them). */
+  markings?: string[];
+  remind_at?: string;
+}
+
+export interface FeedPage {
+  items: FeedItem[];
+  rules_version?: string;
+  next_cursor?: string | null;
 }

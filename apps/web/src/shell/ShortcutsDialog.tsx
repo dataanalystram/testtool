@@ -10,7 +10,9 @@ export function ShortcutsDialog() {
   const sections = [...new Set(withKeys.map((a) => a.section))];
   return (
     <Dialog open={helpOpen} onClose={() => setHelpOpen(false)} label="Keyboard shortcuts" className="ax-dialog ax-shortcuts">
-      <div className="ax-shortcuts__inner" data-testid="shortcuts-dialog">
+      {/* The list can scroll (many actions on Home): keyboard users must be able to reach it (WCAG 2.1.1). */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <div className="ax-shortcuts__inner" data-testid="shortcuts-dialog" role="region" aria-label="Keyboard shortcuts list" tabIndex={0}>
         <h2 className="ax-shortcuts__title">Keyboard shortcuts</h2>
         {sections.map((s) => (
           <section key={s} aria-label={s}>

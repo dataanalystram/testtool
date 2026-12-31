@@ -244,3 +244,40 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
   .ax-pad { padding-right: 0; }
 }
 .ax-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* Live workspace (Home feed, agents, intelligence, outcomes) */
+.ax-section-title { font-size: 15px; font-weight: 600; margin: 8px 0 0; }
+.ax-mono { font-family: var(--ax-mono); font-size: 12px; }
+.ax-json { font-family: var(--ax-mono); font-size: 12px; background: var(--ax-surface-2); color: var(--ax-text); padding: 8px; border-radius: var(--ax-radius); overflow: auto; max-height: 240px; margin: 0; }
+.ax-label-badge { display: inline-flex; }
+.ax-explain { font-size: 13px; margin: 2px 0; }
+.ax-explain summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
+.ax-explain p { margin: 4px 0; }
+.ax-nonfact { border-left: 3px solid var(--ax-border); padding: 2px 0 2px 8px; margin-top: 4px; }
+.ax-nonfact ul, .ax-explain ul { margin: 2px 0; padding-left: 18px; }
+.ax-formulas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ax-formulas summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 24px; }
+.ax-progress { display: inline-flex; align-items: center; gap: 6px; }
+.ax-progress meter { width: 120px; height: 10px; }
+.ax-draft { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.ax-draft__head { display: flex; flex-direction: column; gap: 6px; }
+.ax-draft__title { font-size: 15px; margin: 0; text-transform: capitalize; }
+.ax-draft__why { margin: 0; font-size: 13px; }
+.ax-agent .ax-table-wrap { max-width: 100%; overflow-x: auto; }
+/* Diff: nothing may push the panel/pane wider than its column (flex items default to min-width:auto). */
+.ax-agent, .ax-draft, .ax-draft > *, .ax-diff { min-width: 0; max-width: 100%; }
+/* Full diff table: cells wrap at spaces/hyphens but never mid-word (break-word keeps min-content = whole words);
+   if the pane is still too narrow the labelled region scrolls sideways (keyboard-focusable). */
+.ax-diff .ax-table td { white-space: normal; overflow-wrap: break-word; vertical-align: top; }
+.ax-diffcards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ax-diffcard { border: 1px solid var(--ax-border); border-radius: var(--ax-radius); background: var(--ax-surface); padding: 8px 10px; }
+.ax-diffcard__dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.ax-diffcard__dl dt { color: var(--ax-text-muted); }
+.ax-diffcard__dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* Reading pane + agent panel: wrap the panel below the item when the pane is too narrow for both. */
+.ax-reading.has-agent { flex-wrap: wrap; align-content: flex-start; }
+.ax-reading.has-agent .ax-detail { flex: 1 1 360px; }
+.ax-reading.has-agent .ax-agent { flex: 1 1 320px; min-width: 0; max-width: 100%; }
+@media (max-width: 760px) {
+  .ax-progress meter { width: 80px; }
+}

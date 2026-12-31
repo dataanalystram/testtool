@@ -590,6 +590,8 @@ dependencies = [
  "axiom-assurance",
  "axiom-audit",
  "axiom-authorization",
+ "axiom-automation",
+ "axiom-automation-store-pg",
  "axiom-catalog",
  "axiom-catalog-store-pg",
  "axiom-config",
@@ -675,6 +677,52 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-automation"
+version = "0.1.0"
+dependencies = [
+ "axiom-authorization",
+ "axiom-ontology",
+ "chrono",
+ "proptest",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-automation-store-pg"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-agents",
+ "axiom-agents-store-pg",
+ "axiom-audit",
+ "axiom-authorization",
+ "axiom-automation",
+ "axiom-contracts",
+ "axiom-events",
+ "axiom-evidence",
+ "axiom-intelligence",
+ "axiom-intelligence-store-pg",
+ "axiom-model-gateway",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
+ "axiom-outcomes",
+ "axiom-outcomes-store-pg",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 

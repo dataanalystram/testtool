@@ -105,3 +105,33 @@ export async function setTheme(page: Page, theme: "light" | "dark"): Promise<voi
   for (let i = 0; i < 3 && (await page.locator("html").getAttribute("data-theme")) !== theme; i++) await page.getByTestId("theme-toggle").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 }
+
+/**
+ * Viewport screenshot (what the user sees on that device, not a full-page stitch). The sticky header stays
+ * where the user sees it: when `target` is given, it is scrolled into view and then nudged down by the
+ * sticky header's height so the header never covers it. Copied to test-results/screens/<project>/.
+ */
+export async function shot(page: Page, info: TestInfo, name: string, target?: import("@playwright/test").Locator): Promise<void> {
+  const dir = `test-results/screens/${info.project.name}`;
+  mkdirSync(dir, { recursive: true });
+  const path = `${dir}/${name}.png`;
+  const problems = watched.get(page);
+  const before = problems?.length ?? 0;
+  if (target) {
+    await target.first().scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const h = document.querySelector(".ax-topbar")?.getBoundingClientRect().height ?? 0;
+      window.scrollBy(0, -Math.ceil(h + 8));
+    });
+  } else {
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await page.waitForTimeout(100);
+  await page.screenshot({ path, fullPage: false, caret: "initial" });
+  if (problems) {
+    await page.waitForTimeout(150);
+    const during = problems.splice(before);
+    problems.push(...during.filter((p) => !/Refused to apply a stylesheet/.test(p)));
+  }
+  await info.attach(name, { path, contentType: "image/png" });
+}
