@@ -57,6 +57,7 @@ axiom-identity = { workspace = true, features = ["test-support"] }
 tower = { workspace = true }
 hmac = "0.12"
 sha2 = { workspace = true }
+axiom-connector-sdk = { path = "../connector-sdk" }
 
 [lints]
 workspace = true
