@@ -174,7 +174,18 @@ pub mod resource_types {
     pub const ASSURANCE_REPORT: &str = "assurance_report";
     /// The AI system register.
     pub const ASSURANCE_AI_REGISTER: &str = "assurance_ai_register";
-    pub const ALL: [&str; 28] = [
+    // M10: data intelligence (connectors, discovery, mapping, identity, quality).
+    /// Discovery snapshots, drift events, relationship proposals, capabilities and connection
+    /// health (Update = test / discover / rotate a credential reference; Approve = decide a
+    /// relationship proposal).
+    pub const DATA_SCHEMA: &str = "data_schema";
+    /// Mapping specs and versions (Create / Update = author and submit; Approve = approve or reject).
+    pub const DATA_MAPPING: &str = "data_mapping";
+    /// Identity links and the review queue (Create = run matching; Approve = decide a review item).
+    pub const IDENTITY_LINK: &str = "identity_link";
+    /// DQ metrics, reconciliation reports, provenance reads and the data-intel feed (Create = run).
+    pub const DATA_QUALITY: &str = "data_quality";
+    pub const ALL: [&str; 32] = [
         ENTITY,
         OBJECT_TYPE,
         RELATIONSHIP,
@@ -203,6 +214,10 @@ pub mod resource_types {
         WORKFLOW_APPROVAL,
         ASSURANCE_REPORT,
         ASSURANCE_AI_REGISTER,
+        DATA_SCHEMA,
+        DATA_MAPPING,
+        IDENTITY_LINK,
+        DATA_QUALITY,
     ];
 }
 
@@ -967,6 +982,7 @@ pub fn default_policy(tenant_id: Uuid) -> PolicySet {
         .into_iter()
         .chain(m03_grants())
         .chain(m04_grants())
+        .chain(m10_grants())
         .collect(),
         denies: vec![
             DenyRule {
@@ -1117,6 +1133,49 @@ pub fn m04_grants() -> Vec<RoleGrant> {
         g("auditor-read-assurance-report", AUDITOR_ROLE, rt::ASSURANCE_REPORT, &[Read, List], c, vec![Condition::RequireMfa]),
         g("auditor-read-ai-register", AUDITOR_ROLE, rt::ASSURANCE_AI_REGISTER, &[Read, List], c, vec![Condition::RequireMfa]),
     ]
+}
+
+/// M10 default grants for data intelligence (requested by the M10 workstream; the grants the
+/// data-intel crate previously asked tenants to install). Least privilege, default deny:
+///
+/// * `ontology_admin` (author) reads everything, authors and submits mappings, operates
+///   connections (test / discover / rotate a credential reference) and runs DQ, reconciliation and
+///   identity matching; it never approves;
+/// * `data_steward` reads everything and approves mappings, identity review items and relationship
+///   proposals, only with MFA; it never authors;
+/// * `analyst` reads and lists only;
+/// * every other role (viewer, auditor, finance approver) gets nothing; `Delete` is granted to
+///   nobody; ceilings are Confidential (Restricted stays with the MFA admin's `admin-all`).
+///
+/// Approvals are human-only (deny rule `no-machine-approve`) and separation of duties
+/// (author != approver) is enforced again by the workflow and by the database.
+pub fn m10_grants() -> Vec<RoleGrant> {
+    use Verb::*;
+    use resource_types as rt;
+    let g = |id: String, role: &str, t: &str, v: &[Verb], conds: Vec<Condition>| RoleGrant {
+        id,
+        role: role.into(),
+        resource_type: t.into(),
+        verbs: v.iter().copied().collect(),
+        max_classification: Classification::Confidential,
+        conditions: conds,
+        fields: FieldRule::All,
+    };
+    let (author, steward, reader) = ("ontology_admin", DATA_STEWARD_ROLE, "analyst");
+    let mut out = Vec::new();
+    for t in [rt::DATA_SCHEMA, rt::DATA_MAPPING, rt::IDENTITY_LINK, rt::DATA_QUALITY] {
+        for role in [author, steward, reader] {
+            out.push(g(format!("dataintel-{role}-{t}-read"), role, t, &[Read, List], vec![]));
+        }
+    }
+    out.push(g(format!("dataintel-{author}-mapping-write"), author, rt::DATA_MAPPING, &[Create, Update], vec![]));
+    out.push(g(format!("dataintel-{author}-schema-operate"), author, rt::DATA_SCHEMA, &[Update], vec![]));
+    out.push(g(format!("dataintel-{author}-quality-run"), author, rt::DATA_QUALITY, &[Create], vec![]));
+    out.push(g(format!("dataintel-{author}-identity-run"), author, rt::IDENTITY_LINK, &[Create], vec![]));
+    for t in [rt::DATA_SCHEMA, rt::DATA_MAPPING, rt::IDENTITY_LINK] {
+        out.push(g(format!("dataintel-{steward}-{t}-approve"), steward, t, &[Approve], vec![Condition::RequireMfa]));
+    }
+    out
 }
 
 #[cfg(test)]
