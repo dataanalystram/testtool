@@ -219,7 +219,8 @@ test("command palette opens with Ctrl+K and navigates by keyboard", async () => 
   await user.keyboard("{Control>}k{/Control}");
   const input = await screen.findByRole("combobox", { name: "Search actions and modules" });
   await user.type(input, "gdpr");
-  expect(screen.getAllByRole("option")).toHaveLength(1);
+  // Scope to the palette: Home also has a tag-filter <select> whose options are "option"s.
+  expect(within(screen.getByRole("listbox", { name: "Actions and modules" })).getAllByRole("option")).toHaveLength(1);
   await user.keyboard("{Enter}");
   expect(await screen.findByRole("heading", { level: 1, name: "Compliance" })).toBeInTheDocument();
 });

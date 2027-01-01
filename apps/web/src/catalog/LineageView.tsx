@@ -225,11 +225,8 @@ export function LineageView() {
                 header: "Expand",
                 render: (n) => (
                   <Button size="sm" variant="ghost" onClick={() => void expand(n.id)} disabled={busy || g.expanded.has(n.id)}>
-                    {g.expanded.has(n.id) ? "done" : "+"}
-                    <span className="ax-vh">
-                      {" "}
-                      {g.expanded.has(n.id) ? "expanded" : "expand"} {name(n)}
-                    </span>
+                    {g.expanded.has(n.id) ? "Expanded" : "+ Expand"}
+                    <span className="ax-vh"> {name(n)}</span>
                   </Button>
                 ),
               },
