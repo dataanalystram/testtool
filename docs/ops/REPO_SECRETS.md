@@ -141,3 +141,79 @@ only on PRs that touch the web app.
 
 If branch protection is configured later, add `dependency review` and `dependency graph probe` to
 the required status checks.
+
+## 7. Branch protection for `main` (owner decision; not enabled today)
+
+Verified 2027-01-01: `GET /repos/dataanalystram/testtool/branches/main/protection` is not readable
+with the CI token and the repository has no protection rule in use (merges are done by the agents
+after green CI under the owner's standing authorisation). Recommended rule (free for public repos),
+Settings → **Rules → Rulesets → New branch ruleset** (or *Branches → Add classic branch protection
+rule*), target `main`:
+
+1. Restrict deletions; block force pushes (keeps history un-rewritten).
+2. Require a pull request before merging; required approvals: 0 while agents merge under the
+   owner's authorisation, 1 once a second human is available. Dismiss stale approvals on push.
+3. Require status checks to pass, branch up to date before merging. Required checks (job names as
+   they appear on PRs): `lint`, `test`, `supply-chain`, `assurance / control-checks`,
+   `assurance / readiness-report` (ci-stage-a); `migrations`, `test-impls`, `contracts`
+   (integration-guards); `dependency graph probe` (dependency-review); and, because they are
+   path-filtered, add `lint · typecheck · unit · build · audit`, the Playwright job and
+   `results (passed / failed / skipped)` (frontend) and the stage-b / deploy-m8 jobs only if you
+   accept that PRs not touching those paths will wait for them — otherwise keep them advisory and
+   rely on the PR gate in `docs/integration/PHASE2_PLAN.md` §4.
+4. Require conversation resolution; require linear history **off** (merge commits are used).
+5. Do not allow bypass except for the owner account, used only for emergencies and recorded.
+
+CLI equivalent (classic protection, review before running):
+`gh api -X PUT repos/dataanalystram/testtool/branches/main/protection --input protection.json`
+with `protection.json` written from the list above. Nothing in this runbook changes visibility.
+
+## 8. Secret scanning and push protection
+
+For public repositories both are free. Settings → **Advanced Security** (older UI: *Code security*):
+
+1. **Secret Protection / Secret scanning** → Enable. Alerts appear under *Security → Secret
+   scanning*.
+2. **Push protection** → Enable. Pushes containing a recognised secret are blocked; a bypass needs
+   a stated reason and is recorded. Agents must never bypass; a blocked push means the commit must
+   be rewritten locally *before* it is pushed (never rewrite pushed history — rotate the secret
+   instead).
+3. Optional: *Dependabot alerts* and *Dependabot security updates*.
+
+Check: `gh api repos/dataanalystram/testtool --jq .security_and_analysis` (returns the state of
+each feature to an admin; it returned `null` to the CI token on 2027-01-01). CI already runs
+gitleaks on every Stage A run (`assurance / control-checks`, redacted output); GitHub secret
+scanning adds provider-verified patterns and push-time blocking.
+
+If a secret is ever committed: revoke/rotate it at the provider first, then remove it from the
+tip in a normal commit. Do not rewrite history without the owner's explicit authorisation.
+
+## 9. Repository access review (quarterly, and when anyone leaves)
+
+1. Settings → **Collaborators and teams**: list every person and their role; remove anyone who no
+   longer needs access; nobody except the owner has Admin.
+2. Settings → **Deploy keys**, **Webhooks**, **GitHub Apps** (*Integrations → Applications*):
+   remove unused ones; webhooks must use HTTPS and a secret.
+3. Your account → Settings → **Developer settings → Personal access tokens** and **Applications
+   → Authorized OAuth Apps**: revoke tokens/apps that are unused or broader than needed; prefer
+   fine-grained tokens limited to this repository with an expiry.
+4. Settings → **Actions → General**: keep "Allow actions … pinned to a full-length commit SHA"
+   policy (all third-party actions here are SHA-pinned); workflow permissions default
+   **read-only**; "Allow GitHub Actions to create and approve pull requests" **off**.
+5. Settings → **Secrets and variables → Actions**: every secret listed here has an owner and a
+   rotation date (§5); delete unknown ones.
+6. Record the review date and outcome (no names of people in the repository — use roles) in the
+   PR or issue that closes the review.
+
+## 10. Time-limited security exceptions (verified enforcement)
+
+| Exception store | Current entries | Expiry enforced by CI? | How |
+|---|---|---|---|
+| `deny.toml` `[advisories].ignore` + `.cargo/audit.toml` | 1: `RUSTSEC-2026-0543` (chrono unmaintained, not a vulnerability), review by **2027-02-28**, tracked as OI-3 | **yes** | `tools/ci/check_exceptions.sh`, run in ci-stage-a `supply-chain` (`ci.yml` line ~148): fails after the date, and fails if any ignore is not listed with a date |
+| `deployment/docker/trivyignore-distroless.yaml` | 0 (`vulnerabilities: []`) | **yes** (by trivy) | entries must carry `expired_at`; trivy re-reports expired entries and the deploy-m8 image scan fails |
+| npm (`npm audit --audit-level=high`) | 0 exceptions | n/a | no exception mechanism in use; any high/critical fails the frontend job |
+| checkov inline `#checkov:skip` (OpenTofu) | 8 design justifications (key-policy resource, DR replication per tenant, log-sink versioning, …) | **no** | these are permanent, reviewed design decisions, not vulnerability waivers; review them in the quarterly access review. Follow-up: add a dated register if any becomes a risk acceptance |
+| `.gitleaksignore` / `.gitleaks.toml` allowlist | fingerprints of synthetic test fixtures | **no** | allowlist entries must point at synthetic values only; reviewed in PRs |
+
+Action for the chrono exception: it fails CI from **2027-03-01** unless the migration (OI-3) lands
+or a new dated review is recorded in both files and in `check_exceptions.sh`.
