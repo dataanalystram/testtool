@@ -1,6 +1,6 @@
 import type { ApiClient } from "./client";
 import type { ApprovalRequestView, CatalogAssetView, ConnectorSummaryView, GraphNeighbourhoodView, OntologySchemaView, Paged } from "./contracts";
-import type { ApiMeView, FeedPage, LinkRef } from "./views";
+import type { ApiMeView, FeedAnnotations, FeedNoteView, FeedPage, FeedTagView, LinkRef, NewFeedNote } from "./views";
 
 /** REAL endpoint paths served by crates/api on main (relative to API base /api/v1 -> API /v1). */
 export const REAL = {
@@ -9,6 +9,10 @@ export const REAL = {
   feed: "/feed",
   feedDone: (id: string) => `/feed/${encodeURIComponent(id)}/done`,
   feedRemind: (id: string) => `/feed/${encodeURIComponent(id)}/remind`,
+  /** M14A feed tags and notes (crates/api/src/feed_annotations.rs). */
+  feedAnnotations: "/feed/annotations",
+  feedTag: (id: string, tag: string) => `/feed/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`,
+  feedNotes: (id: string) => `/feed/${encodeURIComponent(id)}/notes`,
 } as const;
 
 /**
@@ -37,6 +41,14 @@ export interface AxiomApi {
   markFeedDone(id: string): Promise<unknown>;
   /** REAL: hide until `remindAt` (ISO 8601); a passed reminder re-opens the item server-side. */
   remindFeed(id: string, remindAt: string): Promise<unknown>;
+  /** REAL: tags and notes on the caller's own feed items (marking-aware; private notes only for their author). */
+  listFeedAnnotations(signal?: AbortSignal): Promise<FeedAnnotations>;
+  /** REAL: tag an item the caller can see (idempotent; the tag is the caller's own). */
+  addFeedTag(id: string, tag: string): Promise<FeedTagView>;
+  /** REAL: remove the caller's own tag (someone else's tag answers 404). */
+  removeFeedTag(id: string, tag: string): Promise<void>;
+  /** REAL: add a note; `tenant` visibility needs create rights on top of read. */
+  addFeedNote(id: string, note: NewFeedNote): Promise<FeedNoteView>;
   listLinkables(signal?: AbortSignal): Promise<Paged<LinkRef>>;
   listConnectors(signal?: AbortSignal): Promise<Paged<ConnectorSummaryView>>;
   listApprovals(signal?: AbortSignal): Promise<Paged<ApprovalRequestView>>;
@@ -51,6 +63,10 @@ export function axiomApi(client: ApiClient): AxiomApi {
     listFeed: (signal) => client.get(REAL.feed, { signal }),
     markFeedDone: (id) => client.post(REAL.feedDone(id), {}),
     remindFeed: (id, remindAt) => client.post(REAL.feedRemind(id), { remind_at: remindAt }),
+    listFeedAnnotations: (signal) => client.get(REAL.feedAnnotations, { signal }),
+    addFeedTag: (id, tag) => client.put(REAL.feedTag(id, tag), {}),
+    removeFeedTag: (id, tag) => client.del(REAL.feedTag(id, tag)),
+    addFeedNote: (id, note) => client.post(REAL.feedNotes(id), note),
     listLinkables: (signal) => client.get(PLANNED.linkables, { signal }),
     listConnectors: (signal) => client.get(PLANNED.connectors, { signal }),
     listApprovals: (signal) => client.get(PLANNED.approvals, { signal }),
