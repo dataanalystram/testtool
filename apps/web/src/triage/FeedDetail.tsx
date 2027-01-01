@@ -2,7 +2,7 @@ import { Button, Icon, TagList } from "@axiom/ui";
 import { useId, useState, type Ref } from "react";
 import type { FeedItem, LinkRef } from "@/api/views";
 import { LabelBadge, Markings, When } from "@/live/common";
-import { displayName } from "@/live/format";
+import { displayName, displaySummary } from "@/live/format";
 import { splitMentions } from "./feedLogic";
 import { KIND_LABEL } from "./FeedList";
 import { LinkChip } from "./LinkChip";
@@ -70,7 +70,7 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
           Agent <kbd className="ax-kbd">A</kbd>
         </Button>
       </div>
-      <p className="ax-detail__summary">{item.summary}</p>
+      <p className="ax-detail__summary">{displaySummary(item.summary)}</p>
       {(item.rule || item.markings) && (
         <dl className="ax-dl ax-small" data-testid="feed-why">
           {item.rule && (

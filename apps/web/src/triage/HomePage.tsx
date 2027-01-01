@@ -1,4 +1,4 @@
-import { Icon, PageHeader, SplitPane, TagList, useContextMenu, type ContextMenuItem } from "@axiom/ui";
+import { Icon, PageHeader, SplitPane, useContextMenu, type ContextMenuItem } from "@axiom/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useApi } from "@/api/ApiContext";
@@ -183,8 +183,17 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
           ))}
         </div>
         <div className="ax-triage__tags">
-          <span className="ax-visually-hidden">Filter by tag</span>
-          <TagList tags={tagsInView} onSelect={(t) => setTagFilter((cur) => (cur === t ? null : t))} active={tagFilter} />
+          <label htmlFor="feed-tag-filter" className="ax-muted">
+            Tag
+          </label>
+          <select id="feed-tag-filter" className="ax-input" value={tagFilter ?? ""} onChange={(e) => setTagFilter(e.target.value || null)} data-testid="feed-tag-filter">
+            <option value="">All tags</option>
+            {[...new Set([...tagsInView, ...(tagFilter ? [tagFilter] : [])])].sort().map((t) => (
+              <option key={t} value={t}>
+                #{t}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
       <div id="feed-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="ax-triage__panel">

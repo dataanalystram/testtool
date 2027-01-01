@@ -102,7 +102,8 @@ select.ax-input { padding-right: 24px; }
 .ax-home .ax-page-header { margin-bottom: 10px; }
 .ax-triage { display: flex; flex-direction: column; gap: 0; }
 .ax-triage__bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; justify-content: space-between; border-bottom: 1px solid var(--ax-border); }
-.ax-triage__tags { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-bottom: 6px; max-width: 60%; justify-content: flex-end; }
+.ax-triage__tags { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 6px; font-size: var(--ax-fs-2); }
+.ax-triage__tags select { min-width: 160px; }
 .ax-triage__panel { border-bottom: 1px solid var(--ax-border); background: var(--ax-surface); height: calc(100vh - 214px); min-height: 420px; overflow: hidden; margin: 0 -28px; }
 .ax-tabs { display: inline-flex; gap: 20px; }
 .ax-tab { font: inherit; font-weight: 500; border: 0; background: transparent; color: var(--ax-text-muted); padding: 6px 0 8px; cursor: pointer; min-height: 34px; box-shadow: inset 0 -2px 0 transparent; }
@@ -233,7 +234,7 @@ select.ax-input { padding-right: 24px; }
 .ax-when { font-size: var(--ax-fs-meta); color: var(--ax-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ax-id { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 .ax-id code { background: transparent; padding: 0; font-size: 12px; }
-.ax-id__copy { font: inherit; font-size: 12px; width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; border-radius: var(--ax-r-mark); background: transparent; color: var(--ax-text-muted); cursor: pointer; }
+.ax-id__copy { font: inherit; font-size: 12px; width: 24px; height: 24px; display: inline-grid; place-items: center; border: 0; border-radius: var(--ax-r-mark); background: transparent; color: var(--ax-text-muted); cursor: pointer; }
 .ax-id__copy:hover { background: var(--ax-surface-2); color: var(--ax-text); }
 
 /* ---------- Ontology, catalog, graph ---------- */

@@ -2,7 +2,7 @@ import { Icon } from "@axiom/ui";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import type { FeedItem, FeedKind } from "@/api/views";
 import { LabelBadge, When } from "@/live/common";
-import { displayName } from "@/live/format";
+import { displayName, displaySource } from "@/live/format";
 
 export const KIND_LABEL: Record<FeedKind, string> = { risk: "Risk", approval: "Approval", task: "Task", agent_draft: "Agent draft" };
 
@@ -84,7 +84,7 @@ export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone,
                   <span className={`ax-row__kindtxt ax-row__kindtxt--${item.kind}`} aria-hidden="true">
                     {KIND_LABEL[item.kind]}
                   </span>
-                  <span className="ax-row__source">{item.source}</span>
+                  <span className="ax-row__source">{displaySource(item.source)}</span>
                   {item.label ? <LabelBadge label={item.label} /> : null}
                 </span>
               </span>

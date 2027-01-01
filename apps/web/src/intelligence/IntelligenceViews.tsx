@@ -215,7 +215,6 @@ export function FinancialIntelligence() {
   const an = a.data?.analysis;
   return (
     <div className="ax-stack" data-testid="intel-financial" data-real="true">
-      <LabelLegend />
       {a.isLoading && <Loading label="Computing over what you can see" />}
       {a.error ? <Problem error={a.error} what="Analysis" /> : null}
       {an && (
@@ -223,6 +222,7 @@ export function FinancialIntelligence() {
           <p className="ax-small ax-muted" data-testid="intel-asof">
             Computed <time dateTime={an.as_of}>{absoluteTime(an.as_of)}</time> over {an.objects_considered} objects visible to you
           </p>
+          <LabelLegend />
           <ExposureTable rows={an.exposure} />
           <Concentration rows={an.concentration.by_currency} note={an.concentration.note} />
           <Margin rows={an.margin} />

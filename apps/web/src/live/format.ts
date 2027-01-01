@@ -87,8 +87,20 @@ export function compactJson(v: unknown, max = 4000): string {
   return s.length > max ? `${s.slice(0, max)}\n… (truncated)` : s;
 }
 
+/** Machine status -> sentence case ("pending_approval" -> "Pending approval"). */
 export function statusText(s: string): string {
-  return s.replace(/_/g, " ");
+  const t = s.replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Feed source without the module prefix the row already implies ("Intelligence: F-RISK-RENEWAL v1" -> "F-RISK-RENEWAL v1"). */
+export function displaySource(s: string): string {
+  return s.replace(/^(Intelligence|Outcomes|Agents):\s*/, "");
+}
+
+/** Summary text without the trailing "[DERIVED]" label the certainty mark already shows. */
+export function displaySummary(s: string): string {
+  return s.replace(/\s*\[(FACT|DERIVED|INFERRED|PREDICTED)\]\s*$/, "");
 }
 
 /** The synthetic dataset suffix is stated once in the top bar, never repeated in every name. */

@@ -128,7 +128,7 @@ export function ExplorerView() {
             <ul data-testid="hidden-type-list">
               {hiddenTypes.map((t) => (
                 <li key={t.api_name} className="ax-muted ax-typenav__item">
-                  {typeLabel(t)} · needs {missingMarkings(t, access.markings).join(", ")}
+                  {typeLabel(t)}, needs {missingMarkings(t, access.markings).join(", ")}
                 </li>
               ))}
             </ul>
@@ -170,7 +170,7 @@ export function ExplorerView() {
                   <span className="ax-result__title">{objectTitle(o, t?.title_property)}</span>
                   <span className="ax-result__meta">
                     {typeLabel(t, o.object_type)}
-                    {extra.map(([k, v]) => ` · ${k}: ${formatValue(v)}`).join("")}
+                    {extra.map(([k, v]) => `, ${k} ${formatValue(v)}`).join("")}
                   </span>
                 </button>
               </li>
