@@ -975,6 +975,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiom-dataintel"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-connector-sdk",
+ "axiom-ontology",
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "axiom-events"
 version = "0.1.0"
 dependencies = [

@@ -111,11 +111,19 @@ pub fn sanitise(mut o: ObjectSchema, rejected: &mut Vec<Rejected>) -> Result<Obj
     let mut fields = Vec::with_capacity(o.fields.len());
     for mut f in std::mem::take(&mut o.fields) {
         if !source_name_ok(&f.name) {
-            rejected.push(Rejected { object: obj.clone(), field: Some(shown(&f.name)), reason: "field name outside the accepted identifier set".into() });
+            rejected.push(Rejected {
+                object: obj.clone(),
+                field: Some(shown(&f.name)),
+                reason: "field name outside the accepted identifier set".into(),
+            });
             continue;
         }
         if !seen.insert(f.name.clone()) {
-            rejected.push(Rejected { object: obj.clone(), field: Some(f.name.clone()), reason: "duplicate field name (first kept)".into() });
+            rejected.push(Rejected {
+                object: obj.clone(),
+                field: Some(f.name.clone()),
+                reason: "duplicate field name (first kept)".into(),
+            });
             continue;
         }
         if f.data_type.len() > 128 || f.data_type.chars().any(char::is_control) {
@@ -181,7 +189,11 @@ pub async fn discover(c: &dyn Connector) -> Result<DiscoveredSchema, DiscoveryEr
     let mut described = Vec::new();
     for r in refs {
         if !source_name_ok(&r.name) {
-            rejected.push(Rejected { object: shown(&r.name), field: None, reason: "object name outside the accepted identifier set".into() });
+            rejected.push(Rejected {
+                object: shown(&r.name),
+                field: None,
+                reason: "object name outside the accepted identifier set".into(),
+            });
             continue;
         }
         if described.len() >= MAX_OBJECTS {
@@ -196,7 +208,11 @@ pub async fn discover(c: &dyn Connector) -> Result<DiscoveredSchema, DiscoveryEr
                 }
                 described.push(o);
             }
-            Err(e) => rejected.push(Rejected { object: r.name.clone(), field: None, reason: format!("describe failed: {}", shown(&e.to_string())) }),
+            Err(e) => rejected.push(Rejected {
+                object: r.name.clone(),
+                field: None,
+                reason: format!("describe failed: {}", shown(&e.to_string())),
+            }),
         }
     }
     Ok(from_objects(c.connector_id(), described, rejected))
@@ -291,7 +307,14 @@ mod tests {
         let wide = |n: usize| {
             let mut o = fixtures::postgres_orders();
             o.fields = (0..n)
-                .map(|i| FieldSchema { name: format!("c{i}"), label: None, data_type: "text".into(), nullable: true, custom: false, references: vec![] })
+                .map(|i| FieldSchema {
+                    name: format!("c{i}"),
+                    label: None,
+                    data_type: "text".into(),
+                    nullable: true,
+                    custom: false,
+                    references: vec![],
+                })
                 .collect();
             o.primary_key = vec!["c0".into()];
             o.cursor_field = None;
@@ -310,7 +333,14 @@ mod tests {
         let prev = from_objects("salesforce", vec![fixtures::salesforce_account(), fixtures::salesforce_renewal()], vec![]);
         let mut acct = fixtures::salesforce_account();
         acct.fields.retain(|f| f.name != "Industry");
-        acct.fields.push(FieldSchema { name: "Health__c".into(), label: None, data_type: "double".into(), nullable: true, custom: true, references: vec![] });
+        acct.fields.push(FieldSchema {
+            name: "Health__c".into(),
+            label: None,
+            data_type: "double".into(),
+            nullable: true,
+            custom: true,
+            references: vec![],
+        });
         let mut contact = fixtures::salesforce_account();
         contact.name = "Contact".into();
         let next = from_objects("salesforce", vec![acct, contact], vec![]);

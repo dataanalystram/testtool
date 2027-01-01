@@ -78,7 +78,7 @@ pub fn propose(objects: &[ObjectSchema]) -> Vec<RelationshipProposal> {
                     cardinality: Cardinality::ManyToOne,
                     source: ProposalSource::ReferenceField,
                     name: None,
-                    target_discovered: known(t),
+                    target_discovered: known(t.as_str()),
                 };
                 by_key.insert(p.key(), p);
             }
@@ -93,7 +93,7 @@ pub fn propose(objects: &[ObjectSchema]) -> Vec<RelationshipProposal> {
                 cardinality: r.cardinality,
                 source: ProposalSource::Declared,
                 name: r.name.clone(),
-                target_discovered: known(&r.to_object),
+                target_discovered: known(r.to_object.as_str()),
             };
             by_key.entry(p.key()).or_insert(p);
         }
@@ -122,7 +122,10 @@ mod tests {
 
         let hs = propose(&[fixtures::hubspot_companies(), fixtures::hubspot_project()]);
         let a = hs.iter().find(|p| p.from_object == "2-9000001").unwrap();
-        assert_eq!((a.to_object.as_str(), a.source, a.name.as_deref()), ("0-2", ProposalSource::Declared, Some("synthetic_project_to_company")));
+        assert_eq!(
+            (a.to_object.as_str(), a.source, a.name.as_deref()),
+            ("0-2", ProposalSource::Declared, Some("synthetic_project_to_company"))
+        );
 
         let gs = propose(&[fixtures::gainsight_company(), fixtures::gainsight_health()]);
         assert!(gs.iter().any(|p| p.key() == "Synthetic_Health__gc|Company_ID__gc|Company"));

@@ -32,7 +32,12 @@ impl Default for DqThresholds {
 impl DqThresholds {
     pub fn validate(&self) -> Result<(), String> {
         let ratio = |x: f64| x.is_finite() && (0.0..=1.0).contains(&x);
-        if ratio(self.completeness_min) && ratio(self.uniqueness_min) && ratio(self.validity_min) && self.freshness_max_seconds.is_finite() && self.freshness_max_seconds > 0.0 {
+        if ratio(self.completeness_min)
+            && ratio(self.uniqueness_min)
+            && ratio(self.validity_min)
+            && self.freshness_max_seconds.is_finite()
+            && self.freshness_max_seconds > 0.0
+        {
             Ok(())
         } else {
             Err("ratios must be within 0..=1 and freshness_max_seconds positive".into())
@@ -78,7 +83,14 @@ pub fn measure(spec: &MappingSpec, records: &[Record], now: DateTime<Utc>, th: &
             }
         }
         let completeness = present as f64 / n as f64;
-        out.push(metric(Some(m.source.clone()), DqKind::Completeness, Some(completeness), th.completeness_min, completeness < th.completeness_min, None));
+        out.push(metric(
+            Some(m.source.clone()),
+            DqKind::Completeness,
+            Some(completeness),
+            th.completeness_min,
+            completeness < th.completeness_min,
+            None,
+        ));
         let validity = if present == 0 { 1.0 } else { valid as f64 / present as f64 };
         out.push(metric(Some(m.source.clone()), DqKind::Validity, Some(validity), th.validity_min, validity < th.validity_min, None));
     }
@@ -100,7 +112,14 @@ pub fn measure(spec: &MappingSpec, records: &[Record], now: DateTime<Utc>, th: &
             let age = age.max(0.0);
             out.push(metric(None, DqKind::Freshness, Some(age), th.freshness_max_seconds, age > th.freshness_max_seconds, None));
         }
-        None => out.push(metric(None, DqKind::Freshness, None, th.freshness_max_seconds, true, Some("records carry no modification timestamps".into()))),
+        None => out.push(metric(
+            None,
+            DqKind::Freshness,
+            None,
+            th.freshness_max_seconds,
+            true,
+            Some("records carry no modification timestamps".into()),
+        )),
     }
     out
 }
@@ -120,7 +139,11 @@ mod tests {
     fn metrics_and_breaches() {
         let now = Utc::now();
         let recs = vec![
-            rec("1", json!({"Id": "1", "Name": "A", "AnnualRevenue": 10, "SystemModstamp": "2026-11-01T10:00:00Z"}), now - Duration::hours(1)),
+            rec(
+                "1",
+                json!({"Id": "1", "Name": "A", "AnnualRevenue": 10, "SystemModstamp": "2026-11-01T10:00:00Z"}),
+                now - Duration::hours(1),
+            ),
             rec("2", json!({"Id": "2", "Name": "B", "AnnualRevenue": "bad"}), now - Duration::hours(30)),
             rec("3", json!({"Id": "2", "Name": null}), now - Duration::hours(40)),
         ];

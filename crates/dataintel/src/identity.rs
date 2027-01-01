@@ -36,8 +36,25 @@ pub enum Normalizer {
     Name,
 }
 
-const LEGAL_FORMS: &[&str] =
-    &["inc", "incorporated", "ltd", "limited", "llc", "plc", "gmbh", "ag", "sa", "bv", "nv", "corp", "corporation", "co", "company", "oy", "ab"];
+const LEGAL_FORMS: &[&str] = &[
+    "inc",
+    "incorporated",
+    "ltd",
+    "limited",
+    "llc",
+    "plc",
+    "gmbh",
+    "ag",
+    "sa",
+    "bv",
+    "nv",
+    "corp",
+    "corporation",
+    "co",
+    "company",
+    "oy",
+    "ab",
+];
 
 pub fn normalize(n: Normalizer, v: &str) -> String {
     let t = v.trim();
@@ -161,7 +178,8 @@ impl MatchConfig {
             }
         }
         if let Some(f) = &self.fuzzy {
-            let ok = f.review.is_finite() && f.auto_accept.is_finite() && 0.5 <= f.review && f.review <= f.auto_accept && f.auto_accept <= 1.0;
+            let ok =
+                f.review.is_finite() && f.auto_accept.is_finite() && 0.5 <= f.review && f.review <= f.auto_accept && f.auto_accept <= 1.0;
             if !ok {
                 return Err("fuzzy thresholds must satisfy 0.5 <= review <= auto_accept <= 1.0".into());
             }
@@ -222,10 +240,12 @@ pub fn match_candidates(left: &[Candidate], right: &[Candidate], cfg: &MatchConf
         if rest.len().saturating_mul(right.len()) > MAX_FUZZY_PAIRS {
             return Err(format!("fuzzy matching limited to {MAX_FUZZY_PAIRS} comparisons per run; narrow the candidates"));
         }
-        let rn: Vec<Option<String>> = right.iter().map(|c| c.attrs.get(&f.attribute).map(|v| normalize(f.normalizer, v)).filter(|s| !s.is_empty())).collect();
+        let rn: Vec<Option<String>> =
+            right.iter().map(|c| c.attrs.get(&f.attribute).map(|v| normalize(f.normalizer, v)).filter(|s| !s.is_empty())).collect();
         for l in rest {
             let Some(ln) = left[l].attrs.get(&f.attribute).map(|v| normalize(f.normalizer, v)).filter(|s| !s.is_empty()) else { continue };
-            let mut scored: Vec<(f64, usize)> = rn.iter().enumerate().filter_map(|(r, n)| n.as_ref().map(|n| (jaro_winkler(&ln, n), r))).collect();
+            let mut scored: Vec<(f64, usize)> =
+                rn.iter().enumerate().filter_map(|(r, n)| n.as_ref().map(|n| (jaro_winkler(&ln, n), r))).collect();
             scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
             let Some(&(best, r)) = scored.first() else { continue };
             if best < f.review {
@@ -314,14 +334,21 @@ mod tests {
     fn ambiguous_keys_go_to_review_and_config_is_validated() {
         let l = vec![cand("hubspot", "1", &[("email", "ops@x.test")])];
         let r = vec![cand("salesforce", "a", &[("email", "OPS@x.test")]), cand("salesforce", "b", &[("email", "ops@x.test ")])];
-        let cfg = MatchConfig { deterministic: vec![DeterministicKey { attribute: "email".into(), normalizer: Normalizer::Email }], fuzzy: None };
+        let cfg =
+            MatchConfig { deterministic: vec![DeterministicKey { attribute: "email".into(), normalizer: Normalizer::Email }], fuzzy: None };
         let links = match_candidates(&l, &r, &cfg).unwrap();
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].status, LinkStatus::Review);
         assert!(MatchConfig { deterministic: vec![], fuzzy: None }.validate().is_err());
-        let bad = MatchConfig { deterministic: vec![], fuzzy: Some(FuzzyRule { attribute: "name".into(), normalizer: Normalizer::Name, auto_accept: 0.8, review: 0.9 }) };
+        let bad = MatchConfig {
+            deterministic: vec![],
+            fuzzy: Some(FuzzyRule { attribute: "name".into(), normalizer: Normalizer::Name, auto_accept: 0.8, review: 0.9 }),
+        };
         assert!(bad.validate().is_err());
-        let inj = MatchConfig { deterministic: vec![DeterministicKey { attribute: "x'; drop".into(), normalizer: Normalizer::Exact }], fuzzy: None };
+        let inj = MatchConfig {
+            deterministic: vec![DeterministicKey { attribute: "x'; drop".into(), normalizer: Normalizer::Exact }],
+            fuzzy: None,
+        };
         assert!(inj.validate().is_err());
     }
 }

@@ -80,10 +80,7 @@ impl Transform {
 }
 
 fn parse_ts(s: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(s)
-        .or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%z"))
-        .ok()
-        .map(|d| d.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(s).or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%z")).ok().map(|d| d.with_timezone(&Utc))
 }
 
 fn ts_str(d: DateTime<Utc>) -> String {
@@ -272,7 +269,9 @@ impl MappingSpec {
                     format!("/fields/{i}/target"),
                     "object references are resolved by approved relationships and identity links, not copied",
                 )),
-                Some(p) if p.multi_valued => out.push(issue(format!("/fields/{i}/target"), "multi-valued properties are not mapped directly")),
+                Some(p) if p.multi_valued => {
+                    out.push(issue(format!("/fields/{i}/target"), "multi-valued properties are not mapped directly"))
+                }
                 Some(p) if !m.transform.fits(&p.data_type) => {
                     out.push(issue(format!("/fields/{i}/transform"), format!("{} cannot produce {:?}", m.transform.as_str(), p.data_type)))
                 }
@@ -292,7 +291,9 @@ impl MappingSpec {
     pub fn broken_by(&self, events: &[SchemaDriftEvent]) -> Option<String> {
         let used = self.fields_used();
         let mut reasons = Vec::new();
-        for e in events.iter().filter(|e| e.connector == self.connector && e.connection == self.connection && e.object == self.source_object) {
+        for e in
+            events.iter().filter(|e| e.connector == self.connector && e.connection == self.connection && e.object == self.source_object)
+        {
             if e.change == crate::contract_shim::DriftChange::ObjectRemoved {
                 reasons.push("source object removed".to_string());
             }
@@ -358,7 +359,13 @@ pub(crate) mod tests {
     use serde_json::json;
 
     pub(crate) fn ontology() -> OntologyDefinition {
-        let p = |n: &str, t: DataType, req: bool| PropertyDef { api_name: n.into(), display_name: n.into(), data_type: t, required: req, ..PropertyDef::default() };
+        let p = |n: &str, t: DataType, req: bool| PropertyDef {
+            api_name: n.into(),
+            display_name: n.into(),
+            data_type: t,
+            required: req,
+            ..PropertyDef::default()
+        };
         let t = ObjectType {
             api_name: "customer_account".into(),
             display_name: "Customer account".into(),
@@ -460,7 +467,14 @@ pub(crate) mod tests {
 
     #[test]
     fn hubspot_properties_envelope_and_keys() {
-        let spec = MappingSpec { connector: "hubspot".into(), connection: "prod".into(), source_object: "companies".into(), target_type: "customer_account".into(), key: vec!["hs_object_id".into()], fields: vec![FieldMapping { source: "name".into(), target: "name".into(), transform: Transform::Copy }] };
+        let spec = MappingSpec {
+            connector: "hubspot".into(),
+            connection: "prod".into(),
+            source_object: "companies".into(),
+            target_type: "customer_account".into(),
+            key: vec!["hs_object_id".into()],
+            fields: vec![FieldMapping { source: "name".into(), target: "name".into(), transform: Transform::Copy }],
+        };
         let payload = json!({"id": "1001", "properties": {"name": "Example Alpha Ltd", "hs_object_id": "1001"}, "archived": false});
         assert_eq!(record_key(&spec, &payload).as_deref(), Some("[\"1001\"]"));
         assert_eq!(apply_all(&spec, &payload).0.get("name"), Some(&json!("Example Alpha Ltd")));

@@ -127,7 +127,12 @@ mod tests {
         ];
         let mut t = vec![
             TargetRow { record_id: "b".into(), entity_id: Uuid::now_v7(), properties: props(json!({"name": "B"})), retired: false },
-            TargetRow { record_id: "a".into(), entity_id: Uuid::now_v7(), properties: props(json!({"name": "A", "arr": 10})), retired: false },
+            TargetRow {
+                record_id: "a".into(),
+                entity_id: Uuid::now_v7(),
+                properties: props(json!({"name": "A", "arr": 10})),
+                retired: false,
+            },
         ];
         let r = reconcile(&s, &t, MAX_DIFFS);
         assert!(r.in_sync, "{r:?}");
@@ -142,7 +147,10 @@ mod tests {
         assert_eq!(r.missing_in_target, vec!["c"]);
         assert_eq!(r.orphaned_in_target, vec!["z"], "retired objects are not orphans");
         assert_eq!(r.field_diffs.len(), 1);
-        assert_eq!((r.field_diffs[0].property.as_str(), &r.field_diffs[0].source, &r.field_diffs[0].target), ("arr", &json!(10), &json!(11)));
+        assert_eq!(
+            (r.field_diffs[0].property.as_str(), &r.field_diffs[0].source, &r.field_diffs[0].target),
+            ("arr", &json!(10), &json!(11))
+        );
         assert_eq!((r.source_count, r.target_count, r.matched), (3, 3, 2));
         let capped = reconcile(&s2, &t, 0);
         assert!(capped.field_diffs.is_empty() && capped.field_diffs_truncated && !capped.in_sync);

@@ -45,7 +45,9 @@ pub struct ObjectDraft {
 pub enum Materialised {
     Upsert(ObjectDraft),
     /// The vendor reported the record deleted: retire the object (soft delete, lineage kept).
-    Tombstone { record_id: String },
+    Tombstone {
+        record_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -161,7 +163,10 @@ mod tests {
 
     #[test]
     fn tombstones_and_refusals() {
-        assert_eq!(materialise(&sf_spec(), &rec(json!({}), true), &cx()).unwrap(), Materialised::Tombstone { record_id: "001SYNTHETIC0001AAA".into() });
+        assert_eq!(
+            materialise(&sf_spec(), &rec(json!({}), true), &cx()).unwrap(),
+            Materialised::Tombstone { record_id: "001SYNTHETIC0001AAA".into() }
+        );
         assert_eq!(materialise(&sf_spec(), &rec(json!({"Name": "no id field"}), false), &cx()), Err(MaterialiseError::MissingKey));
         let mut other = rec(json!({"Id": "1"}), false);
         other.object = "Contact".into();

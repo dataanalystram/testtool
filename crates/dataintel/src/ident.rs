@@ -20,7 +20,10 @@ pub fn source_name_ok(s: &str) -> bool {
 /// An M2 connector id (`^[a-z][a-z0-9_]{0,63}$`, the manifest rule).
 pub fn connector_id_ok(s: &str) -> bool {
     let b = s.as_bytes();
-    !b.is_empty() && b.len() <= 64 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+    !b.is_empty()
+        && b.len() <= 64
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
 /// A connection name (`^[a-z0-9][a-z0-9_-]{0,63}$`).
@@ -35,7 +38,10 @@ pub fn connection_ok(s: &str) -> bool {
 /// An ontology type / property api name (`^[a-z][a-z0-9_]{0,62}$`, the M1 rule).
 pub fn ontology_name_ok(s: &str) -> bool {
     let b = s.as_bytes();
-    !b.is_empty() && b.len() <= 63 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+    !b.is_empty()
+        && b.len() <= 63
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
 /// A mapping key (`^[a-z][a-z0-9_]{2,63}$`).
@@ -49,7 +55,17 @@ mod tests {
 
     #[test]
     fn documented_vendor_names_are_accepted() {
-        for n in ["Account", "Synthetic_Renewal__c", "2-3465404", "hs_object_id", "public.orders", "Company", "Arr__gc", "csm__gr.email", "SystemModstamp"] {
+        for n in [
+            "Account",
+            "Synthetic_Renewal__c",
+            "2-3465404",
+            "hs_object_id",
+            "public.orders",
+            "Company",
+            "Arr__gc",
+            "csm__gr.email",
+            "SystemModstamp",
+        ] {
             assert!(source_name_ok(n), "{n}");
         }
     }

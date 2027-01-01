@@ -126,9 +126,9 @@ pub fn transition(from: MappingStatus, action: MappingAction, actor: Actor<'_>, 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::MappingAction::*;
     use super::MappingStatus::*;
+    use super::*;
 
     const AUTHOR: Actor<'static> = Actor { id: "ana", human: true, steward: false };
     const STEWARD: Actor<'static> = Actor { id: "sid", human: true, steward: true };
@@ -150,7 +150,10 @@ mod tests {
         assert_eq!(transition(InReview, Reject, steward_author, "sid"), Err(WorkflowError::SelfDecision("reject")));
         let machine = Actor { id: "svc", human: false, steward: true };
         assert_eq!(transition(InReview, Approve, machine, "ana"), Err(WorkflowError::HumanOnly("approve")));
-        assert_eq!(transition(Draft, Submit, Actor { id: "ana", human: false, steward: false }, "ana"), Err(WorkflowError::HumanOnly("submit")));
+        assert_eq!(
+            transition(Draft, Submit, Actor { id: "ana", human: false, steward: false }, "ana"),
+            Err(WorkflowError::HumanOnly("submit"))
+        );
         let other = Actor { id: "bob", human: true, steward: false };
         assert_eq!(transition(InReview, Approve, other, "ana"), Err(WorkflowError::NotSteward("approve")));
         assert_eq!(transition(Draft, Submit, other, "ana"), Err(WorkflowError::NotAuthor));

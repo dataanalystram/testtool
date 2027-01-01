@@ -44,7 +44,13 @@ fn obj(name: &str, kind: ObjectKind, pk: &str, cursor: Option<&str>, fields: Vec
 }
 
 fn rel(from: &str, field: Option<&str>, to: &str, c: Cardinality, name: Option<&str>) -> Relationship {
-    Relationship { name: name.map(str::to_string), from_object: from.into(), from_field: field.map(str::to_string), to_object: to.into(), cardinality: c }
+    Relationship {
+        name: name.map(str::to_string),
+        from_object: from.into(),
+        from_field: field.map(str::to_string),
+        to_object: to.into(),
+        cardinality: c,
+    }
 }
 
 /// Salesforce Account (sObject describe: `id`, `string`, `reference` + `referenceTo`, `picklist`,
@@ -308,7 +314,11 @@ impl Connector for FixtureConnector {
 
     async fn describe_object(&self, object: &str) -> Result<ObjectSchema, ConnectorError> {
         Self::lock(&self.calls).push(format!("describe_object:{object}"));
-        Self::lock(&self.objects).iter().find(|o| o.name == object).cloned().ok_or_else(|| ConnectorError::Unsupported(format!("no object {object}")))
+        Self::lock(&self.objects)
+            .iter()
+            .find(|o| o.name == object)
+            .cloned()
+            .ok_or_else(|| ConnectorError::Unsupported(format!("no object {object}")))
     }
 
     async fn read_page(&self, req: &ReadRequest) -> Result<Page<Record>, ConnectorError> {
