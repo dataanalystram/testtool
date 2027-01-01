@@ -324,7 +324,13 @@ async fn add_tag(
             .fetch_one(tx.conn())
             .await
             .map_err(|e| db(&rid, e))?;
-    let t = FeedTag { tenant_id: TenantId::from_uuid(p.tenant_id.as_uuid()), item: item_ref(&id), tag, tagged_by: PrincipalId::new(me), tagged_at };
+    let t = FeedTag {
+        tenant_id: TenantId::from_uuid(p.tenant_id.as_uuid()),
+        item: item_ref(&id),
+        tag,
+        tagged_by: PrincipalId::new(me),
+        tagged_at,
+    };
     audit_and_commit(tx, &rid, allow("feed_tag", audit_id, "add", policy)).await?;
     Ok(Json(json!({"tag": t, "by_me": true})))
 }
