@@ -14,6 +14,10 @@ use crate::authz::{
 };
 use crate::bindings::{VerificationMethod, WorkflowOutcomeBinding};
 use crate::cloud::CloudProviderKind;
+use crate::commercial::{
+    BillingInterval, Entitlement, FeeKind, InvoiceDraft, InvoiceLine, InvoiceState, MeterKind, OutcomeContract, OutcomeContractState, OutcomeTerm,
+    Plan, UsageMeter, ValueBasis,
+};
 use crate::connectors::ConnectorManifest;
 use crate::data_intel::{
     ConnectorRecord, DqDimension, DqMetric, DqStatus, DriftSeverity, FieldMapping, IdentityLink, IdentityLinkMethod, IdentityLinkState,
@@ -147,6 +151,20 @@ pub fn schema_bundle() -> Value {
         "FeedTag" => FeedTag,
         "NoteVisibility" => NoteVisibility,
         "FeedNote" => FeedNote,
+        // 0.3.0 M18 commercial
+        "BillingInterval" => BillingInterval,
+        "MeterKind" => MeterKind,
+        "Entitlement" => Entitlement,
+        "Plan" => Plan,
+        "UsageMeter" => UsageMeter,
+        "FeeKind" => FeeKind,
+        "ValueBasis" => ValueBasis,
+        "OutcomeContractState" => OutcomeContractState,
+        "OutcomeTerm" => OutcomeTerm,
+        "OutcomeContract" => OutcomeContract,
+        "InvoiceState" => InvoiceState,
+        "InvoiceLine" => InvoiceLine,
+        "InvoiceDraft" => InvoiceDraft,
     );
     json!({ "contracts_version": crate::CONTRACTS_VERSION, "schemas": m })
 }

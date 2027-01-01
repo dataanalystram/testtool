@@ -22,6 +22,7 @@ pub mod audit;
 pub mod authz;
 pub mod bindings;
 pub mod cloud;
+pub mod commercial;
 pub mod connectors;
 pub mod data_intel;
 pub mod decimal;
@@ -47,6 +48,10 @@ pub use authz::{
 };
 pub use bindings::{VerificationMethod, WorkflowOutcomeBinding};
 pub use cloud::CloudProviderKind;
+pub use commercial::{
+    BillingInterval, Entitlement, FeeKind, InvoiceDraft, InvoiceLine, InvoiceState, MeterKind, OutcomeContract, OutcomeContractState, OutcomeTerm,
+    Plan, UsageMeter, ValueBasis,
+};
 pub use connectors::ConnectorManifest;
 pub use data_intel::{
     ConnectorRecord, DqDimension, DqMetric, DqStatus, DriftSeverity, FieldMapping, IdentityLink, IdentityLinkMethod, IdentityLinkState,
