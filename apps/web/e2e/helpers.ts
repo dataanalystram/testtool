@@ -73,20 +73,23 @@ export async function expectNoSideScroll(page: Page, context: string): Promise<v
       }
       return "";
     };
-    const rows: Array<{ right: number; text: string }> = [];
+    const rows: Array<{ right: number; clipped: boolean; text: string }> = [];
     for (const el of Array.from(document.body.querySelectorAll("*"))) {
       const b = el.getBoundingClientRect();
-      if (b.width === 0 || b.right <= cw + 0.5 || inFixed(el)) continue;
+      if (b.width === 0 || b.right <= cw + 0.5) continue;
+      const fixed = inFixed(el);
       const kidOut = Array.from(el.children).some((k) => k.getBoundingClientRect().right > cw + 0.5);
       const cls = typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).join(".") : "";
       const tid = el.getAttribute("data-testid");
       const clip = clipBy(el);
       rows.push({
         right: b.right,
-        text: `${el.tagName.toLowerCase()}${cls}${tid ? `[data-testid=${tid}]` : ""} right=${Math.round(b.right)} width=${Math.round(b.width)} pos=${getComputedStyle(el).position}${kidOut ? "" : " leaf"}${clip ? ` clipped-by=${clip}` : ""}`,
+        clipped: clip !== "" || fixed,
+        text: `${el.tagName.toLowerCase()}${cls}${tid ? `[data-testid=${tid}]` : ""} right=${Math.round(b.right)} width=${Math.round(b.width)} pos=${getComputedStyle(el).position}${kidOut ? "" : " leaf"}${clip ? ` clipped-by=${clip}` : ""}${fixed ? " in-fixed" : ""}`,
       });
     }
-    rows.sort((x, y) => y.right - x.right);
+    // Unclipped elements first: content inside a scrolling wrap is never the cause.
+    rows.sort((x, y) => Number(x.clipped) - Number(y.clipped) || y.right - x.right);
     return { overflow: de.scrollWidth - cw, cw, sw: de.scrollWidth, bw: document.body.scrollWidth, out: rows.slice(0, 12).map((x) => x.text) };
   });
   expect(r.overflow, `sideways scroll on ${context} (viewport ${r.cw}px, html ${r.sw}px, body ${r.bw}px): ${r.out.join(" | ") || "no element outside the viewport"}`).toBeLessThanOrEqual(0);
