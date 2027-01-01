@@ -22,7 +22,7 @@ fn roundtrip<T: Serialize + DeserializeOwned + PartialEq + Debug>(v: &T) -> serd
 }
 
 fn ts() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("Fri 2027-01-01 9:00 AM GMT (UTC+00:00)").expect("timestamp").with_timezone(&Utc)
+    DateTime::parse_from_rfc3339("2027-01-01T09:00:00Z").expect("timestamp").with_timezone(&Utc)
 }
 
 fn tenant() -> TenantId {
@@ -566,7 +566,7 @@ fn v0_1_and_v0_2_wire_values_still_deserialize() {
     let exec: WorkflowExecution = serde_json::from_value(json!({
         "id": uid(43), "tenant_id": tenant(), "workflow": "w", "workflow_version": "1", "status": "running",
         "started_by": {"tenant_id": tenant(), "id": "u1", "kind": "human"},
-        "started_at": "Fri 2027-01-01 9:00 AM GMT (UTC+00:00)", "correlation_id": "c1"
+        "started_at": "2027-01-01T09:00:00Z", "correlation_id": "c1"
     }))
     .expect("0.1 workflow execution");
     assert!(exec.steps.is_empty());
