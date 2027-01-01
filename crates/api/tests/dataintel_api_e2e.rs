@@ -334,7 +334,7 @@ async fn da_001_mapping_lifecycle_over_http_with_sod_mfa_tenancy_and_provenance(
     let (s4, a, _) = e.call(Method::GET, &format!("{BASE}/connections/salesforce/prod/credentials"), Some(&ana), None, &[]).await;
     record(
         "DA-017-credential-namespace",
-        "author without MFA 403; another tenant cannot record this tenant's secret name (422, its own namespace) and sees no reference; alpha still at v1",
+        "no-MFA author 403; other tenant cannot record this secret name (422: own namespace), sees none; alpha still v1",
         s1 == StatusCode::FORBIDDEN
             && s2 == StatusCode::UNPROCESSABLE_ENTITY
             && s3 == StatusCode::OK
