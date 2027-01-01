@@ -778,11 +778,12 @@ async fn dp_050_adversarial_metadata_credentials_and_capabilities() {
 
     // Credential rotation: only secret-store references, only existing secrets, only MFA humans.
     let store = MemorySecretStore::default();
-    store.put_secret("connectors/salesforce/prod/v2", &SecretValue::new(b"synthetic-token-never-stored".to_vec())).await.unwrap();
+    store.put_secret("connectors-salesforce-prod-v2", &SecretValue::new(b"synthetic-token-never-stored".to_vec())).await.unwrap();
     let mut tx = as_(&e.db, e.alpha, "sid", ActorType::Human, true).await;
     let plain = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "Bearer eyJhbGciOi.synthetic==", "sid").await;
-    let missing = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "connectors/salesforce/prod/v9", "sid").await;
-    let v = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "connectors/salesforce/prod/v2", "sid").await.unwrap();
+    let missing = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "connectors-salesforce-prod-v9", "sid").await;
+    let slashed = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "connectors/salesforce/prod/v2", "sid").await;
+    let v = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "connectors-salesforce-prod-v2", "sid").await.unwrap();
     let current = discovery::current_credential(&mut tx, "salesforce", CONN).await.unwrap();
     let leaked: i64 = sqlx::query_scalar("SELECT count(*) FROM axiom.di_credential_refs WHERE secret_ref LIKE '%synthetic-token%'")
         .fetch_one(tx.conn())
@@ -790,15 +791,16 @@ async fn dp_050_adversarial_metadata_credentials_and_capabilities() {
         .unwrap();
     tx.commit().await.unwrap();
     let mut tx = svc(&e.db, e.alpha).await;
-    let machine = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "connectors/salesforce/prod/v2", "svc-dataintel").await;
+    let machine = discovery::rotate_credential(&mut tx, &store, "salesforce", CONN, "connectors-salesforce-prod-v2", "svc-dataintel").await;
     let _ = tx.rollback().await;
     record(
         "DP-052-credential-rotation",
-        "plaintext value and unknown secret refused; reference v1 recorded by MFA human; machine refused; no value stored",
+        "plaintext value, path-style (non-portable) name and unknown secret refused; reference v1 recorded by MFA human; machine refused; no value stored",
         matches!(plain, Err(StoreError::Invalid(_)))
             && matches!(missing, Err(StoreError::Invalid(_)))
+            && matches!(slashed, Err(StoreError::Invalid(_)))
             && v == 1
-            && current == Some((1, "connectors/salesforce/prod/v2".into()))
+            && current == Some((1, "connectors-salesforce-prod-v2".into()))
             && leaked == 0
             && matches!(machine, Err(StoreError::Forbidden(_))),
         format!("{plain:?} {missing:?} {current:?} {machine:?}"),

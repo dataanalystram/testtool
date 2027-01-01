@@ -51,7 +51,9 @@ impl Default for SyncOptions {
     }
 }
 
+/// Every field defaults, so a reset checkpoint (`run_counts = '{}'`) reads back as zero counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SyncCounts {
     pub pages: u64,
     pub read: u64,
@@ -64,7 +66,6 @@ pub struct SyncCounts {
     pub rejected: u64,
     pub invalid_values: u64,
     pub resumed: u64,
-    #[serde(default)]
     pub rejected_samples: Vec<String>,
 }
 

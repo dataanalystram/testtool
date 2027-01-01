@@ -13,7 +13,6 @@ use axiom_cloud::{SecretProvider, SecretValue};
 use axiom_cloud_local::MemorySecretStore;
 use axiom_connector_sdk::connector::Connector;
 use axiom_dataintel::fixtures::FixtureConnector;
-use axiom_dataintel::policy::dataintel_grants;
 use axiom_evidence::Evidence;
 use axiom_identity::testing::TestIssuer;
 use axiom_identity::{InMemoryRevocations, StaticJwks, TokenValidator, ValidatorConfig};
@@ -97,9 +96,8 @@ async fn env() -> Env {
         let v = ostore::save_draft(tx.conn(), &def, "seed").await.unwrap();
         ostore::publish(tx.conn(), v, "seed").await.unwrap();
         tx.commit().await.unwrap();
-        let mut p = default_policy(t);
-        p.roles.extend(dataintel_grants("ontology_admin", "data_steward", "analyst"));
-        e.bootstrap_policy(p).unwrap();
+        // M10 grants come from the central default policy (no self-installed grants).
+        e.bootstrap_policy(default_policy(t)).unwrap();
     }
     let sf = FixtureConnector::salesforce();
     let t0 = Utc.with_ymd_and_hms(2026, 11, 1, 10, 0, 0).unwrap();
@@ -112,7 +110,7 @@ async fn env() -> Env {
         sf.put("Account", id, json!({"Id": id, "Name": name, "Industry": "Software", "AnnualRevenue": 1000, "Website": "example.test", "Synthetic_Tier__c": "Gold", "SystemModstamp": at.to_rfc3339()}), at);
     }
     let secrets = Arc::new(MemorySecretStore::default());
-    secrets.put_secret("connectors/salesforce/prod/v2", &SecretValue::new(b"synthetic-secret".to_vec())).await.unwrap();
+    secrets.put_secret("connectors-salesforce-prod-v2", &SecretValue::new(b"synthetic-secret".to_vec())).await.unwrap();
     let issuer = TestIssuer::new(ISS, AUD);
     let validator =
         TokenValidator::new(ValidatorConfig::new(ISS, AUD), Arc::new(StaticJwks(issuer.jwks())), Arc::new(InMemoryRevocations::default()));
@@ -308,7 +306,7 @@ async fn da_001_mapping_lifecycle_over_http_with_sod_mfa_tenancy_and_provenance(
             Method::POST,
             &format!("{BASE}/connections/salesforce/prod/credentials"),
             Some(&ana),
-            Some(json!({"secret_ref": "connectors/salesforce/prod/v2"})),
+            Some(json!({"secret_ref": "connectors-salesforce-prod-v2"})),
             &[],
         )
         .await;
@@ -320,7 +318,7 @@ async fn da_001_mapping_lifecycle_over_http_with_sod_mfa_tenancy_and_provenance(
             && s2 == StatusCode::CREATED
             && c["version"] == 1
             && s3 == StatusCode::OK
-            && g["secret_ref"] == "connectors/salesforce/prod/v2"
+            && g["secret_ref"] == "connectors-salesforce-prod-v2"
             && !g.to_string().contains("synthetic-secret"),
         format!("{s1} {s2} {c} {s3} {g}"),
     );

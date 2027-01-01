@@ -493,14 +493,17 @@ pub async fn health(tx: &mut TenantTx, connector: &str, connection: &str) -> Res
     })
 }
 
-/// Secret-store reference names: lower-case path-like names only (never a secret value).
+/// Secret-store reference names (never a secret value): lower-case letters, digits, `-` and `_`,
+/// starting with a letter or digit, at most 96 bytes. This is the portable subset every
+/// `SecretProvider` accepts (GCP Secret Manager ids allow only `[A-Za-z0-9_-]`; the local store
+/// and the AWS / Azure names also refuse `/` here), so a reference that passes can be resolved by
+/// any deployment's store; `/`, `.` and whitespace (token-like values) are refused.
 pub fn secret_ref_ok(s: &str) -> bool {
     let b = s.as_bytes();
     !b.is_empty()
         && b.len() <= 96
         && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'.' | b'/' | b'-'))
-        && !s.contains("..")
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
 }
 
 /// Rotate a connection's credential: the new secret must already exist in the deployment's secret
