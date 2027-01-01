@@ -136,7 +136,7 @@ impl Capabilities {
             deletion_handling: j(serde_json::to_value(&m.deletion_handling)),
             pagination: j(serde_json::to_value(&m.pagination)),
             rate_limits: j(serde_json::to_value(&m.rate_limits)),
-            default_mode: j(serde_json::to_value(&m.default_mode)),
+            default_mode: j(serde_json::to_value(m.default_mode)),
             writes_enabled: false,
             fingerprint: String::new(),
         };
