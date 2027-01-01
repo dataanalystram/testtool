@@ -5,6 +5,34 @@ snapshot 2026-12-30 23:20 GMT kept in git history. Tests are counted from CI art
 Registers: `docs/integration/` (branches, ownership, dependencies, interface versions,
 migrations, security blockers, dependency map, merge queue, decisions).
 
+## Verified main CI — `b902d46` (2027-01-01, INT2)
+
+`main` head = `b902d4619767ef86924ad17b70538d5b16a982d6` (merge of PR #27) at verification time
+(2027-01-01 01:30 GMT); no later commit on `main`. Read from the Actions API (jobs, logs, artifacts)
+by INT2. Counts come from JUnit/evidence artifacts and job logs; **skipped is never counted as
+passed**, and emulator-gated results are listed separately.
+
+| Workflow (event) | Run | Conclusion | Jobs (pass / fail / skip) | Test results |
+|---|---|---|---|---|
+| ci-stage-a (push) | [53058397395](https://github.com/dataanalystram/testtool/actions/runs/53058397395) | ✅ success | 5 / 0 / 0 (lint, test, supply-chain, assurance/control-checks, assurance/readiness-report) | nextest JUnit **560 passed / 0 failed / 0 skipped**. Evidence records: 417 pass / 0 fail / 28 skipped = 27 emulator-target records *not executed* in Stage A (no emulators there; executed in Stage B) + 1 permanent self-test skip (EVD-002). Note: ~25 emulator-gated cloud contract tests return early without emulators and are reported by nextest as passed; their evidence says `skipped` (backlog F12). Assurance control checks 10/10 pass; readiness: 26 implemented_tested / 16 implemented_untested / 143 planned / 16 counsel_decision (not a certification); ledger seal **unsigned** (secret not set). supply-chain: checkov 896 + 187 passed / 0 failed (10 skipped by policy in one scan); tofu validate ok. |
+| ci-stage-b-emulators (push) | [53058397345](https://github.com/dataanalystram/testtool/actions/runs/53058397345) | ✅ success | 6 / 0 / 0 | aws-floci JUnit 7/0/0; gcp-floci 13/0/0; azure emulators 13/0/0; cloud-e2e-all-providers 7/0/0; tofu-apply-emulators 37 PASS / 0 FAIL / 0 SKIP (log) + tofu-upgrade evidence 14 pass; compose-make-smoke ok (PG, Keycloak, Floci AWS healthy). All 178 Stage B evidence records `pass`, target `emulator` (functional evidence only: emulators do not enforce IAM/network isolation). |
+| frontend (push) | [53058397431](https://github.com/dataanalystram/testtool/actions/runs/53058397431) | ✅ success | 3 / 0 / 1 (`dependency review` skipped: runs on PRs only) | vitest 69/0/0; Playwright vs real Keycloak + real axiom-api: desktop-chromium 24/0/0, mobile-chromium 24/0/0, mobile-webkit 24/0/0 (72 passed); mock UX suites 4 × 5/0/0. |
+| deploy-m8 (push) | [53058397392](https://github.com/dataanalystram/testtool/actions/runs/53058397392) | ✅ success | 3 / 0 / 0 | images + compose smoke: 26 PASS / 0 FAIL (`smoke.txt`); helm lint + kubeconform (45 valid, 3 skipped CRD-less kinds) + checkov 1086 passed / 0 failed; tofu→helm wiring 12 PASS, kubeconform 15 valid / 1 skipped. |
+| integration-guards (push) | [53058397393](https://github.com/dataanalystram/testtool/actions/runs/53058397393) | ✅ success | 3 / 0 / 1 (`skip-report` runs only on `workflow_run`) | migrations, test-impls, contracts (contract tests + snapshot current) pass. |
+| integration-guards (workflow_run of Stage A 53058397395) | [53058890389](https://github.com/dataanalystram/testtool/actions/runs/53058890389) | ✅ success | 1 / 0 / 3 (structural guards skip on `workflow_run` by design) | skip-report: JUnit 560/0/0; evidence 417/0/28; required (local) skips 0; allowed skips 28 (27 emulator + EVD-002). |
+| gcp-sandbox (schedule) | [52970984280](https://github.com/dataanalystram/testtool/actions/runs/52970984280) | ✅ success (on `3bacef6`, 2026-12-31 13:13) | — | Stage C gate closed (no real-cloud apply; not authorised). Next scheduled run 05:17 UTC. |
+| assurance | — | — | — | `workflow_call` only: runs inside ci-stage-a (above). |
+| dependency-review (new in PR #29) | — | — | — | not on `main` yet. |
+
+Other `integration-guards` runs shown with head `b902d46` (e.g. 53068873188) are `workflow_run`
+triggers from *branch* Stage A runs (they execute in the default-branch context); they are not
+main results.
+
+No main workflow failed, so nothing needed fixing on `main`. Secrets status (ledger unsigned,
+names guard unkeyed) and the dependency-graph 403 are owner settings: `docs/ops/REPO_SECRETS.md`.
+
+## Workstream history (Phase 1)
+
 | WS | Owner | Branch | Commit | Milestone | CI (push on merge commit, else last PR-head run) | PR | Status |
 |---|---|---|---|---|---|---|---|
 | baseline | — | `main` | 3bacef6 | M0 … M4 + frontend | ci-stage-a ✅ [52909285573](https://github.com/dataanalystram/testtool/actions/runs/52909285573); integration-guards ✅ [52909285627](https://github.com/dataanalystram/testtool/actions/runs/52909285627); stage-b + frontend running at snapshot | — | — |
