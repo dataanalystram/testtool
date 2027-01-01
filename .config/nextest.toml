@@ -10,3 +10,6 @@ test-threads = 4
 
 [profile.ci.junit]
 path = "junit.xml"
+# Keep passing tests' stdout so evidence markers (crates/evidence) reach the report: a test whose
+# evidence records are all `skipped` (e.g. emulator-gated in Stage A) is reported as skipped.
+store-success-output = true
