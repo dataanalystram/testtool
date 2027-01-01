@@ -51,6 +51,8 @@ thiserror = { workspace = true }
 legacy-role-markings = []
 
 [dev-dependencies]
+axiom-dataintel = { workspace = true, features = ["test-impls"] }
+axiom-cloud-local = { workspace = true }
 axiom-api = { path = ".", features = ["legacy-role-markings"] }
 axiom-model-gateway = { workspace = true }
 # Section 18 demonstration (tests/demo_e2e_18.rs): read-only connectors feed catalog discovery
