@@ -1,7 +1,8 @@
-import { Badge, Button, TagList } from "@axiom/ui";
+import { Button, Icon, TagList } from "@axiom/ui";
 import { useId, useState, type Ref } from "react";
 import type { FeedItem, LinkRef } from "@/api/views";
-import { LabelBadge, Markings } from "@/live/common";
+import { LabelBadge, Markings, When } from "@/live/common";
+import { displayName, displaySummary } from "@/live/format";
 import { splitMentions } from "./feedLogic";
 import { KIND_LABEL } from "./FeedList";
 import { LinkChip } from "./LinkChip";
@@ -41,19 +42,21 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
   return (
     <article className="ax-detail" aria-labelledby="detail-title" data-testid="feed-detail" data-id={item.id}>
       <Button variant="ghost" size="sm" className="ax-detail__back" onClick={onBack}>
-        ← Back to feed
+        <Icon name="back" /> Back to feed
       </Button>
       <header className="ax-detail__head">
-        <div className="ax-detail__badges">
-          <Badge>{KIND_LABEL[item.kind]}</Badge>
-          <Badge tone={item.signal ? "warning" : "info"}>{item.signal ? "Signal" : "Noise"}</Badge>
+        <div className="ax-detail__kicker">
+          <span className={`ax-kind ax-kind--${item.kind}`} aria-hidden="true" />
+          <span className={`ax-row__kindtxt ax-row__kindtxt--${item.kind}`}>{KIND_LABEL[item.kind]}</span>
+          <span className="ax-muted">{item.signal ? "Signal" : "Noise"}</span>
           {item.label && <LabelBadge label={item.label} />}
         </div>
         <h2 id="detail-title" className="ax-detail__title">
-          {item.title}
+          {displayName(item.title)}
         </h2>
         <p className="ax-muted ax-detail__meta">
-          {item.source} · {item.created_at}
+          <span>{item.source}</span>
+          <When iso={item.created_at} />
         </p>
       </header>
       <div className="ax-detail__toolbar" role="toolbar" aria-label="Item actions">
@@ -67,15 +70,15 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
           Agent <kbd className="ax-kbd">A</kbd>
         </Button>
       </div>
-      <p className="ax-detail__summary">{item.summary}</p>
+      <p className="ax-detail__summary">{displaySummary(item.summary)}</p>
       {(item.rule || item.markings) && (
         <dl className="ax-dl ax-small" data-testid="feed-why">
           {item.rule && (
             <>
-              <dt>Why {item.signal ? "Signal" : "Noise"}</dt>
+              <dt>Why {item.signal ? "signal" : "noise"}</dt>
               <dd>
-                server rule <code data-testid="feed-rule">{item.rule}</code>
-                {item.rules_version ? ` (${item.rules_version})` : ""}
+                <code data-testid="feed-rule">{item.rule}</code>
+                {item.rules_version ? <span className="ax-muted"> server rule, {item.rules_version}</span> : <span className="ax-muted"> server rule</span>}
               </dd>
             </>
           )}
@@ -107,10 +110,10 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
 
       <section aria-labelledby={`${tagId}-tags`} className="ax-detail__section">
         <h3 id={`${tagId}-tags`} className="ax-detail__h">
-          Tags
+          Tags{localOnly && <span className="ax-detail__hnote">Saved in this browser only</span>}
         </h3>
         <TagList tags={item.tags} onRemove={onRemoveTag} />
-        {localOnly && <p className="ax-muted ax-small">Tags you add here stay in this browser session only; there is no tags API yet.</p>}
+        
         <div className="ax-detail__addtag">
           <label htmlFor={`${tagId}-in`} className="ax-visually-hidden">
             Add tag
@@ -136,7 +139,7 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
 
       <section aria-labelledby={`${tagId}-notes`} className="ax-detail__section">
         <h3 id={`${tagId}-notes`} className="ax-detail__h">
-          Notes
+          Notes{localOnly && <span className="ax-detail__hnote">Saved in this browser only</span>}
         </h3>
         {notes.length > 0 && (
           <ul className="ax-notes" data-testid="notes">
@@ -147,7 +150,7 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
             ))}
           </ul>
         )}
-        {localOnly && <p className="ax-muted ax-small">Notes stay in this browser session only; there is no notes API yet.</p>}
+        
         <MentionInput label="Add a note" linkables={linkables} onSubmit={(text, links) => onAddNote({ text, links })} inputRef={noteRef} />
       </section>
     </article>

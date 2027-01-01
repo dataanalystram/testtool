@@ -134,10 +134,10 @@ export function GraphExplorer() {
         </div>
       </div>
       <p className="ax-legend ax-small">
-        <span className="ax-legend__item ax-legend__fact">Fact — stated by a source system</span>
-        <span className="ax-legend__item ax-legend__inferred">Inferred — derived by a rule</span>
-        <span className="ax-legend__item ax-legend__predicted">Predicted — model output</span>
-        <span className="ax-muted">Objects you may not see are never drawn, and neither are their links.</span>
+        <span className="ax-legend__item ax-legend__fact">Fact, stated by a source system</span>
+        <span className="ax-legend__item ax-legend__inferred">Inferred, derived by a rule</span>
+        <span className="ax-legend__item ax-legend__predicted">Predicted, model output</span>
+        <span>Objects you may not see are never drawn, nor their links.</span>
       </p>
       {!focus && <p className="ax-muted">Pick a focus object to open its neighbourhood.</p>}
       {first.isLoading && <Loading label="Loading the neighbourhood" />}
@@ -165,7 +165,7 @@ export function GraphExplorer() {
               onSelectEdge={(id) => setSel({ kind: "edge", id })}
             />
             <p className="ax-small ax-muted" data-testid="graph-stats">
-              {g.nodes.size} objects · {g.edges.size} links visible to you
+              {g.nodes.size} objects and {g.edges.size} links visible to you
             </p>
           </div>
           <aside className="ax-graph-side" aria-label="Selection details" data-testid="graph-side">
@@ -214,7 +214,7 @@ export function GraphExplorer() {
       {g && (
         <>
           <DataTable
-            caption="Objects in the graph (table view)"
+            caption={`Objects in the graph (${nodeRows.length})`}
             rowKey={(n: OntologyObject) => n.id}
             rows={nodeRows}
             columns={[
@@ -228,21 +228,21 @@ export function GraphExplorer() {
                 ),
               },
               { key: "ty", header: "Type", render: (n) => typeLabel(idx.get(n.object_type), n.object_type) },
-              { key: "h", header: "Hops from focus", render: (n) => g.hop.get(n.id) ?? "?" },
+              { key: "h", header: "Hops", render: (n) => g.hop.get(n.id) ?? "?" },
               {
                 key: "x",
                 header: "Expand",
                 render: (n) => (
                   <Button size="sm" variant="ghost" onClick={() => void expand(n.id)} disabled={busy || g.expanded.has(n.id)}>
-                    {g.expanded.has(n.id) ? "done" : "+"}
-                    <span className="ax-vh"> {g.expanded.has(n.id) ? "expanded" : "expand"} {title(n)}</span>
+                    {g.expanded.has(n.id) ? "Expanded" : "+ Expand"}
+                    <span className="ax-vh"> {title(n)}</span>
                   </Button>
                 ),
               },
             ]}
           />
           <DataTable
-            caption="Links in the graph (table view)"
+            caption={`Links in the graph (${edgeRows.length})`}
             rowKey={(e: OntologyLink) => e.id}
             rows={edgeRows}
             columns={[

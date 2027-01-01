@@ -49,7 +49,8 @@ export async function signIn(page: Page, who: E2EUser = "analyst"): Promise<void
 
 export async function expectAccessible(page: Page, context: string): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  const summary = results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s) — ${v.help}`);
+  // Name the offending nodes so a failure is fixable from the CI log alone.
+  const summary = results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s) — ${v.help} [${v.nodes.map((n) => n.target.join(" ")).join(" | ")}]`);
   expect(summary, `axe violations on ${context}`).toEqual([]);
 }
 

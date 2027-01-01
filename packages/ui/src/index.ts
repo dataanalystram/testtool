@@ -13,3 +13,4 @@ export { PageHeader } from "./PageHeader";
 export { Spinner } from "./Spinner";
 export { SplitPane, type SplitPaneProps } from "./SplitPane";
 export { TagList, tagTone, type TagListProps } from "./TagList";
+export { Icon, type IconName } from "./Icon";
