@@ -22,6 +22,7 @@ unregistered, duplicated, badly named or outside its workstream's block.
 | K Assurance M9 | wave 2 | 20270109000000 – 20270109009999 | |
 | B Cloud/BYOC | axiom-ws-cloud | 20270110000000 – 20270110009999 | only if needed |
 | J Frontend | axiom-ws-frontend | none | no database migrations |
+| M14 Frontend API add-ons (Phase 2) | build/m14-* | 20270116000000 – 20270116009999 | API add-ons behind the console only (Phase 2 directive block 20270116…) |
 
 Rules: tenant tables have RLS enabled **and forced** and are covered by the catalog conformance
 test; a migration never edits another block's objects without a recorded decision in

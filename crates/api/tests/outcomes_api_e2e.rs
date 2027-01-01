@@ -601,11 +601,17 @@ async fn outcome_routes_http_security() {
     let mention = link.as_ref().map(|l| json!([{"kind": l["kind"], "id": l["id"]}])).unwrap_or(json!([]));
     let label = link.as_ref().and_then(|l| l["label"].as_str().map(str::to_string)).unwrap_or_default();
     let notes_url = format!("{api}/api/v1/feed/{item}/notes");
-    let n_private =
-        j(Method::POST, notes_url.clone(), &fiona, "corr-io-note-01", Some(json!({"body": "fiona private synthetic note", "visibility": "private"})))
-            .await;
+    let n_private = j(
+        Method::POST,
+        notes_url.clone(),
+        &fiona,
+        "corr-io-note-01",
+        Some(json!({"body": "fiona private synthetic note", "visibility": "private"})),
+    )
+    .await;
     let n_fiona_tenant =
-        j(Method::POST, notes_url.clone(), &fiona, "corr-io-note-02", Some(json!({"body": "fiona shared note", "visibility": "tenant"}))).await;
+        j(Method::POST, notes_url.clone(), &fiona, "corr-io-note-02", Some(json!({"body": "fiona shared note", "visibility": "tenant"})))
+            .await;
     let n_olga = j(
         Method::POST,
         notes_url.clone(),
