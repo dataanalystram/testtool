@@ -10,7 +10,8 @@ test.describe.configure({ mode: "serial" });
 
 const API = "/api/v1";
 /** The customer (not the organisation of the same name): option text is "<title><type label>". */
-const CUSTOMER_N = /Customer November \(synthetic\)\s*Customer\b/;
+// Display names drop the "(synthetic)" suffix (design system §7); the data still carries it.
+const CUSTOMER_N = /Customer November(?: \(synthetic\))?\s*Customer\b/;
 let invoiceId = "";
 
 /** Collect JSON bodies of the app's own API responses (what the browser actually received). */

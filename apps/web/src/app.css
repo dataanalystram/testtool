@@ -223,6 +223,7 @@ select.ax-input { padding-right: 24px; }
 .ax-cert--inferred, .ax-cert--predicted { color: var(--ax-ochre); }
 .ax-cert--predicted .ax-cert__mark { border-style: dotted; border-width: 2px; }
 .ax-label-badge { display: inline-flex; }
+.ax-cert__conf { font-weight: 400; margin-left: 2px; font-variant-numeric: tabular-nums; }
 /* Markings: outlined classification tab with a solid ink edge; never filled, never coloured. */
 .ax-markings { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .ax-marking { display: inline-flex; align-items: center; font-size: var(--ax-fs-meta); font-weight: 500; line-height: 18px; padding: 0 6px 0 8px; border: 1px solid var(--ax-border-strong); border-radius: var(--ax-r-mark); box-shadow: inset 3px 0 0 var(--ax-text); color: var(--ax-text); white-space: nowrap; }
