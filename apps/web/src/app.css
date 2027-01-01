@@ -165,6 +165,11 @@ select.ax-input { padding-right: 24px; }
 .ax-detail__addtag { display: flex; gap: 6px; margin-top: 8px; }
 .ax-notes { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
 .ax-note { padding: 6px 0 6px 10px; border-left: 2px solid var(--ax-border-strong); }
+.ax-note__body { margin: 0; overflow-wrap: anywhere; }
+.ax-note__meta { margin: 3px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: var(--ax-fs-meta); color: var(--ax-text-muted); }
+.ax-note__who { color: var(--ax-text); font-weight: 500; }
+.ax-note__vis { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.ax-note__vis .ax-input { width: auto; max-width: 100%; }
 
 /* @-links: ink text, quiet underline; the preview is a floating surface. */
 .ax-link { position: relative; display: inline-block; }

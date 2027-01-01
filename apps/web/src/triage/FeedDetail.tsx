@@ -1,23 +1,46 @@
 import { Button, Icon, TagList } from "@axiom/ui";
 import { useId, useState, type Ref } from "react";
-import type { FeedItem, LinkRef } from "@/api/views";
-import { LabelBadge, Markings, When } from "@/live/common";
+import type { FeedItem, LinkRef, NoteVisibility } from "@/api/views";
+import { IdsInText, LabelBadge, Markings, When } from "@/live/common";
 import { displayName, displaySummary } from "@/live/format";
 import { splitMentions } from "./feedLogic";
 import { KIND_LABEL } from "./FeedList";
 import { LinkChip } from "./LinkChip";
 import { MentionInput } from "./MentionInput";
 
-export interface Note {
+/** A tag on the item: the server's own feed tags and people's tags alike; only the caller's own can be removed. */
+export interface DetailTag {
+  tag: string;
+  removable: boolean;
+}
+
+/** A note as the reading pane shows it. */
+export interface DetailNote {
+  key: string;
   text: string;
   links: LinkRef[];
+  /** The author's subject id; ignored when `byMe`. */
+  author: string;
+  byMe: boolean;
+  /** Null in the mock session (nothing is stored, so nobody else can read it). */
+  visibility: NoteVisibility | null;
+  createdAt: string | null;
+  /** Mentions the reader may not see (their label is already replaced in `text` by the API). */
+  hiddenLinks: number;
+}
+
+export interface NewNote {
+  text: string;
+  links: LinkRef[];
+  visibility: NoteVisibility;
 }
 
 export interface FeedDetailProps {
   item: FeedItem;
   linkables: LinkRef[];
-  notes: Note[];
-  onAddNote: (n: Note) => void;
+  tags: DetailTag[];
+  notes: DetailNote[];
+  onAddNote: (n: NewNote) => void;
   onAddTag: (tag: string) => void;
   onRemoveTag: (tag: string) => void;
   onDone: () => void;
@@ -26,16 +49,33 @@ export interface FeedDetailProps {
   agentOpen: boolean;
   onBack: () => void;
   noteRef: Ref<HTMLInputElement>;
-  /** Real mode: tags and notes have no API yet, so they stay in this browser session only (said on screen). */
-  localOnly?: boolean;
+  /** Dev-only mock session: tags and notes stay in this tab and are never sent anywhere (said on screen). */
+  mockSession?: boolean;
+  /** A tag or note write is in flight. */
+  saving?: boolean;
 }
 
+/** Tag text the API accepts: `^[a-z0-9][a-z0-9_-]{0,63}$`. */
+export function normaliseTag(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[-_]+/, "")
+    .slice(0, 64)
+    .replace(/[-_]+$/, "");
+}
+
+const VISIBILITY_TEXT: Record<NoteVisibility, string> = { private: "Only me", tenant: "Everyone who can see this item" };
+
 /** Reading pane: the selected record with its @-links, unified tags, notes and the agent hand-off. */
-export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemoveTag, onDone, onRemind, onAgent, agentOpen, onBack, noteRef, localOnly = false }: FeedDetailProps) {
+export function FeedDetail({ item, linkables, tags, notes, onAddNote, onAddTag, onRemoveTag, onDone, onRemind, onAgent, agentOpen, onBack, noteRef, mockSession = false, saving = false }: FeedDetailProps) {
   const tagId = useId();
   const [tag, setTag] = useState("");
+  const [visibility, setVisibility] = useState<NoteVisibility>("private");
+  const removable = new Set(tags.filter((t) => t.removable).map((t) => t.tag));
   const addTag = () => {
-    const t = tag.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-");
+    const t = normaliseTag(tag);
     if (t) onAddTag(t);
     setTag("");
   };
@@ -110,10 +150,9 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
 
       <section aria-labelledby={`${tagId}-tags`} className="ax-detail__section">
         <h3 id={`${tagId}-tags`} className="ax-detail__h">
-          Tags{localOnly && <span className="ax-detail__hnote">Saved in this browser only</span>}
+          Tags{mockSession && <span className="ax-detail__hnote">Mock session, not saved</span>}
         </h3>
-        <TagList tags={item.tags} onRemove={onRemoveTag} />
-        
+        <TagList tags={tags.map((t) => t.tag)} onRemove={onRemoveTag} canRemove={(t) => removable.has(t)} />
         <div className="ax-detail__addtag">
           <label htmlFor={`${tagId}-in`} className="ax-visually-hidden">
             Add tag
@@ -123,6 +162,7 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
             className="ax-input"
             placeholder="Add tag"
             value={tag}
+            maxLength={64}
             onChange={(e) => setTag(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -130,8 +170,9 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
                 addTag();
               }
             }}
+            data-testid="tag-input"
           />
-          <Button size="sm" onClick={addTag} disabled={!tag.trim()}>
+          <Button size="sm" onClick={addTag} disabled={!normaliseTag(tag) || saving}>
             Add
           </Button>
         </div>
@@ -139,19 +180,44 @@ export function FeedDetail({ item, linkables, notes, onAddNote, onAddTag, onRemo
 
       <section aria-labelledby={`${tagId}-notes`} className="ax-detail__section">
         <h3 id={`${tagId}-notes`} className="ax-detail__h">
-          Notes{localOnly && <span className="ax-detail__hnote">Saved in this browser only</span>}
+          Notes{mockSession && <span className="ax-detail__hnote">Mock session, not saved</span>}
         </h3>
         {notes.length > 0 && (
           <ul className="ax-notes" data-testid="notes">
-            {notes.map((n, i) => (
-              <li key={i} className="ax-note">
-                {splitMentions(n.text, n.links).map((seg, j) => (typeof seg === "string" ? <span key={j}>{seg}</span> : <LinkChip key={j} link={seg} />))}
+            {notes.map((n) => (
+              <li key={n.key} className="ax-note" data-testid="note" data-visibility={n.visibility ?? "local"}>
+                <p className="ax-note__body">
+                  {splitMentions(n.text, n.links).map((seg, j) => (typeof seg === "string" ? <span key={j}>{seg}</span> : <LinkChip key={j} link={seg} />))}
+                </p>
+                <p className="ax-note__meta">
+                  <span className="ax-note__who" data-testid="note-author">
+                    {n.byMe ? "You" : <IdsInText text={n.author} />}
+                  </span>
+                  {n.visibility && <span data-testid="note-visibility">{VISIBILITY_TEXT[n.visibility]}</span>}
+                  {n.createdAt && <When iso={n.createdAt} />}
+                  {n.hiddenLinks > 0 && <span>{n.hiddenLinks === 1 ? "One linked item is hidden from you" : `${n.hiddenLinks} linked items are hidden from you`}</span>}
+                </p>
               </li>
             ))}
           </ul>
         )}
-        
-        <MentionInput label="Add a note" linkables={linkables} onSubmit={(text, links) => onAddNote({ text, links })} inputRef={noteRef} />
+        {!mockSession && (
+          <div className="ax-note__vis">
+            <label htmlFor={`${tagId}-vis`} className="ax-label">
+              Who can read it
+            </label>
+            <select id={`${tagId}-vis`} className="ax-input" value={visibility} onChange={(e) => setVisibility(e.target.value as NoteVisibility)} data-testid="note-visibility-select">
+              <option value="private">{VISIBILITY_TEXT.private}</option>
+              <option value="tenant">{VISIBILITY_TEXT.tenant}</option>
+            </select>
+          </div>
+        )}
+        <MentionInput
+          label="Add a note"
+          linkables={linkables}
+          onSubmit={(text, links) => onAddNote({ text, links, visibility })}
+          inputRef={noteRef}
+        />
       </section>
     </article>
   );

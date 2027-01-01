@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/api/client";
 import type { AxiomApi } from "@/api/endpoints";
 import type { Draft, LiveApi } from "@/api/live";
+import type { FeedAnnotations } from "@/api/views";
 import { AuthContext, type AuthState } from "@/auth/AuthContext";
 import { connectors } from "@/mocks/data";
 import { linkables, seedFeed } from "@/mocks/feed";
@@ -22,10 +23,48 @@ function auth(over: Partial<AuthState> = {}): AuthState {
   };
 }
 
-function fakeApi(): AxiomApi & { calls: string[] } {
+const T0 = "2027-01-01T08:00:00Z";
+
+/** Annotations the fake API starts with: a tag and a shared note by another person on f-1. */
+function seedAnnotations(): FeedAnnotations {
+  return {
+    tags: [{ tag: { tenant_id: "tenant-abc", item: { kind: "insight", id: "f-1" }, tag: "q1-review", tagged_by: "sub-other", tagged_at: T0 }, by_me: false }],
+    notes: [
+      {
+        note: { id: "n-0", tenant_id: "tenant-abc", item: { kind: "insight", id: "f-1" }, body: "Checked with @restricted item already", visibility: "tenant", author: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", created_at: T0 },
+        by_me: false,
+        mentions: [{ restricted: true }],
+      },
+    ],
+  };
+}
+
+function fakeApi(): AxiomApi & { calls: string[]; ann: FeedAnnotations; sent: unknown[] } {
   const calls: string[] = [];
+  const ann = seedAnnotations();
+  const sent: unknown[] = [];
   return {
     calls,
+    ann,
+    sent,
+    listFeedAnnotations: async () => (calls.push("annotations"), JSON.parse(JSON.stringify(ann)) as FeedAnnotations),
+    addFeedTag: async (id, tag) => {
+      calls.push(`tag+:${id}:${tag}`);
+      const v = { tag: { tenant_id: "tenant-abc", item: { kind: "insight", id }, tag, tagged_by: "sub-1", tagged_at: T0 }, by_me: true };
+      ann.tags.push(v);
+      return v;
+    },
+    removeFeedTag: async (id, tag) => {
+      calls.push(`tag-:${id}:${tag}`);
+      ann.tags = ann.tags.filter((t) => !(t.by_me && t.tag.item.id === id && t.tag.tag === tag));
+    },
+    addFeedNote: async (id, note) => {
+      calls.push(`note:${id}:${note.visibility}`);
+      sent.push(note);
+      const v = { note: { id: `n-${ann.notes.length}`, tenant_id: "tenant-abc", item: { kind: "insight", id }, body: note.body, visibility: note.visibility, author: "sub-1", created_at: new Date().toISOString() }, by_me: true, mentions: [] };
+      ann.notes.push(v);
+      return v;
+    },
     me: async () => (calls.push("me"), { data: { subject: "sub-1", tenant_id: "tenant-abc", kind: "human", roles: ["axiom-analyst"], mfa: false }, requestId: "rid-0001" }),
     listFeed: async () => (calls.push("feed"), { items: seedFeed(), next_cursor: null }),
     markFeedDone: async () => void calls.push("done"),
@@ -108,6 +147,54 @@ test("Home (real mode) lists GET /feed; done is optimistic and rolls back on a s
   expect(await screen.findByTestId("api-problem")).toHaveTextContent("the feed store is down (test)");
   expect(screen.getAllByTestId("feed-row")).toHaveLength(5);
   expect(api.calls).toContain("done");
+});
+
+test("Home (real mode): tags and notes go to the feed annotations API; only own tags are removable; notes name author and audience", async () => {
+  const user = userEvent.setup();
+  const api = renderAt("/", auth());
+  const detail = await screen.findByTestId("feed-detail");
+  await within(detail).findByText("#q1-review");
+  expect(api.calls).toContain("annotations");
+  expect(detail).not.toHaveTextContent("Saved in this browser only");
+  // Someone else's tag has no remove button; the server's own feed tags have none either.
+  expect(within(detail).queryByRole("button", { name: "Remove tag q1-review" })).not.toBeInTheDocument();
+  expect(within(detail).queryByRole("button", { name: "Remove tag finance" })).not.toBeInTheDocument();
+  // The other person's shared note: short author id, audience, and the withheld mention said plainly.
+  const other = within(screen.getByTestId("notes")).getAllByTestId("note")[0] as HTMLElement;
+  expect(within(other).getByTestId("note-author")).toHaveTextContent("0f1e2d3c");
+  expect(within(other).getByTestId("note-author")).not.toHaveTextContent("0f1e2d3c-4b5a");
+  expect(within(other).getByTestId("note-visibility")).toHaveTextContent("Everyone who can see this item");
+  expect(other).toHaveTextContent("One linked item is hidden from you");
+
+  await user.type(within(detail).getByTestId("tag-input"), "Follow Up{Enter}");
+  expect(await within(detail).findByRole("button", { name: "Remove tag follow-up" })).toBeInTheDocument();
+  expect(api.calls).toContain("tag+:f-1:follow-up");
+  await user.click(within(detail).getByRole("button", { name: "Remove tag follow-up" }));
+  await vi.waitFor(() => expect(within(detail).queryByText("#follow-up")).not.toBeInTheDocument());
+  expect(api.calls).toContain("tag-:f-1:follow-up");
+
+  await user.selectOptions(within(detail).getByTestId("note-visibility-select"), "tenant");
+  await user.type(screen.getByTestId("mention-input"), "Call the billing contact{Enter}");
+  await vi.waitFor(() => expect(within(screen.getByTestId("notes")).getAllByTestId("note")).toHaveLength(2));
+  expect(api.calls).toContain("note:f-1:tenant");
+  expect(api.sent[0]).toEqual({ body: "Call the billing contact", visibility: "tenant", mentions: [] });
+  const mine = within(screen.getByTestId("notes")).getAllByTestId("note")[1] as HTMLElement;
+  expect(within(mine).getByTestId("note-author")).toHaveTextContent("You");
+  expect(within(mine).getByTestId("note-visibility")).toHaveTextContent("Everyone who can see this item");
+  expect(within(mine).getByRole("time")).toBeInTheDocument();
+});
+
+test("Home (real mode): a refused tag write shows the server problem and adds nothing", async () => {
+  const user = userEvent.setup();
+  const api = fakeApi();
+  api.addFeedTag = async () => {
+    throw problem(422, "validation_failed", "at most 20 tags per item");
+  };
+  renderAt("/", auth(), api);
+  const detail = await screen.findByTestId("feed-detail");
+  await user.type(within(detail).getByTestId("tag-input"), "one-more{Enter}");
+  expect(await screen.findByTestId("api-problem")).toHaveTextContent("at most 20 tags per item");
+  expect(within(detail).queryByText("#one-more")).not.toBeInTheDocument();
 });
 
 const DRAFT: Draft = {
@@ -266,7 +353,7 @@ test("mock Home: j/k move, e marks done optimistically, Signal/Noise tabs, comma
 
 test("mock Home: right-click opens the row context menu; @-mention inserts a link chip", async () => {
   const user = userEvent.setup();
-  renderAt("/", auth({ mock: true }));
+  const api = renderAt("/", auth({ mock: true }));
   const rows = await screen.findAllByTestId("feed-row");
   const main = within(rows[0] as HTMLElement).getAllByRole("button")[0] as HTMLElement;
   await user.pointer({ keys: "[MouseRight]", target: main });
@@ -281,4 +368,8 @@ test("mock Home: right-click opens the row context menu; @-mention inserts a lin
   expect(note).toHaveValue("Check @Invoice ageing report ");
   await user.keyboard("{Enter}");
   expect(within(screen.getByTestId("notes")).getByRole("link", { name: "@Invoice ageing report" })).toHaveAttribute("href", "/trust/evidence?ref=ev-ageing-1");
+  // Mock session: tags and notes stay in this tab, say so, and never reach an API.
+  expect(screen.getByTestId("feed-detail")).toHaveTextContent("Mock session, not saved");
+  expect(screen.queryByTestId("note-visibility-select")).not.toBeInTheDocument();
+  expect(api.calls.filter((c) => /^(annotations|tag[+-]|note):?/.test(c))).toEqual([]);
 });
