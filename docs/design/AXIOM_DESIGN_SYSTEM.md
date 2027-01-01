@@ -98,7 +98,7 @@ an outlined 2 px box with a small lock notch, ink text, no fill, so they never r
 (risk, approval, task, agent draft) = a small glyph column, coloured only for risk.
 **Tags** are neutral text (`#renewal_risk` in Slate), no rainbow; hover shows a 2 px outline.
 
-## 7. Data formatting rules (apps/web/src/ui-format)
+## 7. Data formatting rules (apps/web/src/live/format.ts, live/common.tsx)
 - **Dates:** relative in lists ("2 h ago", "Yesterday", "31 Dec") via `Intl.RelativeTimeFormat`; absolute
   on hover/`title` via `Intl.DateTimeFormat` (medium date + short time, user locale); always a `<time
   dateTime>`. Date-only instants (midnight UTC) show the date only. Raw ISO strings never appear in chrome.
@@ -109,8 +109,8 @@ an outlined 2 px box with a small lock notch, ink text, no fill, so they never r
   readers. UUIDs and tenant ids never appear untruncated in chrome.
 - **Names:** the synthetic dataset suffix "(synthetic)" is stripped from display names; one "Synthetic
   dataset" marker in the top bar states it once for the whole console.
-- **Empty values:** an en dash in Slate, never "none" in body colour; "None" as a word only where absence
-  is the finding (e.g. hidden types: None).
+- **Empty values:** an em dash; where absence is itself the finding, say it in words ("Not measured yet",
+  "none" for markings/hidden types) instead of a pair of dashes.
 
 ## 8. Copy rules
 - No helper sentence under page titles. A sentence earns its place only if it states a rule the analyst
@@ -122,10 +122,11 @@ an outlined 2 px box with a small lock notch, ink text, no fill, so they never r
 - Keyboard hints sit on the control (`Done E`) and in one footer strip, not in prose.
 
 ## 9. Components (packages/ui)
-Button (primary = Verdigris fill, secondary = Sheet + rule, ghost), Kbd (2 px, mono 11 px), Badge →
-StatusDot, CertaintyMark, Marking, Tag (neutral), Id (truncate + copy), When (relative + absolute),
-Money, Section (heading + content, no box), DataTable (no outer/vertical borders, sticky header, counts in
-caption), SplitPane (1 px rule handle, verdigris on focus), Menu/ContextMenu/Palette (level 2).
+Button (primary = Verdigris fill, secondary = Sheet + rule, ghost), Kbd (2 px, mono 11 px), Icon (own
+16 px stroke set), Badge (rendered as status dot + text), Card (rendered as a section: heading + content, no
+box), TagList (neutral), DataTable (no outer/vertical borders, counts in caption), SplitPane (1 px rule
+handle, verdigris on focus), Menu/ContextMenu/Palette (level 2). In apps/web `live/common.tsx`: LabelBadge
+(certainty mark), Markings, Money/MoneyCell, When, IdText, IdsInText.
 
 ## 10. Motion & accessibility
 Motion only answers an action (pane open 120 ms, menu fade 80 ms); none on load; `prefers-reduced-motion`
