@@ -290,10 +290,11 @@ export type IdentityLinkState = "proposed" | "confirmed" | "rejected";
 export type ValueBasis = "estimated" | "measured" | "billable";
 export type InvoiceState = "draft" | "pending_approval" | "approved" | "disputed" | "voided";
 /**
- * Lifecycle of a connector-to-ontology mapping. Only an `approved` mapping may materialise
- * objects; a new version supersedes the previous approved one.
+ * Lifecycle of a connector-to-ontology mapping (aligned with the M10 approval workflow). Only an
+ * `approved` mapping may materialise objects. A breaking schema drift moves an approved mapping to
+ * `blocked` until it is re-submitted and re-approved; a new version supersedes the old one.
  */
-export type MappingApprovalState = "draft" | "proposed" | "approved" | "rejected" | "superseded";
+export type MappingApprovalState = "draft" | "in_review" | "approved" | "rejected" | "blocked" | "superseded";
 /**
  * Which direction of change is an improvement.
  */
@@ -430,6 +431,7 @@ export interface AxiomContractsBundle {
   LinkTypeDef?: LinkTypeDef;
   MappingApprovalState?: MappingApprovalState;
   MappingId?: Uuid;
+  MatchEvidence?: MatchEvidence;
   MeterKind?: MeterKind;
   Metric?: Metric;
   MetricDirection?: MetricDirection;
@@ -1168,6 +1170,10 @@ export interface IdentityLink {
   created_at: string;
   decided_by?: PrincipalId | null;
   entity_id: EntityId;
+  /**
+   * Per-attribute match scores (attribute names and scores only, never the compared values).
+   */
+  evidence?: MatchEvidence[];
   id: string;
   /**
    * Source fields the match used (names only, never values).
@@ -1179,6 +1185,16 @@ export interface IdentityLink {
   source: SourceSystemRef;
   state: IdentityLinkState;
   tenant_id: TenantId;
+}
+/**
+ * Score of one attribute in an identity match. Values are not carried (they may be personal data).
+ */
+export interface MatchEvidence {
+  attribute: string;
+  /**
+   * In [0, 1].
+   */
+  score: Decimal;
 }
 /**
  * An interface: a named set of shared properties that object types implement.
@@ -1686,8 +1702,14 @@ export interface SchemaRef {
  */
 export interface SourceProvenance {
   extracted_at: string;
+  /**
+   * Field-level provenance (optional): vendor field read, ontology property written, the named
+   * transform applied and `sha256:<hex>` of the written value.
+   */
+  field?: string | null;
   mapping_id?: string | null;
   mapping_version?: number | null;
+  property?: string | null;
   /**
    * `sha256:<hex>` of the source record as read.
    */
@@ -1698,6 +1720,8 @@ export interface SourceProvenance {
    * Connector sync run that read the record.
    */
   sync_run_id?: string | null;
+  transform?: string | null;
+  value_hash?: string | null;
 }
 /**
  * Aggregated usage of one meter for one tenant and period. Idempotent per `idempotency_key`.

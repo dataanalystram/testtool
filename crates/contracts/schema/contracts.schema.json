@@ -3323,6 +3323,23 @@
           ],
           "type": "string"
         },
+        "MatchEvidence": {
+          "description": "Score of one attribute in an identity match. Values are not carried (they may be personal data).",
+          "properties": {
+            "attribute": {
+              "type": "string"
+            },
+            "score": {
+              "$ref": "#/$defs/Decimal",
+              "description": "In [0, 1]."
+            }
+          },
+          "required": [
+            "attribute",
+            "score"
+          ],
+          "type": "object"
+        },
         "PrincipalId": {
           "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
           "type": "string"
@@ -3385,6 +3402,13 @@
         },
         "entity_id": {
           "$ref": "#/$defs/EntityId"
+        },
+        "evidence": {
+          "description": "Per-attribute match scores (attribute names and scores only, never the compared values).",
+          "items": {
+            "$ref": "#/$defs/MatchEvidence"
+          },
+          "type": "array"
         },
         "id": {
           "format": "uuid",
@@ -3779,12 +3803,13 @@
     },
     "MappingApprovalState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "description": "Lifecycle of a connector-to-ontology mapping. Only an `approved` mapping may materialise\nobjects; a new version supersedes the previous approved one.",
+      "description": "Lifecycle of a connector-to-ontology mapping (aligned with the M10 approval workflow). Only an\n`approved` mapping may materialise objects. A breaking schema drift moves an approved mapping to\n`blocked` until it is re-submitted and re-approved; a new version supersedes the old one.",
       "enum": [
         "draft",
-        "proposed",
+        "in_review",
         "approved",
         "rejected",
+        "blocked",
         "superseded"
       ],
       "title": "MappingApprovalState",
@@ -3795,6 +3820,32 @@
       "format": "uuid",
       "title": "Uuid",
       "type": "string"
+    },
+    "MatchEvidence": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Score of one attribute in an identity match. Values are not carried (they may be personal data).",
+      "properties": {
+        "attribute": {
+          "type": "string"
+        },
+        "score": {
+          "$ref": "#/$defs/Decimal",
+          "description": "In [0, 1]."
+        }
+      },
+      "required": [
+        "attribute",
+        "score"
+      ],
+      "title": "MatchEvidence",
+      "type": "object"
     },
     "MeterKind": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4816,12 +4867,13 @@
           "type": "object"
         },
         "MappingApprovalState": {
-          "description": "Lifecycle of a connector-to-ontology mapping. Only an `approved` mapping may materialise\nobjects; a new version supersedes the previous approved one.",
+          "description": "Lifecycle of a connector-to-ontology mapping (aligned with the M10 approval workflow). Only an\n`approved` mapping may materialise objects. A breaking schema drift moves an approved mapping to\n`blocked` until it is re-submitted and re-approved; a new version supersedes the old one.",
           "enum": [
             "draft",
-            "proposed",
+            "in_review",
             "approved",
             "rejected",
+            "blocked",
             "superseded"
           ],
           "type": "string"
@@ -7186,6 +7238,13 @@
           "format": "date-time",
           "type": "string"
         },
+        "field": {
+          "description": "Field-level provenance (optional): vendor field read, ontology property written, the named\ntransform applied and `sha256:<hex>` of the written value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "mapping_id": {
           "format": "uuid",
           "type": [
@@ -7198,6 +7257,12 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "property": {
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -7218,6 +7283,18 @@
         "sync_run_id": {
           "description": "Connector sync run that read the record.",
           "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transform": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value_hash": {
           "type": [
             "string",
             "null"

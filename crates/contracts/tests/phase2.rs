@@ -230,7 +230,10 @@ fn dq_metric_and_identity_link_validate() {
         confidence: d("0.91"),
         state: IdentityLinkState::Proposed,
         matched_on: vec!["domain".into(), "name".into()],
-        evidence: vec![MatchEvidence { attribute: "domain".into(), score: d("1") }, MatchEvidence { attribute: "name".into(), score: d("0.82") }],
+        evidence: vec![
+            MatchEvidence { attribute: "domain".into(), score: d("1") },
+            MatchEvidence { attribute: "name".into(), score: d("0.82") },
+        ],
         decided_by: None,
         created_at: ts(),
     };

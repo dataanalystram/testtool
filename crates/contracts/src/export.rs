@@ -21,7 +21,8 @@ use crate::commercial::{
 use crate::connectors::ConnectorManifest;
 use crate::data_intel::{
     ConnectorRecord, DqDimension, DqMetric, DqStatus, DriftSeverity, FieldMapping, IdentityLink, IdentityLinkMethod, IdentityLinkState,
-    MappingApprovalState, MappingId, MatchEvidence, OntologyMapping, RelationshipMapping, SchemaDriftEvent, SchemaDriftKind, SourceProvenance,
+    MappingApprovalState, MappingId, MatchEvidence, OntologyMapping, RelationshipMapping, SchemaDriftEvent, SchemaDriftKind,
+    SourceProvenance,
 };
 use crate::decimal::Decimal;
 use crate::error::{ErrorResponse, FieldError};
