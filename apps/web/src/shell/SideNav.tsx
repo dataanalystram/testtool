@@ -24,8 +24,9 @@ export function SideNav({ id, onNavigate }: { id: string; onNavigate?: () => voi
           <ul>
             {modules.map((m) => (
               <li key={m.id}>
-                <NavLink to={m.path} end className={linkClass} onClick={onNavigate}>
+                <NavLink to={m.path} end className={(s) => `${linkClass(s)}${m.realView ? "" : " is-pending"}`} onClick={onNavigate}>
                   {m.title}
+                  {!m.realView && <span className="ax-visually-hidden">, not available yet</span>}
                 </NavLink>
               </li>
             ))}

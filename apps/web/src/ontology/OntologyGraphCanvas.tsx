@@ -1,7 +1,7 @@
 import cytoscape, { type ConcentricLayoutOptions, type Core, type ElementDefinition, type NodeSingular } from "cytoscape";
 import { useEffect, useRef, useState } from "react";
 import { displayName } from "@/live/format";
-import { labelFontFor, shortLabel } from "./graphLabels";
+import { labelFontFor, shortLabel, type EdgeLabelMode } from "./graphLabels";
 
 export interface CanvasNode {
   id: string;
@@ -36,7 +36,7 @@ export function OntologyGraphCanvas({
   types,
   dark,
   label,
-  showEdgeLabels,
+  edgeLabels,
   selected,
   onSelectNode,
   onSelectEdge,
@@ -46,7 +46,8 @@ export function OntologyGraphCanvas({
   types: string[];
   dark: boolean;
   label: string;
-  showEdgeLabels: boolean;
+  /** all: every link is labelled; selected: only the links of the selected object (or the selected link); off. */
+  edgeLabels: EdgeLabelMode;
   selected: string | null;
   onSelectNode: (id: string) => void;
   onSelectEdge: (id: string) => void;
@@ -127,7 +128,7 @@ export function OntologyGraphCanvas({
             "target-arrow-color": muted,
             "target-arrow-shape": "triangle",
             "arrow-scale": 0.7,
-            label: showEdgeLabels ? "data(label)" : "",
+            label: edgeLabels === "all" ? "data(label)" : "",
             "font-size": 11,
             "font-family": "Public Sans, ui-sans-serif, Segoe UI, Arial, sans-serif",
             color: muted,
@@ -138,6 +139,11 @@ export function OntologyGraphCanvas({
             "text-background-shape": "roundrectangle",
           },
         },
+        // Selected-object mode: each incident link is labelled near its FAR end, so labels fan out on a wider
+        // ring than the link midpoints (which crowd around a busy focus object) and never sit on the focus.
+        { selector: "edge.lab-mid", style: { label: "data(label)" } },
+        { selector: "edge.lab-src", style: { "source-label": "data(label)", "source-text-offset": 44, "source-text-rotation": "autorotate" } },
+        { selector: "edge.lab-tgt", style: { "target-label": "data(label)", "target-text-offset": 44, "target-text-rotation": "autorotate" } },
         { selector: "edge.inferred", style: { "line-style": "dashed", "line-dash-pattern": [6, 4], "line-opacity": 1, "line-color": ochre, "target-arrow-color": ochre, color: ochre } },
         { selector: "edge.predicted", style: { "line-style": "dotted", width: 2.5, "line-opacity": 1, "line-color": ochre, "target-arrow-color": ochre, color: ochre } },
         { selector: "edge:selected", style: { width: 3, "line-opacity": 1, "line-color": accent, "target-arrow-color": accent } },
@@ -183,14 +189,24 @@ export function OntologyGraphCanvas({
       instance.destroy();
       cy.current = null;
     };
-  }, [nodes, edges, types, dark, showEdgeLabels]);
+  }, [nodes, edges, types, dark, edgeLabels]);
 
   useEffect(() => {
     const c = cy.current;
     if (!c) return;
     c.elements().unselect();
-    if (selected) c.getElementById(selected).select();
-  }, [selected, nodes, edges]);
+    c.batch(() => {
+      c.edges().removeClass("lab-mid lab-src lab-tgt");
+      if (!selected) return;
+      const el = c.getElementById(selected);
+      el.select();
+      if (edgeLabels !== "selected" || el.empty()) return;
+      const node = c.nodes().getElementById(selected);
+      if (node.nonempty()) node.connectedEdges().forEach((e) => void e.addClass(e.source().id() === selected ? "lab-tgt" : "lab-src"));
+      else c.edges().getElementById(selected).addClass("lab-mid");
+    });
+    if (host.current) host.current.dataset.labelledEdges = String(c.edges(".lab-mid, .lab-src, .lab-tgt").length);
+  }, [selected, nodes, edges, edgeLabels]);
 
   return (
     <div className="ax-graph-wrap">

@@ -33,7 +33,7 @@ export function ModulePage({ module: m }: { module: ModuleDef }) {
       ) : !mock && m.realView ? (
         <RealModuleView view={m.realView} />
       ) : (
-        <BackendPending module={m.title} workstream={m.workstream} contract={m.contract ? `${m.contract} (planned)` : undefined}>
+        <BackendPending module={m.title} workstream={m.workstream.replace(" — ", ": ")} contract={m.contract}>
           {m.plannedUx && (
             <>
               <h3 className="ax-pending__sub">Planned interaction design (not built yet)</h3>

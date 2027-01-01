@@ -158,9 +158,20 @@ test("analyst: knowledge graph opens one hop, expands, caps expand-all, shows li
   await expandAllAndSettle(page);
   const rows = await page.getByTestId("node-row").count();
   expect(rows).toBeLessThanOrEqual(60 + 50);
-  await page.getByTestId("edge-row").filter({ hasText: "ticket_affects" }).first().press("Enter");
-  await expect(page.getByTestId("edge-details")).toContainText("ticket_affects");
+  await page.getByTestId("edge-row").filter({ hasText: "Ticket affects" }).first().press("Enter");
+  const details = page.getByTestId("edge-details");
+  await expect(details).toContainText("Ticket affects");
+  // Link details speak words, not storage keys.
+  await expect(details).toContainText("Recorded");
+  await expect(details).toContainText("Rule");
+  await expect(details).not.toContainText("recorded_at");
+  await expect(details).not.toContainText("ticket_affects");
   await expect(page.getByTestId("graph-side")).toContainText("Inferred");
+  // A busy graph labels only the selected link on the canvas (no overlapping labels around the focus).
+  await expect(page.getByTestId("edge-label-mode")).toHaveAttribute("data-mode", "selected");
+  await expect(page.getByTestId("cytoscape-graph")).toHaveAttribute("data-labelled-edges", "1");
+  // No sideways scroll on any width, phones included.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await expectReadableLabels(page);
   // Run axe from a fixed scroll position: after the edge row takes focus the page can stop with a node
   // row half under the sticky 44px top bar, and axe target-size counts only the unobscured area.
@@ -245,6 +256,7 @@ test("restricted user: graph, search, counts and exposure never reveal marked ob
   await expect(page.getByTestId("cytoscape-graph")).toBeVisible();
   await expandAllAndSettle(page);
   await expect(page.getByRole("table", { name: /Objects in the graph/ })).not.toContainText("INV-");
+  await expect(page.getByRole("table", { name: /Links in the graph/ })).not.toContainText("Invoice for");
   await expect(page.getByRole("table", { name: /Links in the graph/ })).not.toContainText("invoice_for");
   await snap(page, info, "ont-09-graph-restricted");
 

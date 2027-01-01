@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * E2E against the PRODUCTION build (`vite preview` on 127.0.0.1:3000, the redirect URI registered for
  * axiom-web) and a REAL Keycloak started by CI with deployment/keycloak/axiom-realm.json.
- * Desktop Chromium + mobile emulation on Chromium (Pixel 7) and WebKit (iPhone 14).
+ * Desktop Chromium and Firefox + mobile emulation on Chromium (Pixel 7) and WebKit (iPhone 14).
  */
 export default defineConfig({
   testDir: "./e2e",
@@ -23,6 +23,7 @@ export default defineConfig({
     { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
     { name: "mobile-webkit", use: { ...devices["iPhone 14"] } },
+    { name: "desktop-firefox", use: { ...devices["Desktop Firefox"], viewport: { width: 1440, height: 900 } } },
   ],
   webServer: {
     command: "npm run preview",
