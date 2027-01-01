@@ -252,10 +252,11 @@ mod tests {
 
     #[tokio::test]
     async fn discovers_standard_and_custom_objects_of_every_representative_system() {
-        for c in fixtures::all_connectors() {
+        for (c, has_custom) in fixtures::all_connectors() {
             let s = discover(c.as_ref()).await.unwrap();
             assert!(s.rejected.is_empty(), "{}: {:?}", s.connector, s.rejected);
-            assert!(!s.custom_objects().is_empty(), "{} exposes a custom object", s.connector);
+            assert_eq!(!s.custom_objects().is_empty(), has_custom, "{} custom objects", s.connector);
+            assert!(c.call_log().iter().all(|c| c == "discover_objects" || c.starts_with("describe_object:")), "read-only inventory");
             assert_eq!(s.fingerprint.len(), 64);
             let again = discover(c.as_ref()).await.unwrap();
             assert_eq!(s.fingerprint, again.fingerprint, "stable fingerprint");
