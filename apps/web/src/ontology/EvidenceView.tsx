@@ -11,7 +11,7 @@ export function EvidenceView() {
   const q = useQuery({ queryKey: ["ontology", "evidence", id], queryFn: ({ signal }) => api.evidence(id, signal), retry: false });
   return (
     <div className="ax-stack" data-testid="evidence-view" data-real="true">
-      <PageHeader title="Source evidence" description="The source record an ontology fact was built from, as captured at sync time." />
+      <PageHeader title="Source evidence" />
       {q.isLoading && <Loading label="Loading evidence" />}
       {q.error ? <ApiProblem error={q.error} what="Evidence" /> : null}
       {q.data && (

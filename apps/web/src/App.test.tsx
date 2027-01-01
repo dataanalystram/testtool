@@ -184,10 +184,10 @@ test("shell renders Home + all 25 modules, breadcrumbs, tenant from claims and h
   renderAt("/overview", auth());
   const nav = screen.getByRole("navigation", { name: "Modules" });
   expect(within(nav).getAllByRole("link")).toHaveLength(26);
-  expect(screen.getByRole("heading", { level: 1, name: "Executive Overview" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Executive overview" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: /Not yet available — backend pending \(workstream F\/H/ })).toBeInTheDocument();
   expect(screen.getByTestId("tenant-switcher")).toHaveTextContent("tenant-abc");
-  expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("Executive Overview")).toHaveAttribute("aria-current", "page");
+  expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("Executive overview")).toHaveAttribute("aria-current", "page");
   expect(screen.queryByTestId("mock-banner")).not.toBeInTheDocument();
 });
 

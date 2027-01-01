@@ -1,4 +1,4 @@
-import { PageHeader, SplitPane, TagList, useContextMenu, type ContextMenuItem } from "@axiom/ui";
+import { Icon, PageHeader, SplitPane, TagList, useContextMenu, type ContextMenuItem } from "@axiom/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useApi } from "@/api/ApiContext";
@@ -12,7 +12,6 @@ import { FeedDetail, type Note } from "./FeedDetail";
 import { FeedList } from "./FeedList";
 import { counts, moveIndex, nextAfterRemoval, visibleItems, type FeedTab } from "./feedLogic";
 
-const DESCRIPTION = "One triage feed for risks, approvals, tasks and agent drafts. J/K move · E done · H remind · A agent panel · ⌘/Ctrl K for every action.";
 
 /**
  * Home: unified triage feed on the REAL `GET /api/v1/feed` (Signal / Noise decided by the server rule). The
@@ -22,7 +21,7 @@ export function HomePage() {
   const { mock } = useAuth();
   return (
     <div className="ax-home" data-module="home" data-real={mock ? undefined : "true"}>
-      <PageHeader title="Home" description={DESCRIPTION} />
+      <PageHeader title="Home" />
       <TriageWorkspace mock={mock} />
     </div>
   );
@@ -184,7 +183,7 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
           ))}
         </div>
         <div className="ax-triage__tags">
-          <span className="ax-muted">Tags:</span>
+          <span className="ax-visually-hidden">Filter by tag</span>
           <TagList tags={tagsInView} onSelect={(t) => setTagFilter((cur) => (cur === t ? null : t))} active={tagFilter} />
         </div>
       </div>
@@ -222,7 +221,7 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
                 </div>
               ) : (
                 <div className="ax-reading ax-reading--empty">
-                  <p className="ax-muted">Select an item to read it here.</p>
+                  <p className="ax-muted">Select an item with <kbd className="ax-kbd">j</kbd> <kbd className="ax-kbd">k</kbd> or a click to read it here.</p>
                 </div>
               )
             }
@@ -232,13 +231,13 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
       {selected && mobileDetail && (
         <div className="ax-itembar" role="toolbar" aria-label="Selected item actions" data-testid="item-bar">
           <button type="button" className="ax-itembar__btn" onClick={() => done(selected)}>
-            <span aria-hidden="true">✓</span> Done
+            <Icon name="check" /> Done
           </button>
           <button type="button" className="ax-itembar__btn" onClick={() => remind(selected)}>
-            <span aria-hidden="true">⏰</span> Remind
+            <Icon name="clock" /> Remind
           </button>
           <button type="button" className="ax-itembar__btn" onClick={() => setAgentOpen((o) => !o)} aria-pressed={agentOpen}>
-            <span aria-hidden="true">✦</span> Agent
+            <Icon name="spark" /> Agent
           </button>
           <button
             type="button"
@@ -249,10 +248,16 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
               openMenu(r.left, r.top - 8, selected);
             }}
           >
-            <span aria-hidden="true">⋯</span> More
+            <Icon name="more" /> More
           </button>
         </div>
       )}
+      <p className="ax-keyhints" aria-hidden="true">
+        <span><kbd className="ax-kbd">j</kbd><kbd className="ax-kbd">k</kbd> move</span>
+        <span><kbd className="ax-kbd">e</kbd> done</span>
+        <span><kbd className="ax-kbd">h</kbd> remind</span>
+        <span><kbd className="ax-kbd">a</kbd> agent</span>
+      </p>
       <p className="ax-visually-hidden" role="status" aria-live="polite" data-testid="feed-status">
         {announce}
       </p>

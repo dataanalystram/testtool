@@ -16,7 +16,7 @@ const LABEL_HINT: Record<Label, string> = {
  * assistive tooling read it without parsing text.
  */
 export function LabelBadge({ label }: { label: Label | string | null | undefined }) {
-  if (!label) return <span className="ax-muted">–</span>;
+  if (!label) return <span className="ax-muted">—</span>;
   const l = (["FACT", "DERIVED", "INFERRED", "PREDICTED"].includes(label) ? label : "INFERRED") as Label;
   return (
     <span className={`ax-cert ax-cert--${l.toLowerCase()}`} data-label={l} data-testid="label-badge" title={LABEL_HINT[l]}>
@@ -63,7 +63,7 @@ export function MoneyCell({ m, testId }: { m: Record<string, number> | null | un
 
 /** A timestamp: relative in the UI, absolute on hover, machine value in dateTime. Never raw ISO. */
 export function When({ iso, testId }: { iso: string | null | undefined; testId?: string }) {
-  if (!iso) return <span className="ax-muted">–</span>;
+  if (!iso) return <span className="ax-muted">—</span>;
   return (
     <time dateTime={iso} title={absoluteTime(iso)} className="ax-when" data-testid={testId}>
       {relativeTime(iso)}
@@ -74,7 +74,7 @@ export function When({ iso, testId }: { iso: string | null | undefined; testId?:
 /** A long id shown as its first 8 characters with a copy button; screen readers and the title get the full id. */
 export function IdText({ id, testId, copy = true }: { id: string | null | undefined; testId?: string; copy?: boolean }) {
   const [copied, setCopied] = useState(false);
-  if (!id) return <span className="ax-muted">–</span>;
+  if (!id) return <span className="ax-muted">—</span>;
   const short = shortId(id);
   return (
     <span className="ax-id" title={id} data-testid={testId}>
