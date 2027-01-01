@@ -29,6 +29,10 @@ axiom-automation = { workspace = true }
 axiom-automation-store-pg = { workspace = true }
 axiom-reconcile = { workspace = true }
 axiom-reconcile-store-pg = { workspace = true }
+axiom-dataintel = { workspace = true }
+axiom-dataintel-store-pg = { workspace = true }
+axiom-cloud = { workspace = true }
+axiom-connector-sdk = { workspace = true }
 axiom-events = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }

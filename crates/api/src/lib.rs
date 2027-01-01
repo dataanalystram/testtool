@@ -28,12 +28,14 @@
 //! same-origin behind a reverse proxy (security/API_VERSIONING_AND_CORS.md).
 
 pub mod revocation;
+pub use dataintel::{DataIntelRuntime, PATHS as DATAINTEL_PATHS};
 pub use revocation::RevocationHub;
 
 mod agents;
 mod assurance;
 mod automation;
 mod catalog;
+mod dataintel;
 mod intelligence;
 mod ontology;
 mod outcomes;
@@ -200,6 +202,9 @@ pub struct AppState {
     /// Reverse proxies whose forwarding header names the client for the pre-authentication rate
     /// limit (default: none, the TCP peer is the client).
     proxies: Arc<axiom_config::TrustedProxies>,
+    /// M10: read-only connectors and the secret store for data-intelligence operations (absent:
+    /// those operations answer 503; reads and governance work without it).
+    pub(crate) dataintel: Option<Arc<dyn DataIntelRuntime>>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -216,6 +221,7 @@ impl AppState {
             profile: None,
             assurance: None,
             proxies: Arc::new(axiom_config::TrustedProxies::default()),
+            dataintel: None,
         }
     }
     /// Believe the configured forwarding header from these trusted proxies when keying the
@@ -248,6 +254,12 @@ impl AppState {
     pub(crate) fn demo_routes_enabled(&self) -> bool {
         self.profile.is_some_and(axiom_config::Profile::is_local)
     }
+    /// Give M10 its read-only connectors and the secret store (connection tests, discovery, sync,
+    /// DQ, reconciliation, credential-reference rotation).
+    pub fn with_dataintel_runtime(mut self, rt: Arc<dyn DataIntelRuntime>) -> Self {
+        self.dataintel = Some(rt);
+        self
+    }
     pub fn enforcer(&self) -> &Enforcer {
         &self.inner.enforcer
     }
@@ -268,6 +280,7 @@ pub fn router(state: AppState) -> Router {
         .merge(assurance::routes())
         .merge(automation::routes())
         .merge(reconcile::routes())
+        .merge(dataintel::routes())
         .merge(principals::routes())
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     // Unauthenticated by design: the logout token itself is the credential (signed by the IdP).

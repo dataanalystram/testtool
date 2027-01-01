@@ -3,8 +3,9 @@
 //! tenant installs, as the M7b reconcile crate does. Requested from the security owner: add these
 //! names to `axiom_authorization::resource_types` and these grants to the default policy.
 //!
-//! * `data_schema` - discovery snapshots, drift events, relationship proposals (Approve =
-//!   decide a relationship proposal);
+//! * `data_schema` - discovery snapshots, drift events, relationship proposals, capabilities,
+//!   health (Update = test / discover / rotate a credential reference; Approve = decide a
+//!   relationship proposal);
 //! * `data_mapping` - mapping specs and versions (Create / Update = author and submit; Approve =
 //!   approve or reject, data steward with MFA);
 //! * `identity_link` - identity links and the review queue (Approve = decide a review item);
@@ -48,6 +49,11 @@ pub fn dataintel_grants(author_role: &str, steward_role: &str, reader_role: &str
         g.push(grant(format!("dataintel-{reader_role}-{rt}-read"), reader_role, rt, &[Read, List], vec![]));
     }
     g.push(grant(format!("dataintel-{author_role}-mapping-write"), author_role, DATA_MAPPING, &[Create, Update], vec![]));
+    // Operate connections (test, discover, rotate a credential reference - the database also
+    // requires an MFA human for rotation), run DQ / reconciliation and identity matching.
+    g.push(grant(format!("dataintel-{author_role}-schema-operate"), author_role, DATA_SCHEMA, &[Update], vec![]));
+    g.push(grant(format!("dataintel-{author_role}-quality-run"), author_role, DATA_QUALITY, &[Create], vec![]));
+    g.push(grant(format!("dataintel-{author_role}-identity-run"), author_role, IDENTITY_LINK, &[Create], vec![]));
     for rt in [DATA_SCHEMA, DATA_MAPPING, IDENTITY_LINK] {
         g.push(grant(format!("dataintel-{steward_role}-{rt}-approve"), steward_role, rt, &[Approve], vec![Condition::RequireMfa]));
     }
