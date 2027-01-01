@@ -111,12 +111,21 @@ pub fn apply(t: Transform, v: &Value) -> Result<Value, String> {
             n.map(|n| Value::Number(n.into())).ok_or_else(|| "not an integer".to_string())
         }
         Transform::Decimal => {
-            let f = match v {
-                Value::Number(n) => n.as_f64(),
-                Value::String(s) => s.trim().parse::<f64>().ok(),
-                _ => None,
+            // The source text must be an exact decimal (at most 6 fractional digits) and survive
+            // the ontology's JSON number representation unchanged; anything that would be
+            // silently rounded (too many digits) is refused rather than stored inexactly.
+            let s = match v {
+                Value::Number(n) => n.to_string(),
+                Value::String(s) => s.trim().to_string(),
+                _ => return Err("not a finite decimal".into()),
             };
-            f.and_then(Number::from_f64).map(Value::Number).ok_or_else(|| "not a finite decimal".to_string())
+            let exact: crate::contract_shim::Decimal = s.parse().map_err(|_| "not a finite decimal".to_string())?;
+            let f = s.parse::<f64>().ok().filter(|f| f.is_finite()).ok_or_else(|| "not a finite decimal".to_string())?;
+            let back: Option<crate::contract_shim::Decimal> = format!("{f}").parse().ok();
+            if back != Some(exact) {
+                return Err("decimal would lose precision".into());
+            }
+            Number::from_f64(f).map(Value::Number).ok_or_else(|| "not a finite decimal".to_string())
         }
         Transform::Boolean => match v {
             Value::Bool(b) => Ok(Value::Bool(*b)),
@@ -458,6 +467,9 @@ pub(crate) mod tests {
         assert!(apply(Transform::Integer, &json!(12.5)).is_err());
         assert_eq!(apply(Transform::Decimal, &json!("250000.50")).unwrap(), json!(250000.5));
         assert!(apply(Transform::Decimal, &json!("NaN")).is_err());
+        assert_eq!(apply(Transform::Decimal, &json!(1000)).unwrap(), json!(1000.0));
+        assert!(apply(Transform::Decimal, &json!("12345678901234567.5")).is_err(), "would lose precision");
+        assert!(apply(Transform::Decimal, &json!("0.1234567")).is_err(), "more than 6 places");
         assert_eq!(apply(Transform::Boolean, &json!("TRUE")).unwrap(), json!(true));
         assert_eq!(apply(Transform::Date, &json!("2026-12-13T08:00:00Z")).unwrap(), json!("2026-12-13"));
         assert_eq!(apply(Transform::Lower, &json!(" Gold ")).unwrap(), json!(" gold "));
