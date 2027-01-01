@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Link } from "react-router";
 import { useCatalogApi, type AccessRequest, type RequestStatus } from "@/api/catalog";
 import { ApiProblem, Loading, useAccess } from "@/ontology/common";
+import { When } from "@/live/common";
 
 const TONE: Record<RequestStatus, BadgeTone> = { pending: "info", approved: "success", denied: "danger", cancelled: "neutral" };
 
@@ -74,7 +75,7 @@ export function AccessRequestsView() {
                 </span>
               ),
             },
-            { key: "w", header: "Requested", render: (q) => new Date(q.created_at).toLocaleString() },
+            { key: "w", header: "Requested", render: (q) => <When iso={q.created_at} /> },
             {
               key: "x",
               header: "Actions",

@@ -71,6 +71,19 @@ export function When({ iso, testId }: { iso: string | null | undefined; testId?:
   );
 }
 
+const UUID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+/** Text that may contain UUIDs (diff targets, recipients): each UUID renders as a short id, the rest unchanged. */
+export function IdsInText({ text }: { text: string }) {
+  const parts = text.split(UUID_RE);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((p, i) => (i % 2 === 1 ? <IdText key={i} id={p} copy={false} /> : p ? <Fragment key={i}>{p}</Fragment> : null))}
+    </>
+  );
+}
+
 /** A long id shown as its first 8 characters with a copy button; screen readers and the title get the full id. */
 export function IdText({ id, testId, copy = true }: { id: string | null | undefined; testId?: string; copy?: boolean }) {
   const [copied, setCopied] = useState(false);

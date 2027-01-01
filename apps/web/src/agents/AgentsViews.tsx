@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useLiveApi, type AgentItem, type Draft, type DraftStatus, type RunView } from "@/api/live";
-import { Problem } from "@/live/common";
+import { Problem, When } from "@/live/common";
 import { Loading } from "@/ontology/common";
 import { statusText } from "@/live/format";
 import { DraftReview, DraftStatusBadge } from "./DraftReview";
@@ -132,7 +132,7 @@ export function AgentsView() {
             { key: "s", header: "Status", render: (r) => statusText(r.run.status) },
             { key: "n", header: "Steps", render: (r) => r.steps.length },
             { key: "d", header: "Drafts", render: (r) => r.drafts.length },
-            { key: "c", header: "Started", render: (r) => new Date(r.run.created_at).toLocaleString() },
+            { key: "c", header: "Started", render: (r) => <When iso={r.run.created_at} /> },
           ]}
         />
         <p className="ax-muted ax-small">A list-runs API is not available yet; runs without a draft you can see are not listed here.</p>
