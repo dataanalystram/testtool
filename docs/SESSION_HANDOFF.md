@@ -7,8 +7,8 @@ No credentials or secrets in this file. Paths below are the coordinator's sandbo
 
 | Item | Value |
 |---|---|
-| Latest main SHA | `b902d4619767ef86924ad17b70538d5b16a982d6` (merge of PR #27); main CI green — `PROGRESS.md` → Verified main CI |
-| Contracts | 0.2.0 on main; **0.3.0 on PR #29** (Phase 2 + M18 types; CI snapshot patch from run 53073306381 applied) |
+| Latest main SHA | `0c37d04410e8b44d5d1bcd922ee2f39ed3503c40` (merge commit of PR #29, 2027-01-01 03:20 GMT) on PR head `6f24fc9` with CI green: Stage A [53079466008](https://github.com/dataanalystram/testtool/actions/runs/53079466008) (554 passed / 0 failed / 25 skipped), frontend [53079465941](https://github.com/dataanalystram/testtool/actions/runs/53079465941), Stage B [53079465933](https://github.com/dataanalystram/testtool/actions/runs/53079465933), deploy-m8 [53079465960](https://github.com/dataanalystram/testtool/actions/runs/53079465960), guards [53079465962](https://github.com/dataanalystram/testtool/actions/runs/53079465962), dependency-review [53079465943](https://github.com/dataanalystram/testtool/actions/runs/53079465943) (review skipped: graph off). Previous main `b902d46` (PR #27) verified green — `PROGRESS.md` |
+| Contracts | **0.3.0 on main** (PR #29 merged; Phase 2 + M18 types; `Decimal::from_raw` bounded to numeric(38, 6), `try_from_raw`) — M10 can drop its local contract shim |
 | PR #29 base | merged `main` 15b8386 (PR #28 design v2) into the branch, no rebase |
 | Repository | public (owner decision); no branch protection; dependency graph off; ledger/name-guard secrets unset |
 
