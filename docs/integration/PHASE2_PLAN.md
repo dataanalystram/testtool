@@ -1,4 +1,12 @@
-# Phase 2 integration plan (owner: INT2)
+# Phase 2 / M10–M20 integration plan (owner: INT2)
+
+**Update 2027-01-01:** the M10–M20 directive supersedes the Phase 2 directive. Milestones M10–M17
+keep their scope below; M18 (commercial and customer administration), M19 (cloud portability and
+BYOC) and M20 (production release) are added. Two engineering agents run in parallel — **Agent A**
+(core platform: M10, M11, M12, M13, M15, M17) and **Agent B** (product/security/readiness: M14,
+M16, M18, M19, M20) — with INT2 as coordinator owning contracts, integration and merges. Per-milestone
+detail: `docs/REMAINING_WORK.md`; live status: `docs/milestones/`; branch names may follow
+`build/m1x-<name>` as in the directive.
 
 Source: Phase 2 directive of 2027-01-01 ("enterprise product completion"). Baseline: `main` at
 `b902d46` (M0–M9 merged; verified CI in `PROGRESS.md` → *Verified main CI*). Shared rules:
@@ -21,6 +29,9 @@ An empty screen, a mocked API or a skipped test is not a completed feature.
 | M15 | m15/* | reproducible synthetic benchmarks (ingestion, traversal, resolution, search, concurrency, agents, workflows, PG, memory, CPU, recovery); profiling; no emulator→cloud extrapolation | `bench/`, `tools/bench/` | none | +1500 | all (read-only) |
 | M16 | m16/* | review 201 controls; finish 16 implemented-untested; Keycloak admin-event ingestion, access reviews, offboarding, incidents, backup/restore, key rotation, audit integrity, adversarial/prompt-injection/exfiltration tests, tenant + BYOC isolation, supply chain; counsel items kept separate; no certification claims | `security/*`, `compliance/*`, `crates/{identity,audit,authorization}` (King's crates: change by reviewed PR only) | 20270117… | +1600 | `RefusalReasonCode`, `AgentRun`, evidence types |
 | M17 | m17/* | 7 synthetic pilot scenarios end to end on real PostgreSQL, Keycloak and the three Floci clouds, each with evidence of correctness, permissions, approvals, execution, verification and recovery | `scenarios/`, `fixtures/scenarios/` | 20270118… (fixtures) | +1700 | everything |
+| M18 | build/m18-commercial, m18/* | onboarding, tenants, plans, entitlements, metering, quotas, cost attribution, outcome-based contracts, invoice drafts, simulated billing, export/deletion | new `crates/commercial*` | 20270119… | +1800 | `Plan`, `Entitlement`, `UsageMeter`, `OutcomeContract`, `InvoiceDraft`, `Decimal` |
+| M19 | build/m19-byoc, m19/* | Floci coverage across AWS/GCP/Azure, BYOC architecture + provisioning, real-cloud preparation (no apply) | `crates/cloud*`, `infrastructure/*`, stage-b workflow | 20270120… | +1900 | cloud traits |
+| M20 | build/m20-release, m20/* | release process, versioning, upgrade/rollback, runbooks, release gates | `deployment/`, release workflow | 20270121… | +2000 | — |
 
 At most 3 agents run in parallel (sandbox limit). Each works in its own clone
 `work/ws/<ws>/`, on its own branch, with its own compose project and test database.
@@ -42,7 +53,7 @@ INT2 (contracts 0.3.0) ──┬──> M10 data intel ──┬──> M13 adv 
 
 ## 3. Merge order
 
-**INT2 → M10 / M11 / M16 (parallel, any order among them) → M13 → M12 → M14 → M15 → M17**
+**INT2 → M10 / M11 / M16 (parallel, any order among them) → M13 → M12 → M14 → M15 → M17**; M18 after M11 (model cost) and M14 admin screens; M19 independent (cloud-only); M20 last.
 
 Within that order, a smaller vertical slice may merge as soon as it is green and reviewed; a later
 workstream rebases on `main` before its PR is merged. Conflicts on shared files (`Cargo.toml`
