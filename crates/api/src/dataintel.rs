@@ -50,8 +50,11 @@ use crate::{ApiError, AppState, Authenticated, RequestId, audit_denial, bound_pr
 pub trait DataIntelRuntime: Send + Sync + fmt::Debug {
     /// The read-only connector for a tenant's connection (None = not configured for the tenant).
     fn connector(&self, tenant: Uuid, connector: &str, connection: &str) -> Option<Arc<dyn Connector>>;
-    /// The deployment's secret store (credential references are checked against it).
-    fn secrets(&self) -> Arc<dyn SecretProvider>;
+    /// The secret store confined to `tenant`'s namespace (credential references are checked
+    /// against it). It must never resolve another tenant's or the platform's secrets: a
+    /// deployment-wide store here would let one tenant record (and probe for) another tenant's
+    /// secret names.
+    fn secrets(&self, tenant: Uuid) -> Arc<dyn SecretProvider>;
 }
 
 /// Every route path (the OpenAPI document `docs/api/dataintel.openapi.yaml` lists the same set;
@@ -433,8 +436,13 @@ struct CredentialBody {
 
 async fn rotate_credential(cx: Cx, Path((connector, connection)): Path<(String, String)>, body: Bytes) -> RC {
     cx.human_only(DATA_SCHEMA, "rotate_credential").await?;
+    // Rotation is an MFA human action (the database guard says the same); refuse before the
+    // secret store is consulted so a caller without MFA learns nothing about which names exist.
+    if !cx.subject().mfa {
+        return Err(cx.deny(DATA_SCHEMA, None, "rotate_credential", "dataintel:mfa_required".into()).await);
+    }
     let b: CredentialBody = parse(&cx, &body)?;
-    let secrets = cx.runtime()?.secrets();
+    let secrets = cx.runtime()?.secrets(cx.tenant());
     let res = cx.typed(DATA_SCHEMA, Some(format!("{connector}/{connection}")));
     let mut tx = cx.tx().await?;
     let policy = cx.permit_durable(Verb::Update, &res, "rotate_credential", &mut tx).await?;

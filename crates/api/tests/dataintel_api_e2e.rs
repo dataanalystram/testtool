@@ -44,14 +44,16 @@ struct Rt {
     alpha: Uuid,
     sf: Arc<FixtureConnector>,
     secrets: Arc<MemorySecretStore>,
+    /// Every other tenant's (empty) secret namespace.
+    other_secrets: Arc<MemorySecretStore>,
 }
 
 impl DataIntelRuntime for Rt {
     fn connector(&self, tenant: Uuid, connector: &str, connection: &str) -> Option<Arc<dyn Connector>> {
         (tenant == self.alpha && connector == "salesforce" && connection == "prod").then(|| self.sf.clone() as Arc<dyn Connector>)
     }
-    fn secrets(&self) -> Arc<dyn SecretProvider> {
-        self.secrets.clone()
+    fn secrets(&self, tenant: Uuid) -> Arc<dyn SecretProvider> {
+        if tenant == self.alpha { self.secrets.clone() } else { self.other_secrets.clone() }
     }
 }
 
@@ -115,7 +117,7 @@ async fn env() -> Env {
     let validator =
         TokenValidator::new(ValidatorConfig::new(ISS, AUD), Arc::new(StaticJwks(issuer.jwks())), Arc::new(InMemoryRevocations::default()));
     let st = AppState::new(validator, e, db.tdb.clone(), RateLimits { capacity: 10_000.0, refill_per_sec: 1_000.0 })
-        .with_dataintel_runtime(Arc::new(Rt { alpha, sf: Arc::new(sf), secrets }));
+        .with_dataintel_runtime(Arc::new(Rt { alpha, sf: Arc::new(sf), secrets, other_secrets: Arc::new(MemorySecretStore::default()) }));
     Env { app: router(st), db, issuer, alpha, beta }
 }
 
@@ -321,6 +323,25 @@ async fn da_001_mapping_lifecycle_over_http_with_sod_mfa_tenancy_and_provenance(
             && g["secret_ref"] == "connectors-salesforce-prod-v2"
             && !g.to_string().contains("synthetic-secret"),
         format!("{s1} {s2} {c} {s3} {g}"),
+    );
+
+    let ana_nomfa = e.tok("ana", e.alpha, &["axiom-ontology-admin"], false, false);
+    let body = Some(json!({"secret_ref": "connectors-salesforce-prod-v2"}));
+    let (s1, _, _) =
+        e.call(Method::POST, &format!("{BASE}/connections/salesforce/prod/credentials"), Some(&ana_nomfa), body.clone(), &[]).await;
+    let (s2, _, _) = e.call(Method::POST, &format!("{BASE}/connections/salesforce/prod/credentials"), Some(&eve), body, &[]).await;
+    let (s3, g, _) = e.call(Method::GET, &format!("{BASE}/connections/salesforce/prod/credentials"), Some(&eve), None, &[]).await;
+    let (s4, a, _) = e.call(Method::GET, &format!("{BASE}/connections/salesforce/prod/credentials"), Some(&ana), None, &[]).await;
+    record(
+        "DA-017-credential-namespace",
+        "author without MFA 403; another tenant cannot record this tenant's secret name (422, its own namespace) and sees no reference; alpha still at v1",
+        s1 == StatusCode::FORBIDDEN
+            && s2 == StatusCode::UNPROCESSABLE_ENTITY
+            && s3 == StatusCode::OK
+            && g["secret_ref"].is_null()
+            && s4 == StatusCode::OK
+            && a["version"] == 1,
+        format!("{s1} {s2} {s3} {g} {s4} {a}"),
     );
 
     let (s1, r, _) = e.call(Method::POST, &format!("{BASE}/mapping-keys/sf_account/reconciliations"), Some(&ana), None, &[]).await;
