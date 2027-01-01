@@ -50,7 +50,7 @@ function recordApi(page: Page): Array<{ url: string; status: number; body: unkno
   return out;
 }
 
-async function call(req: APIRequestContext, token: string, method: "GET" | "POST", path: string, body?: unknown, contentType = "application/json") {
+async function call(req: APIRequestContext, token: string, method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, contentType = "application/json") {
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, "x-axiom-api-version": "1" };
   if (body !== undefined) headers["content-type"] = contentType;
   const r = await req.fetch(`${API}${path}`, { method, headers, data: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
@@ -231,6 +231,96 @@ test("admin: remind me later sets remind_at via POST /feed/{id}/remind; agent pa
   expect(problems).toEqual([]);
 });
 
+type TagView = { tag: { item: { id: string }; tag: string }; by_me: boolean };
+type FeedRow = { id: string; status: string; signal: boolean };
+
+test("admin + analyst: Home tags and notes persist through /api/v1/feed/annotations; a private note stays with its author; only the tagger removes a tag", async ({ page, browser }, info) => {
+  test.setTimeout(150_000);
+  const problems = watchPage(page);
+  const bearer = await tokenFor(page, "admin");
+  await expect(page.getByTestId("triage")).toBeVisible();
+  // The second person signs in in their own browser context.
+  const ctx2 = await browser.newContext();
+  const page2 = await ctx2.newPage();
+  const otherBearer = await tokenFor(page2, "analyst");
+
+  // An item open for the author that the second person can see too (hidden == missing for them otherwise).
+  const mine = ((await call(page.request, bearer(), "GET", "/feed")).body.items as FeedRow[]) ?? [];
+  const theirs = ((await call(page2.request, otherBearer(), "GET", "/feed")).body.items as FeedRow[]) ?? [];
+  const item = mine.find((i) => i.status === "open" && theirs.some((t) => t.id === i.id));
+  expect(item, "an open feed item that both e2e users can see").toBeTruthy();
+  const id = item?.id ?? "";
+  const suffix = info.project.name.replace(/[^a-z0-9]+/g, "-");
+  const tag = `e2e-${suffix}`.slice(0, 64);
+  const privateBody = `Private e2e note for ${suffix}`;
+  const sharedBody = `Shared e2e note for ${suffix}`;
+
+  if (!item?.signal) await page.locator("#tab-noise").click();
+  await page.locator(`[data-testid="feed-row"][data-id="${id}"] .ax-row__main`).click();
+  const detail = page.getByTestId("feed-detail");
+  await expect(detail).toHaveAttribute("data-id", id);
+  await expect(detail).not.toContainText("Saved in this browser only");
+  await expect(detail).not.toContainText("Mock session");
+
+  // Tag: stored by the API and removable by its author.
+  await detail.getByTestId("tag-input").fill(tag);
+  await detail.getByTestId("tag-input").press("Enter");
+  await expect(detail.getByRole("button", { name: `Remove tag ${tag}` })).toBeVisible();
+  await expect
+    .poll(async () => (((await call(page.request, bearer(), "GET", "/feed/annotations")).body.tags as TagView[]) ?? []).some((t) => t.tag.item.id === id && t.tag.tag === tag && t.by_me))
+    .toBe(true);
+
+  // Notes: one for the author only, one for everyone who can see the item.
+  const input = page.getByTestId("mention-input");
+  await input.fill(privateBody);
+  await input.press("Enter");
+  await expect(detail.getByTestId("note").filter({ hasText: privateBody }).last().getByTestId("note-visibility")).toHaveText("Only me");
+  await detail.getByTestId("note-visibility-select").selectOption("tenant");
+  await input.fill(sharedBody);
+  await input.press("Enter");
+  const shared = detail.getByTestId("note").filter({ hasText: sharedBody }).last();
+  await expect(shared.getByTestId("note-visibility")).toHaveText("Everyone who can see this item");
+  await expect(shared.getByTestId("note-author")).toHaveText("You");
+  await expect(shared.locator("time")).toBeVisible();
+  await expectAccessible(page, "home tags and notes");
+  await shot(page, info, "j5-16-home-tags-notes-light", detail);
+
+  // The second person: the tag is there but not theirs, the shared note is there, the private one never is.
+  const other = await call(page2.request, otherBearer(), "GET", "/feed/annotations");
+  expect(other.status, JSON.stringify(other.body)).toBe(200);
+  expect(((other.body.tags as TagView[]) ?? []).filter((t) => t.tag.item.id === id && t.tag.tag === tag).map((t) => t.by_me)).toEqual([false]);
+  expect(JSON.stringify(other.body)).toContain(sharedBody);
+  expect(JSON.stringify(other.body)).not.toContain(privateBody);
+  // Removing someone else's tag is answered like a missing one, and the tag stays.
+  expect((await call(page2.request, otherBearer(), "DELETE", `/feed/${id}/tags/${tag}`)).status).toBe(404);
+  // Their Home shows the tag without a remove button (when the item is still open in their own feed).
+  if (theirs.find((t) => t.id === id)?.status === "open") {
+    if (!item?.signal) await page2.locator("#tab-noise").click();
+    await page2.locator(`[data-testid="feed-row"][data-id="${id}"] .ax-row__main`).click();
+    const d2 = page2.getByTestId("feed-detail");
+    await expect(d2.getByText(`#${tag}`)).toBeVisible();
+    await expect(d2.getByRole("button", { name: `Remove tag ${tag}` })).toHaveCount(0);
+    await expect(d2.getByTestId("note").filter({ hasText: sharedBody }).last().getByTestId("note-author")).not.toHaveText("You");
+    await expect(d2).not.toContainText(privateBody);
+  }
+  await ctx2.close();
+
+  // Persisted: leaving Home and coming back reads both notes from the API again.
+  await clientNav(page, "/outcomes");
+  await clientNav(page, "/");
+  if (!item?.signal) await page.locator("#tab-noise").click();
+  await page.locator(`[data-testid="feed-row"][data-id="${id}"] .ax-row__main`).click();
+  await expect(detail.getByTestId("note").filter({ hasText: privateBody }).last()).toBeVisible();
+  await expect(detail.getByTestId("note").filter({ hasText: sharedBody }).last()).toBeVisible();
+  // The author removes their own tag.
+  await detail.getByRole("button", { name: `Remove tag ${tag}` }).click();
+  await expect(detail.getByText(`#${tag}`)).toHaveCount(0);
+  await expect
+    .poll(async () => (((await call(page.request, bearer(), "GET", "/feed/annotations")).body.tags as TagView[]) ?? []).some((t) => t.tag.item.id === id && t.tag.tag === tag))
+    .toBe(false);
+  expect(problems).toEqual([]);
+});
+
 test("analyst: Financial and Risk Intelligence on /api/v1/intelligence — formulas, labels, non-fact links apart, metrics", async ({ page }, info) => {
   test.setTimeout(120_000);
   const problems = watchPage(page);
@@ -381,5 +471,9 @@ test("restricted user: hidden insights, outcomes and drafts never appear (UI + J
   expect(((ins.body.items as Array<{ markings: string[] }>) ?? []).every((i) => !i.markings.includes("finance"))).toBe(true);
   const feed = await call(page.request, t, "GET", "/feed");
   expect(((feed.body.items as Array<{ markings?: string[] }>) ?? []).every((i) => !(i.markings ?? []).includes("finance"))).toBe(true);
+  // Feed annotations: another person's private note never reaches this user.
+  const ann = await call(page.request, t, "GET", "/feed/annotations");
+  expect([200, 403]).toContain(ann.status);
+  expect(JSON.stringify(ann.body)).not.toContain("Private e2e note");
   expect(problems).toEqual([]);
 });

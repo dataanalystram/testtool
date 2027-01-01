@@ -39,6 +39,8 @@ export interface ApiClient {
   post<T>(path: string, body: unknown, init?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<T>;
   /** PUT (idempotent replace / edit); carries an idempotency-key like every mutation. */
   put<T>(path: string, body: unknown, init?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<T>;
+  /** DELETE (no body); carries an idempotency-key like every mutation. */
+  del<T = void>(path: string, init?: { signal?: AbortSignal; idempotencyKey?: string }): Promise<T>;
   /** POST with a raw text body and explicit content type (e.g. application/yaml metric definitions). */
   postText<T>(path: string, body: string, contentType: string, init?: { signal?: AbortSignal }): Promise<T>;
 }
@@ -69,7 +71,7 @@ function defaultId(): string {
 export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = defaultId }: ApiClientOptions): ApiClient {
   const doFetch = fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
 
-  type Method = "GET" | "POST" | "PUT";
+  type Method = "GET" | "POST" | "PUT" | "DELETE";
   async function send<T>(method: Method, path: string, body: unknown, signal?: AbortSignal, idempotencyKey?: string, contentType?: string): Promise<T> {
     return (await sendMeta<T>(method, path, body, signal, idempotencyKey, contentType)).data;
   }
@@ -91,16 +93,15 @@ export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = de
     };
     const token = getAccessToken();
     if (token) headers.authorization = `Bearer ${token}`;
-    if (method !== "GET") {
-      headers["content-type"] = contentType ?? "application/json";
-      headers[IDEMPOTENCY_KEY_HEADER] = idempotencyKey ?? newId();
-    }
+    const hasBody = method === "POST" || method === "PUT";
+    if (method !== "GET") headers[IDEMPOTENCY_KEY_HEADER] = idempotencyKey ?? newId();
+    if (hasBody) headers["content-type"] = contentType ?? "application/json";
     const res = await doFetch(`${baseUrl}${path}`, {
       method,
       headers,
       credentials: "omit",
       signal,
-      body: method === "GET" ? undefined : contentType ? String(body) : JSON.stringify(body),
+      body: !hasBody ? undefined : contentType ? String(body) : JSON.stringify(body),
     });
     const rid = res.headers.get(REQUEST_ID_HEADER) ?? requestId;
     if (!res.ok) {
@@ -122,6 +123,7 @@ export function createApiClient({ baseUrl, getAccessToken, fetchImpl, newId = de
     getWithMeta: (path, init) => sendMeta("GET", path, undefined, init?.signal),
     post: (path, body, init) => send("POST", path, body, init?.signal, init?.idempotencyKey),
     put: (path, body, init) => send("PUT", path, body, init?.signal, init?.idempotencyKey),
+    del: (path, init) => send("DELETE", path, undefined, init?.signal, init?.idempotencyKey),
     postText: (path, body, contentType, init) => send("POST", path, body, init?.signal, undefined, contentType),
   };
 }

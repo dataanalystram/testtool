@@ -2,20 +2,22 @@ import { Icon, PageHeader, SplitPane, useContextMenu, type ContextMenuItem } fro
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useApi } from "@/api/ApiContext";
-import type { FeedItem, FeedPage, LinkRef } from "@/api/views";
+import type { FeedAnnotations, FeedItem, FeedNoteView, FeedPage, FeedTagView, LinkKind, LinkRef } from "@/api/views";
 import { Problem } from "@/live/common";
 import { defaultRemindAt } from "@/live/format";
 import { useAuth } from "@/auth/AuthContext";
 import { useActions, type Action } from "@/commands/CommandContext";
 import { AgentPanel } from "./AgentPanel";
-import { FeedDetail, type Note } from "./FeedDetail";
+import { FeedDetail, type DetailNote, type DetailTag, type NewNote } from "./FeedDetail";
 import { FeedList } from "./FeedList";
 import { counts, moveIndex, nextAfterRemoval, visibleItems, type FeedTab } from "./feedLogic";
 
 
 /**
- * Home: unified triage feed on the REAL `GET /api/v1/feed` (Signal / Noise decided by the server rule). The
- * dev-only mock session (VITE_AXIOM_MOCKS=1) serves the same shape from MSW and says so in a banner.
+ * Home: unified triage feed on the REAL `GET /api/v1/feed` (Signal / Noise decided by the server rule), with
+ * tags and notes on the REAL feed annotations API (`GET /feed/annotations`, `PUT|DELETE /feed/{id}/tags/{tag}`,
+ * `POST /feed/{id}/notes`). The dev-only mock session (VITE_AXIOM_MOCKS=1) serves the feed from MSW, keeps
+ * tags and notes in this tab only and says so on screen.
  */
 export function HomePage() {
   const { mock } = useAuth();
@@ -40,12 +42,35 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [agentOpen, setAgentOpen] = useState(false);
   const [mobileDetail, setMobileDetail] = useState(false);
-  const [notes, setNotes] = useState<Record<string, Note[]>>({});
+  // Mock session only: tags live on the cached mock feed and notes in this state; nothing is sent anywhere.
+  const [localNotes, setLocalNotes] = useState<Record<string, DetailNote[]>>({});
+  const annotations = useQuery({ queryKey: ["feed-annotations"], queryFn: ({ signal }) => api.listFeedAnnotations(signal), enabled: !mock });
   const [announce, setAnnounce] = useState("");
   const noteRef = useRef<HTMLInputElement>(null);
   const menu = useContextMenu();
 
-  const all = useMemo(() => feed.data?.items ?? [], [feed.data]);
+  const raw = useMemo(() => feed.data?.items ?? [], [feed.data]);
+  // People's tags per item (real session), so the tag filter and the rows include them.
+  const tagViews = useMemo(() => {
+    const m = new Map<string, FeedTagView[]>();
+    for (const t of annotations.data?.tags ?? []) m.set(t.tag.item.id, [...(m.get(t.tag.item.id) ?? []), t]);
+    return m;
+  }, [annotations.data]);
+  const noteViews = useMemo(() => {
+    const m = new Map<string, FeedNoteView[]>();
+    for (const n of annotations.data?.notes ?? []) m.set(n.note.item.id, [...(m.get(n.note.item.id) ?? []), n]);
+    return m;
+  }, [annotations.data]);
+  const all = useMemo(
+    () =>
+      mock
+        ? raw
+        : raw.map((i) => {
+            const extra = (tagViews.get(i.id) ?? []).map((t) => t.tag.tag).filter((t) => !i.tags.includes(t));
+            return extra.length ? { ...i, tags: [...i.tags, ...new Set(extra)] } : i;
+          }),
+    [mock, raw, tagViews],
+  );
   const list = useMemo(() => visibleItems(all, tab, tagFilter), [all, tab, tagFilter]);
   const n = counts(all);
   const index = list.findIndex((i) => i.id === selectedId);
@@ -118,8 +143,73 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
     setTab(t);
     setSelectedId(null);
   };
-  const addTag = (item: FeedItem, tag: string) => patch(item.id, (x) => (x.tags.includes(tag) ? x : { ...x, tags: [...x.tags, tag] }));
-  const removeTag = (item: FeedItem, tag: string) => patch(item.id, (x) => ({ ...x, tags: x.tags.filter((t) => t !== tag) }));
+  const setAnn = (f: (a: FeedAnnotations) => FeedAnnotations) => qc.setQueryData<FeedAnnotations>(["feed-annotations"], (old) => f(old ?? { tags: [], notes: [] }));
+  const sameTag = (a: FeedTagView, id: string, tag: string) => a.by_me && a.tag.item.id === id && a.tag.tag === tag;
+  const tagWrite = useMutation({
+    mutationFn: ({ id, tag, add }: { id: string; tag: string; add: boolean }) => (add ? api.addFeedTag(id, tag) : api.removeFeedTag(id, tag).then(() => undefined)),
+    onMutate: () => setFailure(null),
+    onSuccess: (view, { id, tag, add }) => {
+      setAnn((a) => ({ ...a, tags: [...a.tags.filter((t) => !sameTag(t, id, tag)), ...(add && view ? [view] : [])] }));
+      setAnnounce(add ? `Tag #${tag} saved` : `Tag #${tag} removed`);
+    },
+    onError: (e, { tag, add }) => {
+      setFailure(e);
+      setAnnounce(`${add ? "Adding" : "Removing"} tag #${tag} failed`);
+    },
+  });
+  const noteWrite = useMutation({
+    mutationFn: ({ id, note }: { id: string; note: NewNote }) =>
+      api.addFeedNote(id, {
+        body: note.text,
+        visibility: note.visibility,
+        mentions: note.links.filter((l) => note.text.includes(`@${l.label}`)).map((l) => ({ kind: l.kind, id: l.id })),
+      }),
+    onMutate: () => setFailure(null),
+    onSuccess: (view) => {
+      setAnn((a) => ({ ...a, notes: [...a.notes.filter((n) => n.note.id !== view.note.id), view] }));
+      setAnnounce(view.note.visibility === "private" ? "Note saved, only you can read it" : "Note saved for everyone who can see this item");
+    },
+    onError: (e) => {
+      setFailure(e);
+      setAnnounce("Saving the note failed");
+    },
+  });
+  const addTag = (item: FeedItem, tag: string) => {
+    if (mock) return patch(item.id, (x) => (x.tags.includes(tag) ? x : { ...x, tags: [...x.tags, tag] }));
+    if ((tagViews.get(item.id) ?? []).some((t) => sameTag(t, item.id, tag))) return;
+    tagWrite.mutate({ id: item.id, tag, add: true });
+  };
+  const removeTag = (item: FeedItem, tag: string) => {
+    if (mock) return patch(item.id, (x) => ({ ...x, tags: x.tags.filter((t) => t !== tag) }));
+    tagWrite.mutate({ id: item.id, tag, add: false });
+  };
+  const addNote = (item: FeedItem, note: NewNote) => {
+    if (mock) {
+      const local: DetailNote = { key: `local-${Date.now()}`, text: note.text, links: note.links, author: "", byMe: true, visibility: null, createdAt: null, hiddenLinks: 0 };
+      setLocalNotes((m) => ({ ...m, [item.id]: [...(m[item.id] ?? []), local] }));
+      return;
+    }
+    noteWrite.mutate({ id: item.id, note });
+  };
+  const detailTags = (item: FeedItem): DetailTag[] => {
+    if (mock) return item.tags.map((tag) => ({ tag, removable: true }));
+    const mine = new Set((tagViews.get(item.id) ?? []).filter((t) => t.by_me).map((t) => t.tag.tag));
+    return item.tags.map((tag) => ({ tag, removable: mine.has(tag) }));
+  };
+  const detailNotes = (item: FeedItem): DetailNote[] => {
+    if (mock) return localNotes[item.id] ?? [];
+    const preview = new Map(linkables.map((l) => [`${l.kind}:${l.id}`, l.preview]));
+    return (noteViews.get(item.id) ?? []).map(({ note, by_me, mentions }) => ({
+      key: note.id,
+      text: note.body,
+      links: mentions.flatMap((m) => ("restricted" in m ? [] : [{ kind: m.kind as LinkKind, id: m.id, label: m.label, preview: preview.get(`${m.kind}:${m.id}`) ?? "" }])),
+      author: note.author,
+      byMe: by_me,
+      visibility: note.visibility,
+      createdAt: note.created_at,
+      hiddenLinks: mentions.filter((m) => "restricted" in m).length,
+    }));
+  };
 
   const menuItems = (item: FeedItem): ContextMenuItem[] => [
     { id: "open", label: "Open", shortcut: "Enter", onSelect: () => select(item.id, true) },
@@ -198,6 +288,7 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
       </div>
       <div id="feed-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="ax-triage__panel">
         {failure ? <Problem error={failure} what="Feed update" /> : null}
+        {annotations.error ? <Problem error={annotations.error} what="Tags and notes" /> : null}
         {feed.isLoading ? (
           <p className="ax-muted">Loading feed…</p>
         ) : feed.error ? (
@@ -214,8 +305,9 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
                   <FeedDetail
                     item={selected}
                     linkables={linkables}
-                    notes={notes[selected.id] ?? []}
-                    onAddNote={(note) => setNotes((m) => ({ ...m, [selected.id]: [...(m[selected.id] ?? []), note] }))}
+                    tags={detailTags(selected)}
+                    notes={detailNotes(selected)}
+                    onAddNote={(note) => addNote(selected, note)}
                     onAddTag={(t) => addTag(selected, t)}
                     onRemoveTag={(t) => removeTag(selected, t)}
                     onDone={() => done(selected)}
@@ -224,7 +316,8 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
                     agentOpen={agentOpen}
                     onBack={() => setMobileDetail(false)}
                     noteRef={noteRef}
-                    localOnly={!mock}
+                    mockSession={mock}
+                    saving={tagWrite.isPending || noteWrite.isPending}
                   />
                   {agentOpen && <AgentPanel item={selected} mock={mock} onClose={() => setAgentOpen(false)} />}
                 </div>

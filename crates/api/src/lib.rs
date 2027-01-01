@@ -34,6 +34,7 @@ mod agents;
 mod assurance;
 mod automation;
 mod catalog;
+mod feed_annotations;
 mod intelligence;
 mod ontology;
 mod outcomes;
@@ -264,6 +265,7 @@ pub fn router(state: AppState) -> Router {
         .merge(catalog::routes())
         .merge(intelligence::routes())
         .merge(outcomes::routes())
+        .merge(feed_annotations::routes())
         .merge(agents::routes())
         .merge(assurance::routes())
         .merge(automation::routes())

@@ -69,6 +69,15 @@ main results.
 No main workflow failed, so nothing needed fixing on `main`. Secrets status (ledger unsigned,
 names guard unkeyed) and the dependency-graph 403 are owner settings: `docs/ops/REPO_SECRETS.md`.
 
+## M14 — enterprise frontend (Agent B, 2027-01-01)
+
+| Item | State |
+|---|---|
+| PR #31 `build/m14-frontend-a` | draft; merged main; one Playwright test red on phones (`ontology.spec.ts:143`, graph page side-scroll 434px vs 412px); every other job green on `f01afd3` (ci-stage-a push run hit the flaky `AG-PG-009-crash-recovery` backend test, which passed on the pull_request run of the same commit) |
+| PR #32 `build/m14-feed-tags-api` | draft; feed tags/notes API + migration `20270116000001` + Home wiring + e2e; merged main `c9055e7`; review request `docs/reviews/M14A_REVIEW_REQUEST.md`; not to merge before review |
+| UI inventory | `docs/milestones/M14_UI_INVENTORY.md`: 125 controls, 62 real+tested, 63 partial |
+| Next | find the graph phone overflow (scan pseudo-elements and text ranges), merge #31, then review and merge #32 |
+
 ## Workstream history (Phase 1)
 
 | WS | Owner | Branch | Commit | Milestone | CI (push on merge commit, else last PR-head run) | PR | Status |

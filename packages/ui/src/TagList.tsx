@@ -20,15 +20,19 @@ export interface TagListProps {
   active?: string | null;
   /** When given, each tag gets a remove button. */
   onRemove?: (tag: string) => void;
+  /** With `onRemove`: which tags get a remove button (default all), e.g. only the caller's own tags. */
+  canRemove?: (tag: string) => boolean;
   className?: string;
 }
 
-export function TagList({ tags, onSelect, active, onRemove, className }: TagListProps) {
+export function TagList({ tags, onSelect, active, onRemove, canRemove, className }: TagListProps) {
   if (tags.length === 0) return null;
   return (
     <ul className={cx("ax-tags", className)} aria-label="Tags">
-      {tags.map((t) => (
-        <li key={t} className={cx("ax-tag", onRemove && "ax-tag--removable")} data-tone={tagTone(t)}>
+      {tags.map((t) => {
+        const removable = !!onRemove && (canRemove ? canRemove(t) : true);
+        return (
+        <li key={t} className={cx("ax-tag", removable && "ax-tag--removable")} data-tone={tagTone(t)}>
           {onSelect ? (
             <button type="button" className="ax-tag__btn" aria-pressed={active === t} onClick={() => onSelect(t)}>
               #{t}
@@ -36,14 +40,15 @@ export function TagList({ tags, onSelect, active, onRemove, className }: TagList
           ) : (
             <span>#{t}</span>
           )}
-          {onRemove && (
+          {removable && onRemove && (
             <button type="button" className="ax-tag__remove" onClick={() => onRemove(t)}>
               <span aria-hidden="true">×</span>
               <span className="ax-visually-hidden">Remove tag {t}</span>
             </button>
           )}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }
