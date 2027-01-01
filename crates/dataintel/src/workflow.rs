@@ -127,8 +127,8 @@ pub fn transition(from: MappingStatus, action: MappingAction, actor: Actor<'_>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use MappingAction::*;
-    use MappingStatus::*;
+    use super::MappingAction::*;
+    use super::MappingStatus::*;
 
     const AUTHOR: Actor<'static> = Actor { id: "ana", human: true, steward: false };
     const STEWARD: Actor<'static> = Actor { id: "sid", human: true, steward: true };
