@@ -212,7 +212,7 @@ tip in a normal commit. Do not rewrite history without the owner's explicit auth
 | `deny.toml` `[advisories].ignore` + `.cargo/audit.toml` | 1: `RUSTSEC-2026-0543` (chrono unmaintained, not a vulnerability), review by **2027-02-28**, tracked as OI-3 | **yes** | `tools/ci/check_exceptions.sh`, run in ci-stage-a `supply-chain` (`ci.yml` line ~148): fails after the date, and fails if any ignore is not listed with a date |
 | `deployment/docker/trivyignore-distroless.yaml` | 0 (`vulnerabilities: []`) | **yes** (by trivy) | entries must carry `expired_at`; trivy re-reports expired entries and the deploy-m8 image scan fails |
 | npm (`npm audit --audit-level=high`) | 0 exceptions | n/a | no exception mechanism in use; any high/critical fails the frontend job |
-| checkov inline `#checkov:skip` (OpenTofu) | 8 design justifications (key-policy resource, DR replication per tenant, log-sink versioning, …) | **no** | these are permanent, reviewed design decisions, not vulnerability waivers; review them in the quarterly access review. Follow-up: add a dated register if any becomes a risk acceptance |
+| checkov inline `#checkov:skip` (OpenTofu) | 10 inline justifications (key-policy resource, DR replication per tenant, log-sink versioning, …) | **no** | these are permanent, reviewed design decisions, not vulnerability waivers; review them in the quarterly access review. Follow-up: add a dated register if any becomes a risk acceptance |
 | `.gitleaksignore` / `.gitleaks.toml` allowlist | fingerprints of synthetic test fixtures | **no** | allowlist entries must point at synthetic values only; reviewed in PRs |
 
 Action for the chrono exception: it fails CI from **2027-03-01** unless the migration (OI-3) lands
