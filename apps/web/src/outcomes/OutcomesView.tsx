@@ -2,8 +2,8 @@ import { Badge, Button, Card, DataTable, type BadgeTone } from "@axiom/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLiveApi, type ContractVersion, type LedgerEntry, type OutcomeReport, type OutcomeVersion } from "@/api/live";
-import { LabelBadge, Markings, Problem } from "@/live/common";
-import { bucketRows, formatDecimal, statusText, type BucketRow } from "@/live/format";
+import { LabelBadge, Markings, Money, Problem, When } from "@/live/common";
+import { absoluteTime, bucketRows, displayName, formatDecimal, formatMinor, statusText, type BucketRow } from "@/live/format";
 import { Loading } from "@/ontology/common";
 import { useMfa } from "@/agents/DraftReview";
 
@@ -40,8 +40,8 @@ function OutcomeDetail({ name }: { name: string }) {
   const a = r.attribution;
   const s = r.outcome.spec;
   return (
-    <article className="ax-detail" data-testid="outcome-detail" aria-label={`Outcome ${s.title}`}>
-      <h3 className="ax-detail__title">{s.title}</h3>
+    <article className="ax-detail" data-testid="outcome-detail" aria-label={`Outcome ${displayName(s.title)}`}>
+      <h3 className="ax-detail__title">{displayName(s.title)}</h3>
       <div className="ax-inline">
         <span data-testid="outcome-status" data-status={p.status}>
           <Badge tone={STATUS_TONE[p.status] ?? "neutral"}>{statusText(p.status)}</Badge>
@@ -52,25 +52,25 @@ function OutcomeDetail({ name }: { name: string }) {
       <dl className="ax-dl ax-small">
         <dt>KPI</dt>
         <dd>
-          <code>
-            {s.kpi.metric} v{s.kpi.metric_version} · {s.kpi.measure}
-          </code>
+          <code>{s.kpi.metric}</code>
+          <span className="ax-muted">v{s.kpi.metric_version}</span>
+          <code>{s.kpi.measure}</code>
         </dd>
         <dt>Direction</dt>
         <dd>{s.direction}</dd>
         <dt>Baseline</dt>
         <dd>
-          {formatDecimal(p.baseline.value)} {s.unit} <LabelBadge label={p.baseline.label} />
+          <UnitValue v={p.baseline.value} unit={s.unit} /> <LabelBadge label={p.baseline.label} />
         </dd>
         <dt>Target</dt>
         <dd>
-          {formatDecimal(p.target)} {s.unit} by {p.target_by}
+          <UnitValue v={p.target} unit={s.unit} /> <span className="ax-muted">by {absoluteTime(p.target_by)}</span>
         </dd>
         <dt>Latest</dt>
         <dd data-testid="outcome-latest">
           {p.latest ? (
             <>
-              {formatDecimal(p.latest.value)} {s.unit} <LabelBadge label={p.latest.label} /> {new Date(p.latest.observed_at).toLocaleString()}
+              <UnitValue v={p.latest.value} unit={s.unit} /> <LabelBadge label={p.latest.label} /> <When iso={p.latest.observed_at} />
               {p.latest.complete ? "" : " (incomplete inputs)"}
             </>
           ) : (
@@ -83,7 +83,8 @@ function OutcomeDetail({ name }: { name: string }) {
         </dd>
         <dt>Activities</dt>
         <dd>
-          {p.actions_completed} completed, {p.actions_failed} failed (activities never change the status by themselves)
+          {p.actions_completed} completed, {p.actions_failed} failed
+          <span className="ax-muted">Activities alone never change the status.</span>
         </dd>
       </dl>
       {p.reasons.length > 0 && (
@@ -95,21 +96,21 @@ function OutcomeDetail({ name }: { name: string }) {
       )}
       <section className="ax-detail__section" data-testid="attribution" aria-label="Attribution">
         <h4 className="ax-detail__h">
-          Attribution <span className="ax-muted">({statusText(a.method)}, confidence {a.confidence})</span>
+          Attribution <span className="ax-detail__hnote">{statusText(a.method)}, {a.confidence} confidence</span>
         </h4>
         <dl className="ax-dl ax-small">
           <dt>Measured improvement</dt>
           <dd>
-            {formatDecimal(a.measured_improvement)} <LabelBadge label={a.measured_label} />
+            {a.measured_improvement === null || a.measured_improvement === undefined ? <span className="ax-muted">Not measured yet</span> : <>{formatDecimal(a.measured_improvement)} <LabelBadge label={a.measured_label} /></>}
           </dd>
           <dt>Attributed to actions</dt>
           <dd data-testid="attributed">
-            {formatDecimal(a.attributed_improvement)} <LabelBadge label={a.attributed_label} />
+            {a.attributed_improvement === null || a.attributed_improvement === undefined ? <span className="ax-muted">Not attributed yet</span> : <>{formatDecimal(a.attributed_improvement)} <LabelBadge label={a.attributed_label} /></>}
           </dd>
           <dt>Window</dt>
           <dd>{a.window_days} days</dd>
         </dl>
-        <p className="ax-small ax-muted">An attribution is a causal claim: at best Inferred, never Fact.</p>
+        <p className="ax-small ax-muted">An attribution is a causal claim, so it is at best inferred, never fact.</p>
         {a.caveats.length > 0 && (
           <div data-testid="caveats">
             <p className="ax-small">
@@ -140,7 +141,7 @@ function LedgerTotals() {
   const l = useQuery({ queryKey: ["outcomes", "ledger"], queryFn: ({ signal }) => live.ledger(undefined, signal), retry: false });
   const rows = bucketRows(t.data?.totals);
   return (
-    <Card title="Value ledger" actions={<Badge tone="info">append-only</Badge>}>
+    <Card title="Value ledger" actions={<span className="ax-muted ax-small">Append-only</span>}>
       {t.error ? <Problem error={t.error} what="Ledger totals" /> : null}
       <div data-testid="ledger-totals">
         <DataTable
@@ -170,7 +171,7 @@ function LedgerTotals() {
             { key: "o", header: "Outcome", render: (e) => e.outcome },
             { key: "a", header: "Amount", render: (e) => `${e.currency} ${formatDecimal(e.amount)}` },
             { key: "l", header: "Label", render: (e) => <LabelBadge label={e.label} /> },
-            { key: "c", header: "Certified", render: (e) => (e.certified ? <Badge tone="success">certified</Badge> : <Badge>not certified</Badge>) },
+            { key: "c", header: "Certified", render: (e) => (e.certified ? <Badge tone="success">Certified</Badge> : <Badge>Not certified</Badge>) },
           ]}
         />
       )}
@@ -185,14 +186,33 @@ function ContractRow({ c }: { c: ContractVersion }) {
   return (
     <div className="ax-stack ax-small" data-testid="contract-row" data-approved={c.approved ? "true" : "false"}>
       <div className="ax-inline">
-        <strong>{c.spec.title ?? c.name}</strong> v{c.version}
-        {c.approved ? <Badge tone="success">approved — binding</Badge> : <Badge tone="warning">awaiting finance approval — not binding</Badge>}
+        <strong>{displayName(c.spec.title ?? c.name)}</strong> <span className="ax-muted">v{c.version}</span>
+        {c.approved ? <Badge tone="success">Approved, binding</Badge> : <Badge tone="warning">Awaiting finance approval, not binding</Badge>}
       </div>
-      <span>
-        Outcome <code>{c.spec.outcome}</code> v{c.spec.outcome_version} · {c.spec.currency}
-        {c.spec.cap ? ` · cap ${formatDecimal(c.spec.cap)}` : ""}
-        {c.spec.billing_period ? ` · billing ${c.spec.billing_period.start} → ${c.spec.billing_period.end}` : ""}
-      </span>
+      <dl className="ax-dl ax-small">
+        <dt>Outcome</dt>
+        <dd>
+          <code>{c.spec.outcome}</code> <span className="ax-muted">v{c.spec.outcome_version}</span>
+        </dd>
+        <dt>Currency</dt>
+        <dd>{c.spec.currency}</dd>
+        {c.spec.cap ? (
+          <>
+            <dt>Cap</dt>
+            <dd>
+              <span className="ax-ccy">{c.spec.currency}</span> {formatDecimal(c.spec.cap)}
+            </dd>
+          </>
+        ) : null}
+        {c.spec.billing_period ? (
+          <>
+            <dt>Billing period</dt>
+            <dd>
+              {absoluteTime(c.spec.billing_period.start)} to {absoluteTime(c.spec.billing_period.end)}
+            </dd>
+          </>
+        ) : null}
+      </dl>
       {!c.approved && (
         <div className="ax-inline">
           <Button size="sm" onClick={() => approve.mutate()} disabled={approve.isPending} data-testid="contract-approve">
@@ -205,6 +225,17 @@ function ContractRow({ c }: { c: ContractVersion }) {
       )}
       {approve.error ? <Problem error={approve.error} what="Contract approval" /> : null}
     </div>
+  );
+}
+
+/** A KPI value in its unit: "<CCY>_minor" units render as exact money (integer minor units); others as decimal + unit. */
+function UnitValue({ v, unit }: { v: string | null | undefined; unit: string }) {
+  const m = /^([A-Z]{3})_minor$/.exec(unit);
+  if (m && v !== null && v !== undefined && /^-?\d+(?:\.0+)?$/.test(v.trim())) return <Money text={formatMinor(Number(v.trim().split(".")[0]), m[1] ?? "")} />;
+  return (
+    <span className="ax-num">
+      {formatDecimal(v)} <span className="ax-ccy">{unit}</span>
+    </span>
   );
 }
 
@@ -234,14 +265,12 @@ export function OutcomesView() {
                   <li key={o.id} className={o.name === current ? "ax-row is-selected" : "ax-row"}>
                     <button type="button" className="ax-row__main" onClick={() => setOpen(o.name)} aria-current={o.name === current ? "true" : undefined} data-testid="outcome-row">
                       <span className="ax-row__top">
-                        <span className="ax-row__title">{o.spec.title}</span>
+                        <span className="ax-row__title">{displayName(o.spec.title)}</span>
                       </span>
                       <span className="ax-row__meta">
                         <code>{o.name}</code>
-                        <span aria-hidden="true">·</span>
                         <span>v{o.version}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{o.spec.direction}</span>
+                        <span>{o.spec.direction === "decrease" ? "Lower is better" : o.spec.direction === "increase" ? "Higher is better" : o.spec.direction}</span>
                       </span>
                     </button>
                   </li>
