@@ -35,6 +35,7 @@ members = [
     "crates/reconcile",
     "crates/reconcile-store-pg",
     "crates/dataintel",
+    "crates/dataintel-store-pg",
     "crates/server",
     "tests/recovery",
     "tests/cloud-e2e",
@@ -82,6 +83,7 @@ axiom-automation-store-pg = { path = "crates/automation-store-pg" }
 axiom-reconcile = { path = "crates/reconcile" }
 axiom-reconcile-store-pg = { path = "crates/reconcile-store-pg" }
 axiom-dataintel = { path = "crates/dataintel" }
+axiom-dataintel-store-pg = { path = "crates/dataintel-store-pg" }
 axiom-connector-sdk = { path = "crates/connector-sdk" }
 
 # external (versions resolved and locked in Cargo.lock; see docs/TECH_STACK.md)
