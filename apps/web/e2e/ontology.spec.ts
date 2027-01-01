@@ -10,7 +10,8 @@ test.describe.configure({ mode: "serial" });
 
 const API = "/api/v1";
 /** The customer (not the organisation of the same name): option text is "<title><type label>". */
-const CUSTOMER_N = /Customer November \(synthetic\)\s*Customer\b/;
+// Display names drop the "(synthetic)" suffix (design system §7); the data still carries it.
+const CUSTOMER_N = /Customer November(?: \(synthetic\))?\s*Customer\b/;
 let invoiceId = "";
 
 /** Collect JSON bodies of the app's own API responses (what the browser actually received). */
@@ -161,6 +162,9 @@ test("analyst: knowledge graph opens one hop, expands, caps expand-all, shows li
   await expect(page.getByTestId("edge-details")).toContainText("ticket_affects");
   await expect(page.getByTestId("graph-side")).toContainText("Inferred");
   await expectReadableLabels(page);
+  // Run axe from a fixed scroll position: after the edge row takes focus the page can stop with a node
+  // row half under the sticky 44px top bar, and axe target-size counts only the unobscured area.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(500);
   await expectAccessible(page, "knowledge graph");
   await snap(page, info, "ont-05-graph-light");

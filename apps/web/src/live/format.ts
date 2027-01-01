@@ -87,6 +87,67 @@ export function compactJson(v: unknown, max = 4000): string {
   return s.length > max ? `${s.slice(0, max)}\n… (truncated)` : s;
 }
 
+/** Machine status -> sentence case ("pending_approval" -> "Pending approval"). */
 export function statusText(s: string): string {
-  return s.replace(/_/g, " ");
+  const t = s.replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Feed source without the module prefix the row already implies ("Intelligence: F-RISK-RENEWAL v1" -> "F-RISK-RENEWAL v1"). */
+export function displaySource(s: string): string {
+  return s.replace(/^(Intelligence|Outcomes|Agents):\s*/, "");
+}
+
+/** Summary text without the trailing "[DERIVED]" label the certainty mark already shows. */
+export function displaySummary(s: string): string {
+  return s.replace(/\s*\[(FACT|DERIVED|INFERRED|PREDICTED)\]\s*$/, "");
+}
+
+/** The synthetic dataset suffix is stated once in the top bar, never repeated in every name. */
+export function displayName(s: string | null | undefined): string {
+  if (!s) return "";
+  return s.replace(/\s*\(synthetic\)/gi, "").trim() || s;
+}
+
+/** True when an instant is exactly midnight UTC (the API's way of saying "a date, not a time"). */
+function isDateOnly(iso: string, d: Date): boolean {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return true;
+  return /T00:00:00(?:\.0+)?(?:Z|[+-]00:?00)$/.test(iso) && d.getUTCHours() === 0 && d.getUTCMinutes() === 0;
+}
+
+/** Absolute, locale-formatted time for titles and tooltips ("31 Dec 2026, 20:28"); date only for date-only instants. */
+export function absoluteTime(iso: string | null | undefined, locale?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return isDateOnly(iso, d)
+    ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(d)
+    : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(d);
+}
+
+/**
+ * Relative time for lists ("just now", "5 min ago", "3 hr ago", "yesterday", "31 Dec"). Date-only instants
+ * show the date. Dates more than 6 days away show the short date (with the year when it differs from now).
+ */
+export function relativeTime(iso: string | null | undefined, now: Date = new Date(), locale?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const shortDate = (utc: boolean) =>
+    new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}), ...(utc ? { timeZone: "UTC" } : {}) }).format(d);
+  if (isDateOnly(iso, d)) return shortDate(true);
+  const sec = Math.round((d.getTime() - now.getTime()) / 1000);
+  const abs = Math.abs(sec);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" });
+  if (abs < 45) return rtf.format(0, "second");
+  if (abs < 3600) return rtf.format(Math.round(sec / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(sec / 3600), "hour");
+  if (abs < 7 * 86400) return rtf.format(Math.round(sec / 86400), "day");
+  return shortDate(false);
+}
+
+/** First `n` characters of an id (UUIDs, tenant ids, run ids) for display; the full value goes in the title. */
+export function shortId(id: string | null | undefined, n = 8): string {
+  if (!id) return "—";
+  return id.length <= n + 1 ? id : id.slice(0, n);
 }

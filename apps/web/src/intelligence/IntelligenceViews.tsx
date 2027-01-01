@@ -1,12 +1,10 @@
-import { Badge, Card, DataTable, type BadgeTone } from "@axiom/ui";
+import { Badge, Card, DataTable } from "@axiom/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLiveApi, type ConcentrationByCurrency, type CustomerExposure, type ExpansionSignal, type Formula, type Insight, type MarginRisk, type MetricSummary, type RenewalRisk } from "@/api/live";
-import { ExplanationBlock, LabelBadge, Markings, MoneyCell, NonFactLinks, Problem } from "@/live/common";
-import { basisPoints, formatMinor, moneyList } from "@/live/format";
+import { ExplanationBlock, LabelBadge, Markings, Money, MoneyCell, NonFactLinks, Problem } from "@/live/common";
+import { absoluteTime, basisPoints, displayName, formatMinor, moneyList, statusText } from "@/live/format";
 import { Loading } from "@/ontology/common";
-
-const SEV_TONE: Record<string, BadgeTone> = { high: "danger", medium: "warning", low: "info" };
 
 function useAnalysis() {
   const live = useLiveApi();
@@ -15,11 +13,23 @@ function useAnalysis() {
 
 export function LabelLegend() {
   return (
-    <p className="ax-small ax-muted" data-testid="label-legend">
-      <LabelBadge label="FACT" /> a source value · <LabelBadge label="DERIVED" /> a deterministic formula over facts · <LabelBadge label="INFERRED" /> a rule
-      whose premise is a judgement · <LabelBadge label="PREDICTED" /> model output. Only Fact and Derived values feed fact-based totals; the rest is shown
-      separately.
-    </p>
+    <div className="ax-certlegend" data-testid="label-legend">
+      <ul aria-label="What the certainty marks mean">
+        <li>
+          <LabelBadge label="FACT" /> <span>source value</span>
+        </li>
+        <li>
+          <LabelBadge label="DERIVED" /> <span>formula over facts</span>
+        </li>
+        <li>
+          <LabelBadge label="INFERRED" /> <span>rule with a judgement</span>
+        </li>
+        <li>
+          <LabelBadge label="PREDICTED" /> <span>model output</span>
+        </li>
+      </ul>
+      <p>Only fact and derived values feed totals. Inferred and predicted values are shown beside them, never added.</p>
+    </div>
   );
 }
 
@@ -30,7 +40,7 @@ function Visibility() {
   if (!q.data) return null;
   const v = q.data.q5_visibility;
   return (
-    <Card title="What these numbers are computed from" actions={<Badge tone="info">Security-trimmed by the API</Badge>}>
+    <Card title="What these numbers are computed from" actions={<span className="ax-muted ax-small">Trimmed by the API to your access</span>}>
       <dl className="ax-dl ax-small" data-testid="intel-visibility">
         <dt>Objects considered</dt>
         <dd>{v.objects_considered}</dd>
@@ -54,10 +64,10 @@ function ExposureTable({ rows }: { rows: CustomerExposure[] }) {
         rowKey={(r: CustomerExposure) => r.customer_id}
         rows={rows}
         columns={[
-          { key: "c", header: "Customer", render: (r) => <span data-testid="intel-customer">{r.customer}</span> },
+          { key: "c", header: "Customer", render: (r) => <span data-testid="intel-customer">{displayName(r.customer)}</span> },
           {
             key: "o",
-            header: "Overdue (F-EXP-OVERDUE)",
+            header: "Overdue",
             render: (r) => (
               <span className="ax-inline">
                 <MoneyCell m={r.overdue.value} testId="intel-overdue" /> <LabelBadge label={r.overdue.label} />
@@ -66,7 +76,7 @@ function ExposureTable({ rows }: { rows: CustomerExposure[] }) {
           },
           {
             key: "r",
-            header: "Contract value at risk (F-EXP-CVAR)",
+            header: "Contract value at risk",
             render: (r) => (
               <span className="ax-inline">
                 <MoneyCell m={r.contract_value_at_risk.value} testId="intel-at-risk" /> <LabelBadge label={r.contract_value_at_risk.label} />
@@ -96,13 +106,13 @@ function Concentration({ rows, note }: { rows: ConcentrationByCurrency[]; note: 
   return (
     <div data-testid="intel-concentration">
       <DataTable
-        caption="Revenue concentration per currency (F-REV-CONC, no FX conversion)"
+        caption="Revenue concentration by currency"
         rowKey={(r: ConcentrationByCurrency) => r.currency}
         rows={rows}
         columns={[
           { key: "c", header: "Currency", render: (r) => r.currency },
-          { key: "t", header: "Visible ARR", render: (r) => formatMinor(r.total_arr_minor, r.currency) },
-          { key: "s", header: "Top customer share", render: (r) => `${basisPoints(r.top_share_bp)} (${r.top_customer})` },
+          { key: "t", header: "Visible ARR", render: (r) => <Money text={formatMinor(r.total_arr_minor, r.currency)} /> },
+          { key: "s", header: "Top customer share", render: (r) => `${basisPoints(r.top_share_bp)}, ${displayName(r.top_customer)}` },
           { key: "h", header: "HHI", render: (r) => basisPoints(r.hhi_bp) },
           { key: "l", header: "Label", render: (r) => <LabelBadge label={r.label} /> },
           { key: "x", header: "Explanation", render: (r) => <ExplanationBlock e={r.explanation} summary="Formula" /> },
@@ -116,13 +126,13 @@ function Concentration({ rows, note }: { rows: ConcentrationByCurrency[]; note: 
 function Margin({ rows }: { rows: MarginRisk[] }) {
   return (
     <DataTable
-      caption="Margin at risk per contract (F-RISK-MARGIN)"
+      caption="Margin at risk by contract"
       rowKey={(r: MarginRisk) => r.contract_id}
       rows={rows}
       columns={[
-        { key: "c", header: "Contract", render: (r) => `${r.contract} · ${r.customer}` },
+        { key: "c", header: "Contract", render: (r) => `${displayName(r.contract)}, ${displayName(r.customer)}` },
         { key: "p", header: "Overrun", render: (r) => `${r.overrun_pct}%` },
-        { key: "a", header: "Margin at risk", render: (r) => formatMinor(r.margin_at_risk_minor, r.currency) },
+        { key: "a", header: "Margin at risk", render: (r) => <Money text={formatMinor(r.margin_at_risk_minor, r.currency)} /> },
         { key: "l", header: "Label", render: (r) => <LabelBadge label={r.label} /> },
         {
           key: "x",
@@ -150,7 +160,7 @@ export function FormulaRegistry() {
           <li key={f.id} data-testid="formula" data-formula={f.id}>
             <details>
               <summary>
-                <code>{f.id}</code> v{f.version} — {f.title} <LabelBadge label={f.label} />
+                <span className="ax-formula__title">{f.title}</span> <code>{f.id}</code> <span className="ax-muted">v{f.version}</span> <LabelBadge label={f.label} />
               </summary>
               <p className="ax-small">{f.definition}</p>
             </details>
@@ -165,7 +175,7 @@ export function MetricsList() {
   const live = useLiveApi();
   const q = useQuery({ queryKey: ["intel", "metrics"], queryFn: ({ signal }) => live.metrics(signal), retry: false });
   return (
-    <Card title="Metric definitions" actions={<Badge tone="info">axiom.metric/v1</Badge>}>
+    <Card title="Metric definitions" actions={<code className="ax-muted">axiom.metric/v1</code>}>
       {q.error ? <Problem error={q.error} what="Metrics" /> : null}
       {q.data && (
         <div data-testid="metric-list">
@@ -205,14 +215,14 @@ export function FinancialIntelligence() {
   const an = a.data?.analysis;
   return (
     <div className="ax-stack" data-testid="intel-financial" data-real="true">
-      <LabelLegend />
       {a.isLoading && <Loading label="Computing over what you can see" />}
       {a.error ? <Problem error={a.error} what="Analysis" /> : null}
       {an && (
         <>
           <p className="ax-small ax-muted" data-testid="intel-asof">
-            As of {an.as_of} · {an.objects_considered} visible objects considered{an.synthetic_data ? " · synthetic data" : ""}
+            Computed <time dateTime={an.as_of}>{absoluteTime(an.as_of)}</time> over {an.objects_considered} objects visible to you
           </p>
+          <LabelLegend />
           <ExposureTable rows={an.exposure} />
           <Concentration rows={an.concentration.by_currency} note={an.concentration.note} />
           <Margin rows={an.margin} />
@@ -232,21 +242,18 @@ function InsightRow({ i, onOpen, active }: { i: Insight; onOpen: () => void; act
   return (
     <li className={active ? "ax-row is-selected" : "ax-row"} data-testid="insight-row" data-kind={i.kind} data-label={i.label}>
       <button type="button" className="ax-row__main" onClick={onOpen} aria-current={active ? "true" : undefined}>
-        <span className="ax-row__top">
-          <Badge tone={i.kind === "risk" ? (SEV_TONE[i.severity] ?? "neutral") : "success"}>{i.kind === "risk" ? `risk · ${i.severity}` : "opportunity"}</Badge>
-          <span className="ax-row__title">{i.title}</span>
-        </span>
-        <span className="ax-row__meta">
-          <span>{i.subject.name}</span>
-          <span aria-hidden="true">·</span>
-          <span>{i.formula_id}</span>
-          {amounts.length > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{amounts.join(" · ")}</span>
-            </>
-          )}
-          {i.score !== undefined && <span>score {i.score}</span>}
+        <span className={`ax-kind ax-kind--${i.kind === "risk" ? "risk" : "agent_draft"}`} aria-hidden="true" />
+        <span className="ax-row__body">
+          <span className="ax-row__top">
+            <span className="ax-row__title">{displayName(i.title)}</span>
+            {amounts.length > 0 && <Money text={amounts[0] ?? ""} />}
+          </span>
+          <span className="ax-row__meta">
+            <span className={i.kind === "risk" ? "ax-row__kindtxt ax-row__kindtxt--risk" : "ax-row__kindtxt"}>{i.kind === "risk" ? statusText(`${i.severity} risk`) : "Opportunity"}</span>
+            <span className="ax-row__source">{displayName(i.subject.name)}</span>
+            <code className="ax-row__source">{i.formula_id}</code>
+            {i.score !== undefined && <span>score {i.score}</span>}
+          </span>
         </span>
       </button>
       <div className="ax-row__actions">
@@ -265,7 +272,7 @@ function CustomerPanel({ id }: { id: string }) {
   if (!c) return null;
   return (
     <article className="ax-detail" data-testid="intel-customer-panel" aria-label={`Intelligence for ${c.customer}`}>
-      <h3 className="ax-detail__title">{c.customer}</h3>
+      <h3 className="ax-detail__title">{displayName(c.customer)}</h3>
       {c.renewal && (
         <section className="ax-detail__section">
           <h4 className="ax-detail__h">
@@ -302,8 +309,13 @@ function CustomerPanel({ id }: { id: string }) {
         <section className="ax-detail__section">
           <h4 className="ax-detail__h">Exposure</h4>
           <p className="ax-small">
-            Overdue <MoneyCell m={c.exposure.overdue.value} /> <LabelBadge label={c.exposure.overdue.label} /> · at risk <MoneyCell m={c.exposure.contract_value_at_risk.value} />{" "}
-            <LabelBadge label={c.exposure.contract_value_at_risk.label} />
+            <span className="ax-inline">
+              Overdue <MoneyCell m={c.exposure.overdue.value} /> <LabelBadge label={c.exposure.overdue.label} />
+            </span>
+            <br />
+            <span className="ax-inline">
+              At risk <MoneyCell m={c.exposure.contract_value_at_risk.value} /> <LabelBadge label={c.exposure.contract_value_at_risk.label} />
+            </span>
           </p>
           <NonFactLinks links={c.exposure.non_fact_links} />
         </section>
@@ -314,7 +326,7 @@ function CustomerPanel({ id }: { id: string }) {
             Expansion signal <LabelBadge label={c.expansion.label} />
           </h4>
           <p className="ax-small">
-            Utilisation {basisPoints(c.expansion.utilisation_bp)} · health {c.expansion.health_score}
+            Utilisation {basisPoints(c.expansion.utilisation_bp)}, health score {c.expansion.health_score}
           </p>
         </section>
       )}

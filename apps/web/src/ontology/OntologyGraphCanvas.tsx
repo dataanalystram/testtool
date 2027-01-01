@@ -1,5 +1,6 @@
 import cytoscape, { type ConcentricLayoutOptions, type Core, type ElementDefinition, type NodeSingular } from "cytoscape";
 import { useEffect, useRef, useState } from "react";
+import { displayName } from "@/live/format";
 import { labelFontFor, shortLabel } from "./graphLabels";
 
 export interface CanvasNode {
@@ -17,8 +18,9 @@ export interface CanvasEdge {
   assertion: "fact" | "inferred" | "predicted";
 }
 
-const PALETTE_LIGHT = ["#1f4f8f", "#1d6b45", "#8a4b08", "#6d2463", "#3b3592", "#145656", "#7a1f1f", "#4a5666", "#5a4a12", "#174a5a", "#4b2a7a"];
-const PALETTE_DARK = ["#7fb0ff", "#6fd39b", "#f2b866", "#ef9fe2", "#b3adff", "#79d6d6", "#ff9e9e", "#b9c5d3", "#e0cf7a", "#86cfe6", "#c9a8ff"];
+/** Object-type hues: muted, near-equal lightness, derived from the Axiom palette (design system §2). */
+const PALETTE_LIGHT = ["#2f7466", "#5b6f86", "#8c6a2f", "#7a5a78", "#4f6b3e", "#6a6258", "#3f6f80", "#85584a"];
+const PALETTE_DARK = ["#6cc3b0", "#9db1c8", "#d4ad6a", "#c19bbf", "#9fbf8a", "#b3aa9e", "#86bccc", "#cf9e8f"];
 
 /**
  * Cytoscape.js canvas for the knowledge graph. Layout: concentric rings by hop distance from the focus,
@@ -57,12 +59,15 @@ export function OntologyGraphCanvas({
 
   useEffect(() => {
     if (!host.current) return;
-    const fg = dark ? "#e7edf4" : "#17202b";
-    const bg = dark ? "#161d26" : "#ffffff";
+    const fg = dark ? "#e3e8e5" : "#1b2320";
+    const muted = dark ? "#9da9a3" : "#56615c";
+    const ochre = dark ? "#e3ae5c" : "#8a5a0b";
+    const accent = dark ? "#6cc3b0" : "#1d6b5f";
+    const bg = dark ? "#1a2220" : "#ffffff";
     const palette = dark ? PALETTE_DARK : PALETTE_LIGHT;
     const color = (t: string) => palette[Math.max(0, types.indexOf(t)) % palette.length] ?? palette[0];
     const elements: ElementDefinition[] = [
-      ...nodes.map((n) => ({ data: { id: n.id, label: n.label, short: shortLabel(n.label), hop: n.hop, color: color(n.typeKey) }, classes: n.focus ? "focus" : "" })),
+      ...nodes.map((n) => ({ data: { id: n.id, label: displayName(n.label), short: shortLabel(displayName(n.label)), hop: n.hop, color: color(n.typeKey) }, classes: n.focus ? "focus" : "" })),
       ...edges.map((e) => ({ data: { id: e.id, source: e.source, target: e.target, label: e.label }, classes: e.assertion })),
     ];
     const maxHop = nodes.reduce((m, n) => Math.max(m, n.hop), 0);
@@ -93,36 +98,39 @@ export function OntologyGraphCanvas({
             "text-wrap": "wrap",
             "text-max-width": "120px",
             "font-size": 13,
-            "font-family": "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+            "font-family": "Public Sans, ui-sans-serif, Segoe UI, Arial, sans-serif",
+            "font-weight": 500,
             color: fg,
             "text-valign": "bottom",
             "text-halign": "center",
             "text-margin-y": 6,
             "text-background-color": bg,
-            "text-background-opacity": 0.92,
-            "text-background-padding": "3px",
+            "text-background-opacity": 0.9,
+            "text-background-padding": "2px",
             "text-background-shape": "roundrectangle",
             "background-color": "data(color)",
             "border-width": 2,
             "border-color": bg,
-            width: 26,
-            height: 26,
+            width: 18,
+            height: 18,
           },
         },
-        { selector: "node.focus", style: { width: 36, height: 36, "border-width": 4, "border-color": fg, "font-weight": "bold" } },
-        { selector: "node:selected", style: { "border-width": 4, "border-color": dark ? "#9cc2ff" : "#0b5fff" } },
+        { selector: "node.focus", style: { width: 26, height: 26, "background-color": fg, "border-width": 3, "border-color": accent, "font-weight": 650 } },
+        { selector: "node:selected", style: { "border-width": 3, "border-color": accent } },
         {
           selector: "edge",
           style: {
-            width: 2,
+            width: 1.5,
             "curve-style": "bezier",
-            "line-color": dark ? "#93a4b6" : "#5b6b7d",
-            "target-arrow-color": dark ? "#93a4b6" : "#5b6b7d",
+            "line-color": muted,
+            "line-opacity": 0.75,
+            "target-arrow-color": muted,
             "target-arrow-shape": "triangle",
-            "arrow-scale": 0.9,
+            "arrow-scale": 0.7,
             label: showEdgeLabels ? "data(label)" : "",
             "font-size": 11,
-            color: fg,
+            "font-family": "Public Sans, ui-sans-serif, Segoe UI, Arial, sans-serif",
+            color: muted,
             "text-rotation": "autorotate",
             "text-background-color": bg,
             "text-background-opacity": 0.92,
@@ -130,9 +138,9 @@ export function OntologyGraphCanvas({
             "text-background-shape": "roundrectangle",
           },
         },
-        { selector: "edge.inferred", style: { "line-style": "dashed", "line-color": dark ? "#f2b866" : "#a15c07", "target-arrow-color": dark ? "#f2b866" : "#a15c07" } },
-        { selector: "edge.predicted", style: { "line-style": "dotted", width: 3, "line-color": dark ? "#c9a8ff" : "#6d28d9", "target-arrow-color": dark ? "#c9a8ff" : "#6d28d9" } },
-        { selector: "edge:selected", style: { width: 4 } },
+        { selector: "edge.inferred", style: { "line-style": "dashed", "line-dash-pattern": [6, 4], "line-opacity": 1, "line-color": ochre, "target-arrow-color": ochre, color: ochre } },
+        { selector: "edge.predicted", style: { "line-style": "dotted", width: 2.5, "line-opacity": 1, "line-color": ochre, "target-arrow-color": ochre, color: ochre } },
+        { selector: "edge:selected", style: { width: 3, "line-opacity": 1, "line-color": accent, "target-arrow-color": accent } },
       ],
     });
     // Keep labels >= 11 CSS px on screen at any zoom (bypass styles, batched; rAF-throttled on zoom).

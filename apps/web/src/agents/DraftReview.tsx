@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { useApi } from "@/api/ApiContext";
 import { useLiveApi, type Decision, type Draft } from "@/api/live";
-import { Markings, Problem } from "@/live/common";
+import { IdsInText, IdText, Markings, Problem, When } from "@/live/common";
 import { compactJson, statusText } from "@/live/format";
 import { diffRows, isOpen, parseParams, type DiffRow } from "./diffModel";
 
@@ -93,14 +93,17 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
     <article className="ax-draft" aria-labelledby={`${ids}-t`} data-testid="draft-review" data-draft={draft.id} data-version={draft.version}>
       <header className="ax-draft__head">
         <h3 id={`${ids}-t`} className="ax-draft__title">
-          {draft.action_type.replace(/_/g, " ")} <span className="ax-muted">by agent {draft.agent_id}</span>
+          {draft.action_type.replace(/_/g, " ")}
         </h3>
         <div className="ax-inline">
           <DraftStatusBadge s={draft.status} />
-          <Badge tone={RISK_TONE[draft.risk_class] ?? "neutral"}>risk: {draft.risk_class}</Badge>
-          <Badge>{draft.classification}</Badge>
-          <span data-testid="draft-version">v{draft.version}</span>
-          <span className="ax-muted">you are the {draft.viewer_role}</span>
+          <Badge tone={RISK_TONE[draft.risk_class] ?? "neutral"}>{draft.risk_class} risk</Badge>
+          <span className="ax-marking" title="Data classification">{draft.classification}</span>
+          <span data-testid="draft-version" className="ax-muted">v{draft.version}</span>
+        </div>
+        <div className="ax-inline ax-muted ax-small">
+          <span>Proposed by {draft.agent_id}</span>
+          <span>You are the {draft.viewer_role}</span>
         </div>
       </header>
       <dl className="ax-dl ax-small">
@@ -110,20 +113,20 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
         </dd>
         <dt>Run</dt>
         <dd>
-          <code>{draft.run_id.slice(0, 8)}</code>
+          <IdText id={draft.run_id} />
         </dd>
         {draft.decided_by && (
           <>
             <dt>Decided</dt>
             <dd>
-              {draft.decided_at ? new Date(draft.decided_at).toLocaleString() : ""}
-              {draft.decision_comment ? ` — “${draft.decision_comment}”` : ""}
+              <When iso={draft.decided_at} />
+              {draft.decision_comment ? <q>{draft.decision_comment}</q> : null}
             </dd>
           </>
         )}
       </dl>
       <p className="ax-draft__why">
-        <span className="ax-muted">Agent rationale (untrusted model output): </span>
+        <span className="ax-muted">Agent rationale, unverified model output: </span>
         {draft.rationale}
       </p>
 
@@ -140,7 +143,7 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
                   <dd>{r.op.replace(/_/g, " ")}</dd>
                   <dt>Target</dt>
                   <dd>
-                    <code>{r.target}</code>
+                    <IdsInText text={r.target} />
                   </dd>
                   <dt>Property</dt>
                   <dd>{r.property}</dd>
@@ -150,7 +153,9 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
                   </dd>
                   <dt>After</dt>
                   <dd>
-                    <span data-testid="diff-after">{r.after}</span>
+                    <span data-testid="diff-after">
+                      <IdsInText text={r.after} />
+                    </span>
                   </dd>
                 </dl>
               </li>
@@ -163,10 +168,14 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
             rows={rows}
             columns={[
               { key: "o", header: "Change", render: (r) => r.op.replace(/_/g, " ") },
-              { key: "t", header: "Target", render: (r) => <code>{r.target}</code> },
+              { key: "t", header: "Target", render: (r) => <IdsInText text={r.target} /> },
               { key: "p", header: "Property", render: (r) => r.property },
               { key: "b", header: "Before", render: (r) => <span data-testid="diff-before">{r.before}</span> },
-              { key: "a", header: "After", render: (r) => <span data-testid="diff-after">{r.after}</span> },
+              { key: "a", header: "After", render: (r) => (
+                <span data-testid="diff-after">
+                  <IdsInText text={r.after} />
+                </span>
+              ) },
             ]}
           />
         )}
@@ -205,7 +214,7 @@ export function DraftReview({ draft, compact = false }: { draft: Draft; compact?
             Decision
           </h4>
           <p className="ax-agent__hitl" role="note" data-testid="approval-rule">
-            Approval needs a <strong>second human</strong> — not the person who asked the agent — signed in <strong>with MFA</strong>. The server enforces both
+            Approval needs a <strong>second human</strong>, not the person who asked the agent, signed in <strong>with MFA</strong>. The server enforces both
             and records the decision; nothing runs until an approved draft is executed under a single-use permit.
             {requester ? " This is your own draft, so the server will refuse your decision." : ""}
             {mfa === false ? " Your current session has no MFA." : ""}

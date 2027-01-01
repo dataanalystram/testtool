@@ -48,7 +48,7 @@ export function AssetPicker({ label, value, onPick, testId }: { label: string; v
             <button type="button" className="ax-result" aria-pressed={value === a.id} onClick={() => onPick(a.id)} data-testid={`${testId}-option`}>
               <span className="ax-result__title">{a.name}</span>
               <span className="ax-result__meta">
-                {typeText(a.asset_type)} · {a.qualified_name}
+                {typeText(a.asset_type)} <code>{a.qualified_name}</code>
               </span>
             </button>
           </li>

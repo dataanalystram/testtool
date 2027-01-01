@@ -111,7 +111,7 @@ export function LineageView() {
         />
         <div className="ax-stack">
           <p className="ax-small ax-muted">
-            Opens one hop upstream and downstream. Assets you may not see are left out entirely, together with the lineage edges that touch them.
+            Assets you may not see are left out, with their edges.
           </p>
           <div className="ax-inline ax-graph-controls">
             <Button onClick={() => void expandAll()} disabled={!g || busy} data-testid="lineage-expand-all">
@@ -144,7 +144,7 @@ export function LineageView() {
               onSelectEdge={(id) => setSel({ kind: "edge", id })}
             />
             <p className="ax-small ax-muted" data-testid="lineage-stats">
-              {g.nodes.size} assets ({upstream} upstream, {downstream} downstream) · {g.edges.size} edges visible to you
+              {g.nodes.size} assets ({upstream} upstream, {downstream} downstream) and {g.edges.size} edges visible to you
             </p>
           </div>
           <aside className="ax-graph-side" aria-label="Selection details" data-testid="lineage-side">
@@ -205,7 +205,7 @@ export function LineageView() {
       {g && (
         <>
           <DataTable
-            caption="Assets in the lineage (table view)"
+            caption={`Assets in the lineage (${g.nodes.size})`}
             rowKey={(n: LineageNode) => n.id}
             rows={nodes}
             columns={[
@@ -225,18 +225,15 @@ export function LineageView() {
                 header: "Expand",
                 render: (n) => (
                   <Button size="sm" variant="ghost" onClick={() => void expand(n.id)} disabled={busy || g.expanded.has(n.id)}>
-                    {g.expanded.has(n.id) ? "done" : "+"}
-                    <span className="ax-vh">
-                      {" "}
-                      {g.expanded.has(n.id) ? "expanded" : "expand"} {name(n)}
-                    </span>
+                    {g.expanded.has(n.id) ? "Expanded" : "+ Expand"}
+                    <span className="ax-vh"> {name(n)}</span>
                   </Button>
                 ),
               },
             ]}
           />
           <DataTable
-            caption="Lineage edges (table view)"
+            caption={`Lineage edges (${g.edges.size})`}
             rowKey={(e: LineageEdge) => e.id}
             rows={edges}
             columns={[

@@ -1,4 +1,5 @@
 import type { ObjectTypeDef, OntologyObject } from "@/api/ontology";
+import { absoluteTime, displayName, formatMinor as formatMinorExact } from "@/live/format";
 
 /** Markings come only from Keycloak group paths /axiom-markings/<m> with a valid label (OD-10, crates/api `markings_from_principal`). UI hint only; the API decides. */
 export function markingsFromGroups(groups: readonly string[]): string[] {
@@ -29,21 +30,19 @@ export function humanize(api: string): string {
 /** Display title: the type's title property, else `name`, else the id prefix. Hidden properties are never read. */
 export function objectTitle(o: Pick<OntologyObject, "id" | "properties">, titleProperty?: string | null): string {
   const pick = (k: string | null | undefined) => (k && typeof o.properties[k] === "string" ? (o.properties[k] as string) : null);
-  return pick(titleProperty) ?? pick("name") ?? `${o.id.slice(0, 8)}…`;
+  const t = pick(titleProperty) ?? pick("name");
+  // The synthetic-dataset suffix is stated once in the top bar (design system §7), not in every name.
+  return t ? displayName(t) : `${o.id.slice(0, 8)}…`;
 }
 
-/** Amounts are minor units (e.g. cents). */
+/** Amounts are integer minor units: one money rendering across the console (ISO code, exact, grouped). */
 export function formatMinor(amount: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat("en-IE", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount / 100);
-  } catch {
-    return `${(amount / 100).toFixed(0)} ${currency}`;
-  }
+  return formatMinorExact(amount, currency);
 }
 
 export function formatValue(v: unknown): string {
   if (v === null || v === undefined) return "—";
-  if (typeof v === "string") return v;
+  if (typeof v === "string") return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? absoluteTime(v) : v;
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   return JSON.stringify(v);
 }

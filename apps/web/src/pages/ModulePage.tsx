@@ -20,7 +20,8 @@ export function ModulePage({ module: m }: { module: ModuleDef }) {
   const showMock = mock && m.mockView !== undefined;
   return (
     <div className="ax-stack" data-module={m.id}>
-      <PageHeader title={m.title} description={m.summary} />
+      {/* The summary only earns a line while the module is not live; a live view speaks for itself. */}
+      <PageHeader title={m.title} description={showMock || (!mock && m.realView) ? undefined : m.summary} />
       {m.id === "administration" && (
         <div className="ax-grid2">
           <SessionCard />

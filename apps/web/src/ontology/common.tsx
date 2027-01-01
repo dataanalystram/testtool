@@ -1,4 +1,4 @@
-import { Badge, Card, Spinner, type BadgeTone } from "@axiom/ui";
+import { Badge, Card, Spinner } from "@axiom/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useApi } from "@/api/ApiContext";
@@ -6,18 +6,16 @@ import { ApiError } from "@/api/client";
 import { useOntologyApi, type Assertion, type ObjectTypeDef, type OntologyDefinition } from "@/api/ontology";
 import { canAuthorOntology, missingMarkings, typeLabel } from "./access";
 
-const ASSERTION_TONE: Record<Assertion, BadgeTone> = { fact: "success", inferred: "warning", predicted: "info" };
 const ASSERTION_TEXT: Record<Assertion, string> = { fact: "Fact", inferred: "Inferred", predicted: "Predicted" };
 
 /** Fact = stated by a system of record; inferred = derived by a deterministic rule; predicted = model output. */
 export function AssertionBadge({ a, confidence }: { a: Assertion | string; confidence?: number | null }) {
   const key = (["fact", "inferred", "predicted"].includes(a) ? a : "inferred") as Assertion;
   return (
-    <span className={`ax-assert ax-assert--${key}`} data-assertion={key}>
-      <Badge tone={ASSERTION_TONE[key]}>
-        {ASSERTION_TEXT[key]}
-        {confidence !== null && confidence !== undefined ? ` · ${Math.round(confidence * 100)}%` : ""}
-      </Badge>
+    <span className={`ax-assert ax-cert ax-cert--${key}`} data-assertion={key}>
+      <span className="ax-cert__mark" aria-hidden="true" />
+      {ASSERTION_TEXT[key]}
+      {confidence !== null && confidence !== undefined ? <span className="ax-cert__conf">{Math.round(confidence * 100)}%</span> : null}
     </span>
   );
 }
@@ -78,13 +76,13 @@ export function AccessLens({ compact = false }: { compact?: boolean }) {
   const hidden = types.filter((t) => missingMarkings(t, access.markings).length > 0);
   const total = Object.values(counts.data?.counts_visible ?? {}).reduce((a, b) => a + b, 0);
   return (
-    <Card title="What you can see" actions={<Badge tone="info">Security-trimmed by the API</Badge>} className="ax-lens">
+    <Card title="What you can see" actions={<span className="ax-muted ax-small">Trimmed by the API to your access</span>} className="ax-lens">
       <div data-testid="access-lens">
         {access.loading || counts.isLoading || onto.isLoading ? <Loading label="Checking your access" /> : null}
         {counts.error ? <ApiProblem error={counts.error} what="Visible counts" /> : null}
         <dl className="ax-dl">
           <dt>Markings you hold</dt>
-          <dd data-testid="lens-markings">{access.markings.length ? access.markings.map((m) => <Badge key={m}>{m}</Badge>) : <span>none</span>}</dd>
+          <dd data-testid="lens-markings">{access.markings.length ? <span className="ax-markings">{access.markings.map((m) => <span key={m} className="ax-marking">{m}</span>)}</span> : <span>none</span>}</dd>
           <dt>Objects visible to you</dt>
           <dd data-testid="lens-total">{counts.data ? total : "—"}</dd>
           {hidden.length > 0 && (
@@ -112,8 +110,7 @@ export function AccessLens({ compact = false }: { compact?: boolean }) {
           </ul>
         )}
         <p className="ax-muted ax-small">
-          Objects you are not authorised to see are left out entirely, with their links: they are not shown as masked placeholders, and every count above is
-          a count of what you can see.
+          Objects you may not see are left out with their links, never masked; every count is a count of what you can see.
         </p>
       </div>
     </Card>
