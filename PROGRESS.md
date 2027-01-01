@@ -10,18 +10,38 @@ migrations, security blockers, dependency map, merge queue, decisions).
 | Item | Value |
 |---|---|
 | Date | 2027-01-01 |
-| Latest verified main commit | `b902d46` (merge of PR #27), CI green on every workflow — table below |
+| Latest main commit | `0c37d04` (merge of PR #29, 2027-01-01 03:20 GMT; PR head CI green — table below). Last fully verified main CI: `b902d46` (merge of PR #27) |
 | Active agents | INT2 coordinator (`int2/housekeeping`); Agent A — M10 (`m10/data-intel`); Agent B — M14A design system (`frontend/design-v2`) |
 | Current branches | 42 on the remote; 38 fully merged; 3 open-PR branches; 2 with unmerged commits needing an owner decision — `docs/integration/BRANCH_INVENTORY.md` |
 | Latest pushed commits | `int2/housekeeping`: see PR #29 head; `m10/data-intel`: 00fc25c (at inventory); `frontend/design-v2`: 10a0cba (at inventory) |
 | Completed milestones | M0–M0.5 security hardening, M1 ontology, M2 connectors (read-only SDK + 7 connectors), M3 catalog, M4 intelligence, M5 agents (governed runtime), M6 outcomes, M7/M7b automation + reconciliation, M8 deployment, M9 assurance, §18 demo 16/16 — all merged on main |
 | Partially completed | M10 (draft PR #30), M14A (draft PR #28); contracts 0.3.0 incl. M18 types (PR #29) |
 | Pending | M11, M12, M13, M15, M16, M17, M18 (beyond contract types), M19, M20 — `docs/REMAINING_WORK.md` |
-| Open pull requests | [#29](https://github.com/dataanalystram/testtool/pull/29) INT2 (ready), [#30](https://github.com/dataanalystram/testtool/pull/30) M10 (draft), [#28](https://github.com/dataanalystram/testtool/pull/28) M14A (draft) |
+| Open pull requests | ([#29](https://github.com/dataanalystram/testtool/pull/29) INT2 merged as `0c37d04`) [#30](https://github.com/dataanalystram/testtool/pull/30) M10 (draft), [#28](https://github.com/dataanalystram/testtool/pull/28) M14A (draft) |
 | CI results | main: all green (below). PR #28 head: frontend e2e failing. PR #29: see PR checks |
 | Security findings | no open BLOCKER/MAJOR on main. Open items: ledger unsigned + name guard unkeyed (secrets unset); dependency graph disabled; no branch protection; chrono advisory exception expires 2027-02-28 (CI fails from 2027-03-01); Stage A emulator-gated JUnit reporting fixed on PR #29 (P11); M10 shim carries compared values in match evidence (review note for #30) |
 | Outstanding dependencies | M10 → contracts 0.3.0 (#29); M12 → M10 + M11 + M13; M14 → APIs from M10–M13; M17 → M10–M14 + M18; owner actions in `docs/ops/REPO_SECRETS.md` |
-| Merge queue | 1. #29 INT2 → 2. #30 M10 / M11 / M16 (parallel) → M13 → M12 → #28 + M14 → M15 → M17; M18/M19/M20 by dependency (`docs/integration/PHASE2_PLAN.md` §3) |
+| Merge queue | ~~1. #29 INT2~~ (merged `0c37d04`) → 2. #30 M10 / M11 / M16 (parallel) → M13 → M12 → #28 + M14 → M15 → M17; M18/M19/M20 by dependency (`docs/integration/PHASE2_PLAN.md` §3) |
+
+## PR #29 merged — `0c37d04` (2027-01-01 03:20 GMT, INT2)
+
+[PR #29](https://github.com/dataanalystram/testtool/pull/29) (`int2/housekeeping`, contracts 0.3.0 + Phase 2 housekeeping)
+merged with a merge commit: `0c37d04410e8b44d5d1bcd922ee2f39ed3503c40`, on verified green head
+`6f24fc9ea74948be007ba5cff79b818ece4a2f4d` (includes the MINOR fix: `Decimal::from_raw` bounded to
+`numeric(38, 6)`, `try_from_raw`, `Decimal::MAX` / `MIN`). Self-review (BLOCKER 0 / MAJOR 0 / MINOR 1 fixed / INFO 5)
+and the per-job table are in the PR body.
+
+| Workflow (PR head 6f24fc9) | Run | Jobs (pass / fail / skip) | Test results |
+|---|---|---|---|
+| ci-stage-a | [53079466008](https://github.com/dataanalystram/testtool/actions/runs/53079466008) | 5 / 0 / 0 | nextest 579 run: **554 passed / 0 failed / 25 skipped** (emulator-gated, every evidence record skipped); evidence local 416 / 0 / 0; emulator/real 27 skipped |
+| frontend | [53079465941](https://github.com/dataanalystram/testtool/actions/runs/53079465941) | 3 / 0 / 0 | vitest 73/0/0; Playwright desktop-chromium, mobile-chromium, mobile-webkit 24/0/0 each; mock projects 5/0/0 each |
+| ci-stage-b-emulators | [53079465933](https://github.com/dataanalystram/testtool/actions/runs/53079465933) | 6 / 0 / 0 | all emulator contract + tofu jobs green |
+| deploy-m8 | [53079465960](https://github.com/dataanalystram/testtool/actions/runs/53079465960) | 3 / 0 / 0 | images/trivy/SBOM + compose smoke, tofu -> helm, helm lint/kubeconform/checkov/trivy |
+| integration-guards | [53079465962](https://github.com/dataanalystram/testtool/actions/runs/53079465962) | 3 / 0 / 1 | `skip-report` skipped: runs only on `workflow_run` (default-branch file), so the PR's new accounting takes effect from this merge |
+| dependency-review | [53079465943](https://github.com/dataanalystram/testtool/actions/runs/53079465943) | 1 / 0 / 1 | `dependency review` skipped: dependency graph disabled (owner action, `docs/ops/REPO_SECRETS.md` §6) |
+
+CodeRabbit check: skipped. Post-merge `main` runs for `0c37d04` are the next verification (check the first
+ci-stage-a -> integration-guards `workflow_run` skip-report on main).
 
 ## Verified main CI — `b902d46` (2027-01-01, INT2)
 
