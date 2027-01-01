@@ -42,7 +42,7 @@ function OutcomeDetail({ name }: { name: string }) {
   return (
     <article className="ax-detail" data-testid="outcome-detail" aria-label={`Outcome ${displayName(s.title)}`}>
       <h3 className="ax-detail__title">{displayName(s.title)}</h3>
-      <div className="ax-inline">
+      <div className="ax-inline ax-detail__status">
         <span data-testid="outcome-status" data-status={p.status}>
           <Badge tone={STATUS_TONE[p.status] ?? "neutral"}>{statusText(p.status)}</Badge>
         </span>
@@ -122,6 +122,11 @@ function OutcomeDetail({ name }: { name: string }) {
               ))}
             </ul>
           </div>
+        )}
+        {a.assumptions.length > 0 && (
+          <p className="ax-small">
+            <strong>Assumptions</strong>
+          </p>
         )}
         {a.assumptions.length > 0 && (
           <ul className="ax-small" aria-label="Assumptions">

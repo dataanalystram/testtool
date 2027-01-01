@@ -35,6 +35,9 @@
 .ax-breadcrumbs a { color: inherit; text-decoration: none; }
 .ax-breadcrumbs a:hover { color: var(--ax-accent); }
 .ax-stack { display: flex; flex-direction: column; gap: 24px; }
+/* The stack gap is the only space between its children: no margins stacking on top of it. */
+.ax-stack > .ax-page-header { margin-bottom: 0; }
+.ax-stack > p { margin: 0; }
 .ax-error { color: var(--ax-danger-fg); background: var(--ax-danger-bg); padding: 8px 12px; border-left: 2px solid var(--ax-vermilion); }
 .ax-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; }
 .ax-dl dt { color: var(--ax-text-muted); font-size: var(--ax-fs-2); }
@@ -151,6 +154,7 @@ select.ax-input { padding-right: 24px; }
 .ax-detail__kicker .ax-kind { margin-top: 0; margin-right: -6px; }
 .ax-detail__badges { display: flex; gap: 6px; }
 .ax-detail__title { margin: 8px 0 4px; font-size: var(--ax-fs-pane); line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; max-width: 40ch; }
+.ax-detail__status { margin: 0 0 14px; }
 .ax-detail__meta { margin: 0; font-size: var(--ax-fs-meta); display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .ax-detail__toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 16px; }
 .ax-detail__summary { margin: 0 0 16px; max-width: 68ch; line-height: 1.55; }
@@ -276,6 +280,8 @@ a.ax-btn { text-decoration: none; }
 /* Screenshot capture (e2e only sets this attribute): no sticky/fixed chrome drawn mid-page in full-page shots. */
 html[data-capture="true"] .ax-topbar, html[data-capture="true"] .ax-sidebar, html[data-capture="true"] .ax-bottombar, html[data-capture="true"] .ax-itembar { position: static; }
 html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
+/* Phone: the closed drawer must not become an in-flow column when capture makes it static. */
+@media (max-width: 900px) { html[data-capture="true"] .ax-app:not([data-nav-open="true"]) .ax-sidebar { display: none; } }
 .ax-graph--lg { height: 560px; background: var(--ax-surface); border: 1px solid var(--ax-border); border-radius: 0; }
 .ax-graph-toolbar { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr); gap: 16px 24px; align-items: start; }
 .ax-graph-controls { gap: 6px; }
