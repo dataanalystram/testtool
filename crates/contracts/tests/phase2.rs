@@ -527,6 +527,11 @@ fn bundle_has_every_phase2_contract() {
         "MigrationStep",
         "FeedTag",
         "FeedNote",
+        "Plan",
+        "Entitlement",
+        "UsageMeter",
+        "OutcomeContract",
+        "InvoiceDraft",
     ] {
         assert!(schemas.contains_key(name), "{name} missing");
         assert!(!schemas[name].is_null(), "{name} failed to serialize");
@@ -556,4 +561,122 @@ fn v0_1_and_v0_2_wire_values_still_deserialize() {
     assert!(exec.steps.is_empty());
     let v: Verb = serde_json::from_value(json!("expand_access")).expect("0.2 verb");
     assert_eq!(serde_json::to_value(v).expect("ser"), json!("expand_access"));
+}
+
+// ---- M18 commercial ----
+
+fn day(s: &str) -> chrono::NaiveDate {
+    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").expect("date")
+}
+
+#[test]
+fn plan_and_usage_meter_validate() {
+    let mut p = Plan {
+        id: "team".into(),
+        name: "Team".into(),
+        version: 1,
+        interval: BillingInterval::Monthly,
+        base_fee: d("499.00"),
+        currency: "EUR".into(),
+        entitlements: vec![
+            Entitlement { feature: "agents.execute".into(), limit: Some(d("1000")), meter: Some(MeterKind::AgentRuns) },
+            Entitlement { feature: "connectors.crm".into(), limit: None, meter: None },
+        ],
+        active: true,
+    };
+    p.validate().expect("valid plan");
+    let v = roundtrip(&p);
+    assert_eq!(v["base_fee"], "499.000000");
+    p.entitlements.push(Entitlement { feature: "agents.execute".into(), limit: None, meter: None });
+    assert!(p.validate().is_err(), "duplicate entitlement");
+
+    let mut u = UsageMeter {
+        tenant_id: tenant(),
+        meter: MeterKind::AgentRuns,
+        period_start: day("2027-01-01"),
+        period_end: day("2027-02-01"),
+        quantity: d("1001"),
+        unit: "runs".into(),
+        limit: Some(d("1000")),
+        idempotency_key: "t7:agent_runs:2027-01".into(),
+        recorded_at: ts(),
+    };
+    u.validate().expect("valid meter");
+    assert!(u.over_limit());
+    roundtrip(&u);
+    u.period_end = day("2027-01-01");
+    assert!(u.validate().is_err(), "empty period");
+}
+
+#[test]
+fn outcome_contract_and_invoice_draft_validate() {
+    let term = OutcomeTerm {
+        outcome_id: OutcomeId(uid(50)),
+        metric_id: MetricId(uid(51)),
+        baseline: d("0.12"),
+        target: d("0.08"),
+        measurement_start: day("2027-01-01"),
+        measurement_end: day("2027-07-01"),
+        fee_per_unit: d("1000"),
+        max_fee: d("50000"),
+        attribution_rule: "accounts touched by the renewal workflow inside 90 days".into(),
+        evidence_requirements: vec!["metric_observation".into()],
+    };
+    let mut c = OutcomeContract {
+        id: uid(52),
+        tenant_id: tenant(),
+        currency: "EUR".into(),
+        implementation_fee: Some(d("20000")),
+        plan_id: Some("team".into()),
+        outcome_terms: vec![term],
+        state: OutcomeContractState::Active,
+        customer_accepted_by: None,
+        customer_accepted_at: None,
+        created_by: PrincipalId::new("owner-1"),
+        created_at: ts(),
+    };
+    assert!(c.validate().is_err(), "active needs customer acceptance");
+    c.customer_accepted_by = Some("customer-signatory".into());
+    c.customer_accepted_at = Some(ts());
+    c.validate().expect("hybrid contract");
+    let v = roundtrip(&c);
+    assert_eq!(v["outcome_terms"][0]["max_fee"], "50000.000000");
+
+    let line = |kind, basis, amount: &str, ev: Vec<String>| InvoiceLine {
+        description: "line".into(),
+        fee_kind: kind,
+        basis,
+        quantity: d("1"),
+        unit_price: d(amount),
+        amount: d(amount),
+        evidence_refs: ev,
+    };
+    let mut inv = InvoiceDraft {
+        id: uid(53),
+        tenant_id: tenant(),
+        contract_id: Some(uid(52)),
+        period_start: day("2027-01-01"),
+        period_end: day("2027-02-01"),
+        currency: "EUR".into(),
+        lines: vec![
+            line(FeeKind::Subscription, ValueBasis::Billable, "499.00", vec![]),
+            line(FeeKind::OutcomeBased, ValueBasis::Measured, "0.10", vec!["ev-1".into()]),
+            line(FeeKind::OutcomeBased, ValueBasis::Measured, "0.20", vec!["ev-2".into()]),
+        ],
+        total: d("499.30"),
+        state: InvoiceState::Draft,
+        idempotency_key: "inv:t7:2027-01".into(),
+        created_at: ts(),
+    };
+    inv.validate().expect("0.1 + 0.2 sums exactly");
+    let v = roundtrip(&inv);
+    assert_eq!(v["total"], "499.300000");
+    inv.total = d("499.31");
+    assert!(inv.validate().is_err(), "total mismatch");
+    inv.total = d("499.30");
+    inv.lines[1].evidence_refs.clear();
+    assert!(inv.validate().is_err(), "outcome line without evidence");
+    inv.lines[1].evidence_refs.push("ev-1".into());
+    inv.lines[0].basis = ValueBasis::Estimated;
+    assert!(inv.validate().is_err(), "estimated value is never invoiced");
 }
