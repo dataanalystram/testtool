@@ -84,7 +84,7 @@ pub async fn run_matching(
         let res = sqlx::query(
             "INSERT INTO axiom.di_identity_links (left_entity, left_system, left_record, right_entity, right_system, right_record, method, score,
                  status, evidence, note, config_sha256, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10, $11, $12, $13)
              ON CONFLICT (tenant_id, left_entity, right_entity) DO NOTHING",
         )
         .bind(l.left.entity_id)
@@ -97,7 +97,7 @@ pub async fn run_matching(
             axiom_dataintel::contract_shim::MatchMethod::Deterministic => "deterministic",
             axiom_dataintel::contract_shim::MatchMethod::Fuzzy => "fuzzy",
         })
-        .bind(l.score.clamp(0.0, 1.0))
+        .bind(l.score.to_string())
         .bind(l.status.as_str())
         .bind(serde_json::to_value(&l.evidence).map_err(json_err)?)
         .bind(&l.note)
@@ -117,7 +117,7 @@ pub async fn run_matching(
 }
 
 const LINK_COLS: &str =
-    "id, left_entity, left_system, left_record, right_entity, right_system, right_record, method, score, status, evidence, note,
+    "id, left_entity, left_system, left_record, right_entity, right_system, right_record, method, score::text AS score, status, evidence, note,
     created_by, created_at, decided_by, decided_at";
 
 fn link_json(r: &sqlx::postgres::PgRow) -> Result<Value, StoreError> {
@@ -125,7 +125,7 @@ fn link_json(r: &sqlx::postgres::PgRow) -> Result<Value, StoreError> {
         "id": r.try_get::<Uuid, _>("id")?,
         "left": {"entity_id": r.try_get::<Uuid, _>("left_entity")?, "system": r.try_get::<String, _>("left_system")?, "record_id": r.try_get::<String, _>("left_record")?},
         "right": {"entity_id": r.try_get::<Uuid, _>("right_entity")?, "system": r.try_get::<String, _>("right_system")?, "record_id": r.try_get::<String, _>("right_record")?},
-        "method": r.try_get::<String, _>("method")?, "score": r.try_get::<f64, _>("score")?, "status": r.try_get::<String, _>("status")?,
+        "method": r.try_get::<String, _>("method")?, "score": r.try_get::<String, _>("score")?, "status": r.try_get::<String, _>("status")?,
         "evidence": r.try_get::<Value, _>("evidence")?, "note": r.try_get::<Option<String>, _>("note")?,
         "created_by": r.try_get::<String, _>("created_by")?, "created_at": r.try_get::<DateTime<Utc>, _>("created_at")?,
         "decided_by": r.try_get::<Option<String>, _>("decided_by")?, "decided_at": r.try_get::<Option<DateTime<Utc>>, _>("decided_at")?,

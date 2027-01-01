@@ -15,6 +15,7 @@ use axiom_cloud::{SecretProvider, SecretValue};
 use axiom_cloud_local::MemorySecretStore;
 use axiom_connector_sdk::connector::Connector;
 use axiom_connector_sdk::schema::FieldSchema;
+use axiom_dataintel::contract_shim::Decimal;
 use axiom_dataintel::dq::DqThresholds;
 use axiom_dataintel::fixtures::{self, FailMode, FixtureConnector};
 use axiom_dataintel::identity::{DeterministicKey, FuzzyRule, MatchConfig, Normalizer};
@@ -671,7 +672,12 @@ async fn dp_040_identity_links_review_queue_and_relationship_decisions() {
         MatchConfig { deterministic: vec![DeterministicKey { attribute: "domain".into(), normalizer: Normalizer::Domain }], fuzzy: None };
     let fuzzy = MatchConfig {
         deterministic: vec![],
-        fuzzy: Some(FuzzyRule { attribute: "account_name".into(), normalizer: Normalizer::Name, auto_accept: 0.99, review: 0.85 }),
+        fuzzy: Some(FuzzyRule {
+            attribute: "account_name".into(),
+            normalizer: Normalizer::Name,
+            auto_accept: Decimal::from_raw(990_000),
+            review: Decimal::from_raw(850_000),
+        }),
     };
     let mut tx = as_(&e.db, e.alpha, "ana", ActorType::Human, false).await;
     let a = identity::run_matching(&mut tx, "sf_account", "hs_company", &det, "ana").await.unwrap();

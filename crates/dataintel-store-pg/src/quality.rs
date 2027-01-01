@@ -64,15 +64,15 @@ pub async fn measure_dq(
     for x in &metrics {
         sqlx::query(
             "INSERT INTO axiom.di_dq_metrics (measurement_id, mapping_key, source_object, field, kind, value, threshold, breached, sample_size, note, measured_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+             VALUES ($1, $2, $3, $4, $5, $6::numeric, $7::numeric, $8, $9, $10, $11)",
         )
         .bind(measurement)
         .bind(&m.mapping_key)
         .bind(&x.object)
         .bind(&x.field)
         .bind(x.kind.as_str())
-        .bind(x.value)
-        .bind(x.threshold)
+        .bind(x.value.map(|v| v.to_string()))
+        .bind(x.threshold.to_string())
         .bind(x.breached)
         .bind(i64::try_from(x.sample_size).unwrap_or(i64::MAX))
         .bind(&x.note)
@@ -86,7 +86,7 @@ pub async fn measure_dq(
 /// The latest measurement of a mapping key.
 pub async fn latest_dq(tx: &mut TenantTx, key: &str) -> Result<Vec<Value>, StoreError> {
     let rows = sqlx::query(
-        "SELECT field, kind, value, threshold, breached, sample_size, note, measured_at FROM axiom.di_dq_metrics
+        "SELECT field, kind, value::text AS value, threshold::text AS threshold, breached, sample_size, note, measured_at FROM axiom.di_dq_metrics
           WHERE mapping_key = $1 AND measurement_id = (SELECT measurement_id FROM axiom.di_dq_metrics WHERE mapping_key = $1 ORDER BY measured_at DESC, id DESC LIMIT 1)
           ORDER BY kind, field",
     )
@@ -96,7 +96,7 @@ pub async fn latest_dq(tx: &mut TenantTx, key: &str) -> Result<Vec<Value>, Store
     rows.iter()
         .map(|r| -> Result<Value, StoreError> {
             Ok(json!({"field": r.try_get::<Option<String>, _>("field")?, "kind": r.try_get::<String, _>("kind")?,
-                      "value": r.try_get::<Option<f64>, _>("value")?, "threshold": r.try_get::<f64, _>("threshold")?,
+                      "value": r.try_get::<Option<String>, _>("value")?, "threshold": r.try_get::<String, _>("threshold")?,
                       "breached": r.try_get::<bool, _>("breached")?, "sample_size": r.try_get::<i64, _>("sample_size")?,
                       "note": r.try_get::<Option<String>, _>("note")?, "measured_at": r.try_get::<DateTime<Utc>, _>("measured_at")?}))
         })
@@ -190,7 +190,7 @@ pub async fn provenance(tx: &mut TenantTx, entity: Uuid) -> Result<Vec<Value>, S
 pub async fn feed(tx: &mut TenantTx) -> Result<Vec<Value>, StoreError> {
     let mut items = Vec::new();
     let rows = sqlx::query(
-        "SELECT DISTINCT ON (d.mapping_key, d.kind, coalesce(d.field, '')) d.id, d.mapping_key, d.kind, d.field, d.value, d.threshold, d.measured_at
+        "SELECT DISTINCT ON (d.mapping_key, d.kind, coalesce(d.field, '')) d.id, d.mapping_key, d.kind, d.field, d.value::text AS value, d.threshold::text AS threshold, d.measured_at
            FROM axiom.di_dq_metrics d
           WHERE d.measurement_id = (SELECT x.measurement_id FROM axiom.di_dq_metrics x WHERE x.mapping_key = d.mapping_key ORDER BY x.measured_at DESC, x.id DESC LIMIT 1)
             AND d.breached
@@ -202,8 +202,8 @@ pub async fn feed(tx: &mut TenantTx) -> Result<Vec<Value>, StoreError> {
         items.push(
             json!({"id": format!("dq_{}", r.try_get::<Uuid, _>("id")?), "kind": "task", "rule": "data_quality_threshold", "label": "FACT",
             "mapping_key": r.try_get::<String, _>("mapping_key")?, "metric": r.try_get::<String, _>("kind")?,
-            "field": r.try_get::<Option<String>, _>("field")?, "value": r.try_get::<Option<f64>, _>("value")?,
-            "threshold": r.try_get::<f64, _>("threshold")?, "at": r.try_get::<DateTime<Utc>, _>("measured_at")?}),
+            "field": r.try_get::<Option<String>, _>("field")?, "value": r.try_get::<Option<String>, _>("value")?,
+            "threshold": r.try_get::<String, _>("threshold")?, "at": r.try_get::<DateTime<Utc>, _>("measured_at")?}),
         );
     }
     let rows = sqlx::query(

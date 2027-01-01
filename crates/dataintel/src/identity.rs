@@ -1,24 +1,26 @@
 //! Cross-system identity mapping: which records in two systems are the same real-world thing.
 //!
 //! * Deterministic keys (exact after normalisation: e-mail, web domain, a shared external id)
-//!   give score 1.0. A key value that matches more than one record on either side is ambiguous
+//!   give score 1.000000. A key value that matches more than one record on either side is ambiguous
 //!   and goes to review instead of being accepted.
 //! * The optional fuzzy rule scores normalised names with Jaro-Winkler. Scores at or above
 //!   `auto_accept` are accepted, scores in `[review, auto_accept)` go to the review queue a data
 //!   steward decides, lower scores produce no link. A best candidate whose runner-up is within
 //!   [`AMBIGUITY_MARGIN`] always goes to review.
 //!
-//! Every link carries its evidence (attribute, normalised values, score). Matching never merges
+//! Every link carries its evidence (attribute and score only, never the compared values). Scores
+//! and thresholds are exact [`Decimal`]s; the Jaro-Winkler similarity is quantised once to six
+//! places before any comparison. Matching never merges
 //! or rewrites ontology objects; accepted links are recorded as `IdentityLink`s.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::contract_shim::{IdentityLink, LinkStatus, MatchEvidence, MatchMethod, RecordRef};
+use crate::contract_shim::{Decimal, IdentityLink, LinkStatus, MatchEvidence, MatchMethod, RecordRef, unit_score};
 
 /// Runner-up closer than this to the best fuzzy score => review, never auto-accept.
-pub const AMBIGUITY_MARGIN: f64 = 0.02;
+pub const AMBIGUITY_MARGIN: Decimal = Decimal::from_raw(20_000);
 /// Largest left x right comparison the fuzzy rule performs in one call.
 pub const MAX_FUZZY_PAIRS: usize = 4_000_000;
 
@@ -145,8 +147,10 @@ pub struct FuzzyRule {
     pub attribute: String,
     #[serde(default = "name_norm")]
     pub normalizer: Normalizer,
-    pub auto_accept: f64,
-    pub review: f64,
+    /// Exact decimal (string or integer on the wire).
+    pub auto_accept: Decimal,
+    /// Exact decimal (string or integer on the wire).
+    pub review: Decimal,
 }
 
 fn name_norm() -> Normalizer {
@@ -178,8 +182,7 @@ impl MatchConfig {
             }
         }
         if let Some(f) = &self.fuzzy {
-            let ok =
-                f.review.is_finite() && f.auto_accept.is_finite() && 0.5 <= f.review && f.review <= f.auto_accept && f.auto_accept <= 1.0;
+            let ok = Decimal::from_raw(500_000) <= f.review && f.review <= f.auto_accept && f.auto_accept <= Decimal::ONE;
             if !ok {
                 return Err("fuzzy thresholds must satisfy 0.5 <= review <= auto_accept <= 1.0".into());
             }
@@ -190,7 +193,7 @@ impl MatchConfig {
 
 /// Evidence names the attribute and its score only: the compared values (often personal data
 /// such as names or e-mail addresses) are never copied into evidence, links or the database.
-fn ev(attribute: &str, score: f64) -> MatchEvidence {
+fn ev(attribute: &str, score: Decimal) -> MatchEvidence {
     MatchEvidence { attribute: attribute.to_string(), score }
 }
 
@@ -228,9 +231,9 @@ pub fn match_candidates(left: &[Candidate], right: &[Candidate], cfg: &MatchConf
                     left: left[l].record.clone(),
                     right: right[r].record.clone(),
                     method: MatchMethod::Deterministic,
-                    score: 1.0,
+                    score: Decimal::ONE,
                     status: if ambiguous { LinkStatus::Review } else { LinkStatus::Accepted },
-                    evidence: vec![ev(&k.attribute, 1.0)],
+                    evidence: vec![ev(&k.attribute, Decimal::ONE)],
                     note: ambiguous.then(|| format!("key value shared by {} left and {} right records", ls.len(), rs.len())),
                 });
             }
@@ -246,24 +249,24 @@ pub fn match_candidates(left: &[Candidate], right: &[Candidate], cfg: &MatchConf
             right.iter().map(|c| c.attrs.get(&f.attribute).map(|v| normalize(f.normalizer, v)).filter(|s| !s.is_empty())).collect();
         for l in rest {
             let Some(ln) = left[l].attrs.get(&f.attribute).map(|v| normalize(f.normalizer, v)).filter(|s| !s.is_empty()) else { continue };
-            let mut scored: Vec<(f64, usize)> =
-                rn.iter().enumerate().filter_map(|(r, n)| n.as_ref().map(|n| (jaro_winkler(&ln, n), r))).collect();
-            scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+            let mut scored: Vec<(Decimal, usize)> =
+                rn.iter().enumerate().filter_map(|(r, n)| n.as_ref().map(|n| (unit_score(jaro_winkler(&ln, n)), r))).collect();
+            scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
             let Some(&(best, r)) = scored.first() else { continue };
             if best < f.review {
                 continue;
             }
-            let runner_up = scored.get(1).map(|s| s.0).unwrap_or(0.0);
-            let ambiguous = best - runner_up < AMBIGUITY_MARGIN;
+            let runner_up = scored.get(1).map(|s| s.0).unwrap_or(Decimal::ZERO);
+            let ambiguous = best.raw() - runner_up.raw() < AMBIGUITY_MARGIN.raw();
             let status = if best >= f.auto_accept && !ambiguous { LinkStatus::Accepted } else { LinkStatus::Review };
             out.push(IdentityLink {
                 left: left[l].record.clone(),
                 right: right[r].record.clone(),
                 method: MatchMethod::Fuzzy,
-                score: (best * 10_000.0).round() / 10_000.0,
+                score: best,
                 status,
-                evidence: vec![ev(&f.attribute, (best * 10_000.0).round() / 10_000.0)],
-                note: ambiguous.then(|| format!("runner-up scored {runner_up:.4}")),
+                evidence: vec![ev(&f.attribute, best)],
+                note: ambiguous.then(|| format!("runner-up scored {runner_up}")),
             });
         }
     }
@@ -316,7 +319,12 @@ mod tests {
         ];
         let cfg = MatchConfig {
             deterministic: vec![DeterministicKey { attribute: "domain".into(), normalizer: Normalizer::Domain }],
-            fuzzy: Some(FuzzyRule { attribute: "name".into(), normalizer: Normalizer::Name, auto_accept: 0.99, review: 0.85 }),
+            fuzzy: Some(FuzzyRule {
+                attribute: "name".into(),
+                normalizer: Normalizer::Name,
+                auto_accept: Decimal::from_raw(990_000),
+                review: Decimal::from_raw(850_000),
+            }),
         };
         let links = match_candidates(&crm, &cs, &cfg).unwrap();
         let by: BTreeMap<&str, &IdentityLink> = links.iter().map(|l| (l.left.record_id.as_str(), l)).collect();
@@ -326,7 +334,7 @@ mod tests {
         assert_eq!(by["001B"].method, MatchMethod::Fuzzy);
         assert_eq!(by["001B"].status, LinkStatus::Accepted, "legal suffix ignored: exact after normalisation");
         assert_eq!(by["001C"].status, LinkStatus::Review, "typo => low confidence => review queue");
-        assert!(by["001C"].score >= 0.85 && by["001C"].score < 0.99);
+        assert!(by["001C"].score >= Decimal::from_raw(850_000) && by["001C"].score < Decimal::from_raw(990_000));
         assert!(!by.contains_key("001D"), "below review threshold: no link");
         assert!(links.iter().all(|l| !l.evidence.is_empty()));
         // Evidence carries attribute + score only, never the compared values.
@@ -346,7 +354,12 @@ mod tests {
         assert!(MatchConfig { deterministic: vec![], fuzzy: None }.validate().is_err());
         let bad = MatchConfig {
             deterministic: vec![],
-            fuzzy: Some(FuzzyRule { attribute: "name".into(), normalizer: Normalizer::Name, auto_accept: 0.8, review: 0.9 }),
+            fuzzy: Some(FuzzyRule {
+                attribute: "name".into(),
+                normalizer: Normalizer::Name,
+                auto_accept: Decimal::from_raw(800_000),
+                review: Decimal::from_raw(900_000),
+            }),
         };
         assert!(bad.validate().is_err());
         let inj = MatchConfig {

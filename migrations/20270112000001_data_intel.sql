@@ -381,7 +381,7 @@ CREATE TABLE axiom.di_identity_links (
     right_system  text NOT NULL,
     right_record  text NOT NULL,
     method        text NOT NULL CHECK (method IN ('deterministic', 'fuzzy')),
-    score         double precision NOT NULL CHECK (score >= 0 AND score <= 1),
+    score         numeric(7, 6) NOT NULL CHECK (score >= 0 AND score <= 1),
     status        text NOT NULL CHECK (status IN ('accepted', 'review', 'rejected')),
     -- Evidence is attribute + score only: compared (possibly personal) values are never stored.
     evidence      jsonb NOT NULL CHECK (
@@ -473,8 +473,8 @@ CREATE TABLE axiom.di_dq_metrics (
     source_object text NOT NULL,
     field         text,
     kind          text NOT NULL CHECK (kind IN ('completeness', 'uniqueness', 'validity', 'freshness')),
-    value         double precision,
-    threshold     double precision NOT NULL,
+    value         numeric(38, 6),
+    threshold     numeric(38, 6) NOT NULL,
     breached      boolean NOT NULL,
     sample_size   bigint NOT NULL CHECK (sample_size >= 0),
     note          text,
