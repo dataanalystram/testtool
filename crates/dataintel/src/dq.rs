@@ -10,33 +10,37 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::contract_shim::{DqKind, DqMetric};
+use crate::contract_shim::{Decimal, DqKind, DqMetric, ratio};
 use crate::mapping::{MappingSpec, apply, field_value, record_key};
 
-/// Thresholds (ratios are minimums, freshness is a maximum age in seconds).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// Thresholds (ratios are minimums, freshness is a maximum age in seconds). Exact decimals: on
+/// the wire a string (`"0.95"`) or an integer; floating-point JSON numbers are refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DqThresholds {
-    pub completeness_min: f64,
-    pub uniqueness_min: f64,
-    pub validity_min: f64,
-    pub freshness_max_seconds: f64,
+    pub completeness_min: Decimal,
+    pub uniqueness_min: Decimal,
+    pub validity_min: Decimal,
+    pub freshness_max_seconds: Decimal,
 }
 
 impl Default for DqThresholds {
     fn default() -> Self {
-        Self { completeness_min: 0.95, uniqueness_min: 1.0, validity_min: 0.99, freshness_max_seconds: 86_400.0 }
+        Self {
+            completeness_min: Decimal::from_raw(950_000),
+            uniqueness_min: Decimal::ONE,
+            validity_min: Decimal::from_raw(990_000),
+            freshness_max_seconds: Decimal::from_int(86_400),
+        }
     }
 }
 
 impl DqThresholds {
     pub fn validate(&self) -> Result<(), String> {
-        let ratio = |x: f64| x.is_finite() && (0.0..=1.0).contains(&x);
-        if ratio(self.completeness_min)
-            && ratio(self.uniqueness_min)
-            && ratio(self.validity_min)
-            && self.freshness_max_seconds.is_finite()
-            && self.freshness_max_seconds > 0.0
+        if self.completeness_min.is_unit_interval()
+            && self.uniqueness_min.is_unit_interval()
+            && self.validity_min.is_unit_interval()
+            && self.freshness_max_seconds > Decimal::ZERO
         {
             Ok(())
         } else {
@@ -45,8 +49,9 @@ impl DqThresholds {
     }
 }
 
-fn round4(x: f64) -> f64 {
-    (x * 10_000.0).round() / 10_000.0
+/// Age in exact seconds (millisecond resolution), never negative.
+fn age_seconds(ms: i64) -> Decimal {
+    Decimal::from_raw(i128::from(ms.max(0)) * 1_000)
 }
 
 /// Measure the current (non-deleted) records of one source object.
@@ -55,15 +60,8 @@ pub fn measure(spec: &MappingSpec, records: &[Record], now: DateTime<Utc>, th: &
     let n = live.len();
     let obj = spec.source_object.clone();
     let mut out = Vec::new();
-    let metric = |field: Option<String>, kind: DqKind, value: Option<f64>, threshold: f64, breached: bool, note: Option<String>| DqMetric {
-        object: obj.clone(),
-        field,
-        kind,
-        value: value.map(round4),
-        threshold,
-        breached,
-        sample_size: n as u64,
-        note,
+    let metric = |field: Option<String>, kind: DqKind, value: Option<Decimal>, threshold: Decimal, breached: bool, note: Option<String>| {
+        DqMetric { object: obj.clone(), field, kind, value, threshold, breached, sample_size: n as u64, note }
     };
     if n == 0 {
         out.push(metric(None, DqKind::Completeness, None, th.completeness_min, false, Some("no records".into())));
@@ -82,7 +80,7 @@ pub fn measure(spec: &MappingSpec, records: &[Record], now: DateTime<Utc>, th: &
                 }
             }
         }
-        let completeness = present as f64 / n as f64;
+        let completeness = ratio(present as u64, n as u64);
         out.push(metric(
             Some(m.source.clone()),
             DqKind::Completeness,
@@ -91,12 +89,12 @@ pub fn measure(spec: &MappingSpec, records: &[Record], now: DateTime<Utc>, th: &
             completeness < th.completeness_min,
             None,
         ));
-        let validity = if present == 0 { 1.0 } else { valid as f64 / present as f64 };
+        let validity = if present == 0 { Decimal::ONE } else { ratio(valid as u64, present as u64) };
         out.push(metric(Some(m.source.clone()), DqKind::Validity, Some(validity), th.validity_min, validity < th.validity_min, None));
     }
     let keys: Vec<Option<String>> = live.iter().map(|r| record_key(spec, &r.fields)).collect();
     let distinct: BTreeSet<&String> = keys.iter().flatten().collect();
-    let uniqueness = distinct.len() as f64 / n as f64;
+    let uniqueness = ratio(distinct.len() as u64, n as u64);
     let missing_keys = keys.iter().filter(|k| k.is_none()).count();
     out.push(metric(
         Some(spec.key.join(",")),
@@ -108,8 +106,7 @@ pub fn measure(spec: &MappingSpec, records: &[Record], now: DateTime<Utc>, th: &
     ));
     match live.iter().filter_map(|r| r.modified_at).max() {
         Some(newest) => {
-            let age = (now - newest).num_milliseconds() as f64 / 1000.0;
-            let age = age.max(0.0);
+            let age = age_seconds((now - newest).num_milliseconds());
             out.push(metric(None, DqKind::Freshness, Some(age), th.freshness_max_seconds, age > th.freshness_max_seconds, None));
         }
         None => out.push(metric(
@@ -150,16 +147,16 @@ mod tests {
         let m = measure(&sf_spec(), &recs, now, &DqThresholds::default());
         let get = |k: DqKind, f: Option<&str>| m.iter().find(|x| x.kind == k && x.field.as_deref() == f).unwrap().clone();
         let c = get(DqKind::Completeness, Some("Name"));
-        assert_eq!(c.value, Some(0.6667));
+        assert_eq!(c.value.map(|v| v.to_string()).as_deref(), Some("0.666667"));
         assert!(c.breached);
         let v = get(DqKind::Validity, Some("AnnualRevenue"));
-        assert_eq!(v.value, Some(0.5));
+        assert_eq!(v.value.map(|v| v.to_string()).as_deref(), Some("0.500000"));
         assert!(v.breached);
         let u = get(DqKind::Uniqueness, Some("Id"));
-        assert_eq!(u.value, Some(0.6667), "duplicate key 2");
+        assert_eq!(u.value.map(|v| v.to_string()).as_deref(), Some("0.666667"), "duplicate key 2");
         assert!(u.breached);
         let fr = get(DqKind::Freshness, None);
-        assert!(fr.value.unwrap() >= 3599.0 && !fr.breached);
+        assert!(fr.value.unwrap() >= Decimal::from_int(3599) && !fr.breached);
         assert!(m.iter().all(|x| x.sample_size == 3));
     }
 
@@ -167,7 +164,19 @@ mod tests {
     fn empty_and_unmeasurable_fail_closed_on_freshness() {
         let m = measure(&sf_spec(), &[], Utc::now(), &DqThresholds::default());
         assert!(m.iter().any(|x| x.kind == DqKind::Freshness && x.breached && x.value.is_none()));
-        assert!(DqThresholds { completeness_min: 1.5, ..DqThresholds::default() }.validate().is_err());
+        assert!(DqThresholds { completeness_min: Decimal::from_raw(1_500_000), ..DqThresholds::default() }.validate().is_err());
+        // Exact decimals on the wire: strings or integers, never floats.
+        let th: DqThresholds = serde_json::from_value(
+            json!({"completeness_min": "0.9", "uniqueness_min": 1, "validity_min": "0.99", "freshness_max_seconds": "3600"}),
+        )
+        .unwrap();
+        assert_eq!(th.completeness_min.to_string(), "0.900000");
+        assert!(
+            serde_json::from_value::<DqThresholds>(
+                json!({"completeness_min": 0.9, "uniqueness_min": 1, "validity_min": "0.99", "freshness_max_seconds": 3600})
+            )
+            .is_err()
+        );
         assert!(DqThresholds::default().validate().is_ok());
     }
 }
