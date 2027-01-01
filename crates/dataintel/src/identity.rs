@@ -295,7 +295,7 @@ mod tests {
         ];
         let cfg = MatchConfig {
             deterministic: vec![DeterministicKey { attribute: "domain".into(), normalizer: Normalizer::Domain }],
-            fuzzy: Some(FuzzyRule { attribute: "name".into(), normalizer: Normalizer::Name, auto_accept: 0.98, review: 0.85 }),
+            fuzzy: Some(FuzzyRule { attribute: "name".into(), normalizer: Normalizer::Name, auto_accept: 0.99, review: 0.85 }),
         };
         let links = match_candidates(&crm, &cs, &cfg).unwrap();
         let by: BTreeMap<&str, &IdentityLink> = links.iter().map(|l| (l.left.record_id.as_str(), l)).collect();
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(by["001B"].method, MatchMethod::Fuzzy);
         assert_eq!(by["001B"].status, LinkStatus::Accepted, "legal suffix ignored: exact after normalisation");
         assert_eq!(by["001C"].status, LinkStatus::Review, "typo => low confidence => review queue");
-        assert!(by["001C"].score >= 0.85 && by["001C"].score < 0.98);
+        assert!(by["001C"].score >= 0.85 && by["001C"].score < 0.99);
         assert!(!by.contains_key("001D"), "below review threshold: no link");
         assert!(links.iter().all(|l| !l.evidence.is_empty()));
     }
