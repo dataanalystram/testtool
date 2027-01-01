@@ -2,7 +2,8 @@
 
 sqlx migrations in `migrations/`, integer versions `YYYYMMDDNNNNNN`, applied to a fresh database
 per test run. Every new migration is added here **in the same PR** that adds it;
-`.github/workflows/integration-guards.yml` (job `migrations`) fails a PR whose migration is
+`.github/workflows/integration-guards.yml` (job `migrations`) and the assurance control check
+`ACC-MIGRATION-REGISTER` (`tools/assurance/control_checks.py`, same block table) fail a PR whose migration is
 unregistered, duplicated, badly named or outside its workstream's block.
 
 ## Reserved blocks
@@ -22,7 +23,7 @@ unregistered, duplicated, badly named or outside its workstream's block.
 | K Assurance M9 | wave 2 | 20270109000000 – 20270109009999 | |
 | B Cloud/BYOC | axiom-ws-cloud | 20270110000000 – 20270110009999 | only if needed |
 | J Frontend | axiom-ws-frontend | none | no database migrations |
-| **Phase 2** (reserved 2027-01-01, `work` directive Phase 2; see `PHASE2_PLAN.md`) | | | |
+| **Phase 2** (reserved 2027-01-01; see `PHASE2_PLAN.md`) | | | |
 | INT2 integration | int2/* | 20270111000000 – 20270111009999 | none planned (contracts are pure types) |
 | M10 Data intelligence | m10/* | 20270112000000 – 20270112009999 | mappings, provenance, drift, DQ, identity links, sync state |
 | M11 Agentic infrastructure | m11/* | 20270113000000 – 20270113009999 | model providers, model calls, agent runs, agent memory |
