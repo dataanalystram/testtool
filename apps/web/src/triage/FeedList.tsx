@@ -1,9 +1,10 @@
-import { Badge } from "@axiom/ui";
+import { Icon } from "@axiom/ui";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import type { FeedItem, FeedKind } from "@/api/views";
+import { LabelBadge, When } from "@/live/common";
+import { displayName } from "@/live/format";
 
 export const KIND_LABEL: Record<FeedKind, string> = { risk: "Risk", approval: "Approval", task: "Task", agent_draft: "Agent draft" };
-const KIND_TONE: Record<FeedKind, "danger" | "warning" | "info" | "success"> = { risk: "danger", approval: "warning", task: "info", agent_draft: "success" };
 
 export interface FeedListProps {
   items: FeedItem[];
@@ -48,8 +49,8 @@ export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone,
   if (items.length === 0) {
     return (
       <div className="ax-feed__empty" role="status">
-        <p className="ax-feed__empty-title">All clear</p>
-        <p className="ax-muted">Nothing left in {label.toLowerCase()}.{tagFilter ? " Clear the tag filter to see more." : ""}</p>
+        <p className="ax-feed__empty-title">Nothing left to triage</p>
+        <p className="ax-muted">{tagFilter ? "Clear the tag filter to see the rest of " + label.toLowerCase() + "." : `You have cleared ${label.toLowerCase()}. New items arrive here as the server classifies them.`}</p>
       </div>
     );
   }
@@ -72,28 +73,29 @@ export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone,
               onContextMenu={(e) => onContext(e, item)}
               onKeyDown={(e) => onRowKey(e, item)}
             >
-              <span className="ax-row__top">
-                <Badge tone={KIND_TONE[item.kind]}>{KIND_LABEL[item.kind]}</Badge>
-                <span className="ax-row__title">{item.title}</span>
-              </span>
-              <span className="ax-row__meta">
-                <span>{item.source}</span>
-                <span aria-hidden="true">·</span>
-                <span>{item.created_at}</span>
-                {item.tags.map((t) => (
-                  <span key={t} className="ax-row__tag">
-                    #{t}
+              <span className={`ax-kind ax-kind--${item.kind}`} aria-hidden="true" />
+              <span className="ax-row__body">
+                <span className="ax-row__top">
+                  <span className="ax-visually-hidden">{KIND_LABEL[item.kind]}: </span>
+                  <span className="ax-row__title">{displayName(item.title)}</span>
+                  <When iso={item.created_at} />
+                </span>
+                <span className="ax-row__meta">
+                  <span className={`ax-row__kindtxt ax-row__kindtxt--${item.kind}`} aria-hidden="true">
+                    {KIND_LABEL[item.kind]}
                   </span>
-                ))}
+                  <span className="ax-row__source">{item.source}</span>
+                  {item.label ? <LabelBadge label={item.label} /> : null}
+                </span>
               </span>
             </button>
             <div className="ax-row__actions" role="group" aria-label={`Actions for ${item.title}`}>
               <button type="button" className="ax-iconbtn" onClick={() => onDone(item)} aria-keyshortcuts="E" title="Mark done (E)">
-                <span aria-hidden="true">✓</span>
+                <Icon name="check" />
                 <span className="ax-visually-hidden">Mark done</span>
               </button>
               <button type="button" className="ax-iconbtn" onClick={() => onRemind(item)} aria-keyshortcuts="H" title="Remind me later (H)">
-                <span aria-hidden="true">⏰</span>
+                <Icon name="clock" />
                 <span className="ax-visually-hidden">Remind me later</span>
               </button>
               <button
@@ -107,7 +109,7 @@ export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone,
                   openMenu(r.left, r.bottom + 4, item);
                 }}
               >
-                <span aria-hidden="true">⋯</span>
+                <Icon name="more" />
                 <span className="ax-visually-hidden">More actions</span>
               </button>
             </div>
