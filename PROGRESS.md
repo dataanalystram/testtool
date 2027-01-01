@@ -23,6 +23,17 @@ migrations, security blockers, dependency map, merge queue, decisions).
 | Outstanding dependencies | M10 → contracts 0.3.0 (#29); M12 → M10 + M11 + M13; M14 → APIs from M10–M13; M17 → M10–M14 + M18; owner actions in `docs/ops/REPO_SECRETS.md` |
 | Merge queue | 1. #29 INT2 → 2. #30 M10 / M11 / M16 (parallel) → M13 → M12 → #28 + M14 → M15 → M17; M18/M19/M20 by dependency (`docs/integration/PHASE2_PLAN.md` §3) |
 
+## M10 data intelligence — PR #30 (Agent A, updated 2027-01-01)
+
+| Item | Value |
+|---|---|
+| Branch / PR | `m10/data-intel` / [#30](https://github.com/dataanalystram/testtool/pull/30) (draft, not merged) |
+| Code head | `de6e07b` (main incl. PR #29 merged in at `a5d28a5`, no rebase) |
+| CI | ci-stage-a [53083354694](https://github.com/dataanalystram/testtool/actions/runs/53083354694): lint, test, supply-chain, control checks, readiness green — nextest **625 passed / 0 failed / 0 skipped** (JUnit); integration-guards [53083354651](https://github.com/dataanalystram/testtool/actions/runs/53083354651) green; per-job table in `docs/milestones/M10.md` |
+| M10 evidence | DP (PG18) 35/35 pass, DA (HTTP e2e) 16/16 pass, `axiom-dataintel` 37 unit tests pass |
+| Review | self-assessment `docs/reviews/M10_REVIEW_REQUEST.md`; independent review + security-owner sign-off (authorization additions) pending |
+| Remaining | `docs/REMAINING_WORK.md` § M10 |
+
 ## Verified main CI — `b902d46` (2027-01-01, INT2)
 
 `main` head = `b902d4619767ef86924ad17b70538d5b16a982d6` (merge of PR #27) at verification time
