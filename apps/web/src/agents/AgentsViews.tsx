@@ -1,4 +1,4 @@
-import { Badge, Button, Card, DataTable, SplitPane } from "@axiom/ui";
+import { Badge, Button, Card, DataTable, Icon, SplitPane } from "@axiom/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -190,16 +190,16 @@ export function ApprovalsView() {
                 {items.map((d: Draft) => (
                   <li key={d.id} className={d.id === shown?.id ? "ax-row is-selected" : "ax-row"}>
                     <button type="button" className="ax-row__main" aria-current={d.id === shown?.id ? "true" : undefined} onClick={() => setSelected(d.id)} data-testid="draft-row">
-                      <span className="ax-row__top">
-                        <DraftStatusBadge s={d.status} />
-                        <span className="ax-row__title">{d.action_type.replace(/_/g, " ")}</span>
-                      </span>
-                      <span className="ax-row__meta">
-                        <span>{d.agent_id}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>v{d.version}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{d.viewer_role}</span>
+                      <span className="ax-row__body">
+                        <span className="ax-row__top">
+                          <span className="ax-row__title ax-row__title--sentence">{d.action_type.replace(/_/g, " ")}</span>
+                          <span className="ax-muted ax-small">v{d.version}</span>
+                        </span>
+                        <span className="ax-row__meta">
+                          <DraftStatusBadge s={d.status} />
+                          <span className="ax-row__source">{d.agent_id}</span>
+                          <span>{statusText(d.viewer_role)}</span>
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -209,9 +209,9 @@ export function ApprovalsView() {
           }
           secondary={
             shown ? (
-              <div>
+              <div className="ax-pane">
                 <Button variant="ghost" size="sm" className="ax-detail__back" onClick={() => setSelected(null)}>
-                  ← Back to drafts
+                  <Icon name="back" /> Back to drafts
                 </Button>
                 <DraftReview draft={shown} />
               </div>

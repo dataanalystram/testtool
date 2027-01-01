@@ -347,3 +347,6 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
 .ax-certlegend li { display: inline-flex; align-items: baseline; gap: 6px; }
 .ax-certlegend p { margin: 0; color: var(--ax-text); }
 .ax-formula__title { font-weight: 500; }
+.ax-row__title--sentence::first-letter { text-transform: uppercase; }
+.ax-pane { padding: 4px 0 24px 20px; min-width: 0; }
+@media (max-width: 900px) { .ax-pane { padding-left: 0; } }

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLiveApi, type ConcentrationByCurrency, type CustomerExposure, type ExpansionSignal, type Formula, type Insight, type MarginRisk, type MetricSummary, type RenewalRisk } from "@/api/live";
 import { ExplanationBlock, LabelBadge, Markings, Money, MoneyCell, NonFactLinks, Problem } from "@/live/common";
-import { absoluteTime, basisPoints, displayName, formatMinor, moneyList } from "@/live/format";
+import { absoluteTime, basisPoints, displayName, formatMinor, moneyList, statusText } from "@/live/format";
 import { Loading } from "@/ontology/common";
 
 function useAnalysis() {
@@ -249,7 +249,7 @@ function InsightRow({ i, onOpen, active }: { i: Insight; onOpen: () => void; act
             {amounts.length > 0 && <Money text={amounts[0] ?? ""} />}
           </span>
           <span className="ax-row__meta">
-            <span className={i.kind === "risk" ? "ax-row__kindtxt ax-row__kindtxt--risk" : "ax-row__kindtxt"}>{i.kind === "risk" ? `${i.severity} risk` : "Opportunity"}</span>
+            <span className={i.kind === "risk" ? "ax-row__kindtxt ax-row__kindtxt--risk" : "ax-row__kindtxt"}>{i.kind === "risk" ? statusText(`${i.severity} risk`) : "Opportunity"}</span>
             <span className="ax-row__source">{displayName(i.subject.name)}</span>
             <code className="ax-row__source">{i.formula_id}</code>
             {i.score !== undefined && <span>score {i.score}</span>}

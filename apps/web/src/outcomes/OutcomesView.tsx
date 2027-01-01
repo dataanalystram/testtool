@@ -264,13 +264,15 @@ export function OutcomesView() {
                 {items.map((o: OutcomeVersion) => (
                   <li key={o.id} className={o.name === current ? "ax-row is-selected" : "ax-row"}>
                     <button type="button" className="ax-row__main" onClick={() => setOpen(o.name)} aria-current={o.name === current ? "true" : undefined} data-testid="outcome-row">
-                      <span className="ax-row__top">
-                        <span className="ax-row__title">{displayName(o.spec.title)}</span>
-                      </span>
-                      <span className="ax-row__meta">
-                        <code>{o.name}</code>
-                        <span>v{o.version}</span>
-                        <span>{o.spec.direction === "decrease" ? "Lower is better" : o.spec.direction === "increase" ? "Higher is better" : o.spec.direction}</span>
+                      <span className="ax-row__body">
+                        <span className="ax-row__top">
+                          <span className="ax-row__title">{displayName(o.spec.title)}</span>
+                          <span className="ax-muted ax-small">v{o.version}</span>
+                        </span>
+                        <span className="ax-row__meta">
+                          <code className="ax-row__source">{o.name}</code>
+                          <span>{o.spec.direction === "decrease" ? "Lower is better" : o.spec.direction === "increase" ? "Higher is better" : o.spec.direction}</span>
+                        </span>
                       </span>
                     </button>
                   </li>
