@@ -257,6 +257,7 @@ function TriageWorkspace({ mock }: { mock: boolean }) {
         <span><kbd className="ax-kbd">e</kbd> done</span>
         <span><kbd className="ax-kbd">h</kbd> remind</span>
         <span><kbd className="ax-kbd">a</kbd> agent</span>
+        <span><kbd className="ax-kbd">c</kbd> note</span>
       </p>
       <p className="ax-visually-hidden" role="status" aria-live="polite" data-testid="feed-status">
         {announce}
