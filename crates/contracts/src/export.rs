@@ -5,18 +5,33 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::agent_runs::{AgentRun, AgentRunId, AgentRunStatus, RefusalReasonCode};
 use crate::agents::{AgentTool, ToolCapability};
 use crate::api::{ApiVersion, Page};
 use crate::audit::{AuditDecision, AuditOutcome, AuditRecord};
 use crate::authz::{
     AuthzAction, AuthzDecision, AuthzReason, AuthzRequest, Channel, Classification, Obligations, PermitBinding, ResourceRef, Verb,
 };
+use crate::bindings::{VerificationMethod, WorkflowOutcomeBinding};
 use crate::cloud::CloudProviderKind;
+use crate::commercial::{
+    BillingInterval, Entitlement, FeeKind, InvoiceDraft, InvoiceLine, InvoiceState, MeterKind, OutcomeContract, OutcomeContractState,
+    OutcomeTerm, Plan, UsageMeter, ValueBasis,
+};
 use crate::connectors::ConnectorManifest;
+use crate::data_intel::{
+    ConnectorRecord, DqDimension, DqMetric, DqStatus, DriftSeverity, FieldMapping, IdentityLink, IdentityLinkMethod, IdentityLinkState,
+    MappingApprovalState, MappingId, MatchEvidence, OntologyMapping, RelationshipMapping, SchemaDriftEvent, SchemaDriftKind,
+    SourceProvenance,
+};
+use crate::decimal::Decimal;
 use crate::error::{ErrorResponse, FieldError};
 use crate::events::EventEnvelope;
 use crate::evidence::{EvidenceRecord, EvidenceStatus, EvidenceTarget};
+use crate::feed::{FeedItemRef, FeedNote, FeedTag, NoteVisibility};
 use crate::ids::{EntityId, EntityRef, Principal, PrincipalId, PrincipalKind, SourceSystemRef, TenantId};
+use crate::migration::{MigrationPlan, MigrationPlanId, MigrationPlanState, MigrationStep, MigrationStepKind};
+use crate::models::{ModelApiKind, ModelCall, ModelCallStatus, ModelHosting, ModelProvider};
 use crate::ontology::{
     ActionTypeDef, Cardinality, DataType, FunctionContract, InterfaceDef, LinkTypeDef, ObjectTypeDef, OntologyVersion, OntologyVersionId,
     OntologyVersionState, ParameterDef, PropertyDef, SharedProperty,
@@ -99,6 +114,59 @@ pub fn schema_bundle() -> Value {
         "ErrorResponse" => ErrorResponse,
         "ApiVersion" => ApiVersion,
         "Page" => Page<Value>,
+        // 0.3.0 (Phase 2)
+        "Decimal" => Decimal,
+        "ConnectorRecord" => ConnectorRecord,
+        "MappingId" => MappingId,
+        "MappingApprovalState" => MappingApprovalState,
+        "FieldMapping" => FieldMapping,
+        "RelationshipMapping" => RelationshipMapping,
+        "OntologyMapping" => OntologyMapping,
+        "SourceProvenance" => SourceProvenance,
+        "SchemaDriftKind" => SchemaDriftKind,
+        "DriftSeverity" => DriftSeverity,
+        "SchemaDriftEvent" => SchemaDriftEvent,
+        "DqDimension" => DqDimension,
+        "DqStatus" => DqStatus,
+        "DqMetric" => DqMetric,
+        "IdentityLinkMethod" => IdentityLinkMethod,
+        "IdentityLinkState" => IdentityLinkState,
+        "MatchEvidence" => MatchEvidence,
+        "IdentityLink" => IdentityLink,
+        "ModelHosting" => ModelHosting,
+        "ModelApiKind" => ModelApiKind,
+        "ModelProvider" => ModelProvider,
+        "ModelCallStatus" => ModelCallStatus,
+        "ModelCall" => ModelCall,
+        "AgentRunId" => AgentRunId,
+        "RefusalReasonCode" => RefusalReasonCode,
+        "AgentRunStatus" => AgentRunStatus,
+        "AgentRun" => AgentRun,
+        "VerificationMethod" => VerificationMethod,
+        "WorkflowOutcomeBinding" => WorkflowOutcomeBinding,
+        "MigrationPlanId" => MigrationPlanId,
+        "MigrationPlanState" => MigrationPlanState,
+        "MigrationStepKind" => MigrationStepKind,
+        "MigrationStep" => MigrationStep,
+        "MigrationPlan" => MigrationPlan,
+        "FeedItemRef" => FeedItemRef,
+        "FeedTag" => FeedTag,
+        "NoteVisibility" => NoteVisibility,
+        "FeedNote" => FeedNote,
+        // 0.3.0 M18 commercial
+        "BillingInterval" => BillingInterval,
+        "MeterKind" => MeterKind,
+        "Entitlement" => Entitlement,
+        "Plan" => Plan,
+        "UsageMeter" => UsageMeter,
+        "FeeKind" => FeeKind,
+        "ValueBasis" => ValueBasis,
+        "OutcomeContractState" => OutcomeContractState,
+        "OutcomeTerm" => OutcomeTerm,
+        "OutcomeContract" => OutcomeContract,
+        "InvoiceState" => InvoiceState,
+        "InvoiceLine" => InvoiceLine,
+        "InvoiceDraft" => InvoiceDraft,
     );
     json!({ "contracts_version": crate::CONTRACTS_VERSION, "schemas": m })
 }

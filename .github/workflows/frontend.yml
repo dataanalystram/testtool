@@ -243,18 +243,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  dependency-review:
-    name: dependency review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: high
-          comment-summary-in-pr: on-failure
+  # Dependency review moved to .github/workflows/dependency-review.yml (INT2, 2027-01-01): it runs on
+  # every PR (not only web paths) and is enforced automatically once the repository's dependency
+  # graph is enabled (docs/ops/REPO_SECRETS.md section 6). Same action, same pin, same fail-on-severity.
 
   summary:
     name: results (passed / failed / skipped)

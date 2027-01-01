@@ -16,14 +16,37 @@ import sys
 import xml.etree.ElementTree as ET
 
 
+MARKER = "AXIOM-EVIDENCE"
+
+
+def evidence_markers(tc):
+    """Statuses of the evidence records a test function wrote (marker lines on its stdout)."""
+    out = []
+    for tag in ("system-out", "system-err"):
+        el = tc.find(tag)
+        if el is not None and el.text:
+            for line in el.text.splitlines():
+                parts = line.strip().split(" ", 2)
+                if len(parts) >= 2 and parts[0] == MARKER:
+                    out.append(parts[1])
+    return out
+
+
 def junit_counts(paths):
-    c = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+    """Count JUnit test functions. A test function that did not fail and whose evidence records
+    were ALL skipped (no pass/fail record) did not execute its checks: it is counted as skipped
+    rather than passed, and marked so in junit-effective.xml (a copy; junit.xml is left as nextest wrote it). The required-skip guard is unaffected: it reads
+    the evidence records themselves (a skipped local record still fails the job)."""
+    c = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0, "reclassified_skipped": 0}
     for p in paths:
         if not os.path.exists(p):
             continue
-        root = ET.parse(p).getroot()
+        tree = ET.parse(p)
+        root = tree.getroot()
         suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+        changed = False
         for s in suites:
+            suite_reclassified = 0
             for tc in s.findall("testcase"):
                 c["tests"] += 1
                 if tc.find("failure") is not None:
@@ -32,6 +55,21 @@ def junit_counts(paths):
                     c["errors"] += 1
                 elif tc.find("skipped") is not None:
                     c["skipped"] += 1
+                else:
+                    m = evidence_markers(tc)
+                    if m and all(x == "skipped" for x in m):
+                        sk = ET.SubElement(tc, "skipped")
+                        sk.set("message", f"all {len(m)} evidence record(s) skipped: checks not executed in this job")
+                        c["skipped"] += 1
+                        c["reclassified_skipped"] += 1
+                        suite_reclassified += 1
+                        changed = True
+            if suite_reclassified:
+                s.set("skipped", str(int(s.get("skipped", "0")) + suite_reclassified))
+        if changed:
+            # The raw nextest report stays untouched (downstream guards parse it); the annotated copy
+            # sits next to it as junit-effective.xml and is uploaded with the evidence artifact.
+            tree.write(os.path.join(os.path.dirname(p) or ".", "junit-effective.xml"), encoding="utf-8", xml_declaration=True)
     c["passed"] = c["tests"] - c["failures"] - c["errors"] - c["skipped"]
     return c
 
@@ -71,6 +109,7 @@ def main():
         "| source | passed | failed | skipped |",
         "|---|---|---|---|",
         f'| nextest test functions | {j["passed"]} | {j["failures"] + j["errors"]} | {j["skipped"]} |',
+        f'| (of which skipped because every evidence record was skipped) | - | - | {j["reclassified_skipped"]} |',
         f'| evidence checks (local) | {len(by["pass"])} | {len(by["fail"])} | {len(local_skips)} |',
         f'| evidence checks (emulator/real, skipped) | - | - | {len(other_skips)} |',
         "",

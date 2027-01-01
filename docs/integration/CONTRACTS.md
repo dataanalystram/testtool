@@ -1,4 +1,8 @@
-# Axiom shared contracts — `axiom-contracts` v0.1.0
+# Axiom shared contracts — `axiom-contracts` (current: v0.3.0)
+
+Version history: 0.1.0 initial set; 0.2.0 authz additions; **0.3.0 Phase 2 set** (section
+"Phase 2 additions (v0.3.0)" below). All changes since 0.1.0 are additive: every 0.1/0.2 wire value
+still deserializes (test `v0_1_and_v0_2_wire_values_still_deserialize`).
 
 Owner: workstream INT (`axiom-int`). Crate: `crates/contracts` (package `axiom-contracts`,
 `CONTRACTS_VERSION = "0.1.0"`). Directive §4: shared interfaces are defined **once**, here.
@@ -156,6 +160,35 @@ by King's API crate; a stated tenant must equal the token's), `IDEMPOTENCY_KEY_H
 
 ### Export — `export`
 `schema_bundle()`, `schema_bundle_pretty()`, `SNAPSHOT_PATH`.
+
+## Phase 2 additions (v0.3.0)
+
+Additive MINOR release for the Phase 2 workstreams (M10–M17). Tests: `crates/contracts/tests/phase2.rs`
+(round trips, invariants, stable codes, schema presence, backward compatibility). JSON Schema of every
+type is in `crates/contracts/schema/contracts.schema.json`; the web app's TypeScript types are
+generated from it (`apps/web/src/api/generated/contracts.ts`).
+
+| Module | Types | Consumers | Notes |
+|---|---|---|---|
+| `decimal` | `Decimal`, `DecimalError` | all | CB-1 shape: `i128` scaled 10^6 = `numeric(38,6)`; wire is a string with 6 decimals (`"960.000000"`); integers accepted, JSON floats rejected; checked add/sub. `Money` (currency + minor units) stays with the outcomes crate until its owner promotes it. |
+| `data_intel` | `ConnectorRecord`, `MappingId`, `MappingApprovalState`, `FieldMapping`, `RelationshipMapping`, `OntologyMapping`, `SourceProvenance`, `SchemaDriftKind`, `DriftSeverity`, `SchemaDriftEvent`, `DqDimension`, `DqStatus`, `DqMetric`, `IdentityLinkMethod`, `IdentityLinkState`, `MatchEvidence`, `IdentityLink` | M10, M12, M13, M14 | mapping lifecycle (aligned with M10) draft→in_review→approved/rejected, approved→blocked (breaking drift)→in_review, approved→superseded; only `approved` materialises; provenance may be field-level (field, property, transform, value hash); identity evidence carries attribute scores only, never compared values; `validate()` enforces four-eyes (decider ≠ proposer). DQ `not_evaluated` never counts as a pass. Transforms are named registry entries, never code. Drift carries metadata only, never record data. |
+| `models` | `ModelHosting` (local/hosted/fake), `ModelApiKind` (ollama, llama_cpp, openai_compatible, anthropic, fake), `ModelProvider`, `ModelCallStatus`, `ModelCall` | M11, M14, M15 | providers disabled by default; credentials by secret reference only; a call records provider, model, tokens in/out, exact cost + ISO 4217 currency, latency, status, refusal code; no prompt/completion text. |
+| `agent_runs` | `AgentRunId`, `RefusalReasonCode`, `AgentRunStatus`, `AgentRun` | M11, M14, M16 | 26 **stable** refusal codes (never renamed/reused; new ones appended, MINOR bump); `from_runtime_code` maps model-gateway error codes and agent run-status codes onto them. `validate()`: refusal set ⇔ status refused; finished_at set ⇔ terminal. |
+| `bindings` | `VerificationMethod`, `WorkflowOutcomeBinding` | M11, M12, value ledger | a workflow/agent declares the outcome metric it moves, expected direction/effect, attribution window (1–365 days) and how the effect is verified; never changes an outcome's status. |
+| `migration` | `MigrationPlanId`, `MigrationPlanState`, `MigrationStepKind`, `MigrationStep`, `MigrationPlan` | M12, M17 | `execution_order()` (dependency order, cycle/unknown/duplicate detection); `validate()` rejects external-write steps unless `external_writes_enabled` (default false) and requires an approver ≠ creator for approved/executing/completed plans. |
+| `commercial` (M18) | `BillingInterval`, `MeterKind`, `Entitlement`, `Plan`, `UsageMeter`, `FeeKind`, `ValueBasis`, `OutcomeContractState`, `OutcomeTerm`, `OutcomeContract`, `InvoiceState`, `InvoiceLine`, `InvoiceDraft` | M18, M17 | exact decimals throughout; `InvoiceDraft::validate` checks lines sum exactly to the total, rejects `estimated` value and outcome lines without evidence; an active contract records customer acceptance; usage meters are idempotent per key. Drafts only — simulated billing, never a real charge. |
+| `feed` | `FeedItemRef`, `FeedTag`, `NoteVisibility`, `FeedNote`, `is_valid_tag`, `FEED_NOTE_MAX_CHARS` | M14 | annotations never widen access to the item; tags `^[a-z0-9][a-z0-9_-]{0,63}$`; notes ≤ 4000 chars, plain text rendered escaped, private or tenant-visible. |
+
+Refusal codes (wire strings): `policy_denied`, `approval_required`, `approval_rejected`,
+`kill_switch_engaged`, `step_budget_exceeded`, `token_budget_exceeded`, `time_budget_exceeded`,
+`cost_budget_exceeded`, `rate_limited`, `tenant_disabled`, `tenant_not_configured`,
+`provider_disabled`, `provider_unavailable`, `provider_error`, `no_eligible_model`,
+`config_invalid`, `content_filtered`, `prompt_injection_detected`, `data_exfiltration_blocked`,
+`classification_exceeded`, `tool_not_allowed`, `invalid_tool_arguments`, `model_output_invalid`,
+`evidence_insufficient`, `external_writes_disabled`, `cancelled_by_user`.
+
+Not in 0.3.0 (would be breaking): switching `Outcome.baseline/target/observed` from `f64` to
+`Decimal` (backlog F11 in `PHASE2_PLAN.md`, planned for 0.4.0 with its consumers).
 
 ## Not yet in the contract (requests welcome)
 Graph query / search request shapes (M4), catalog lineage (M3), deployment profiles (M8) — to be
