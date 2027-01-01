@@ -162,7 +162,8 @@ test("Home (real mode): tags and notes go to the feed annotations API; only own 
   // The other person's shared note: short author id, audience, and the withheld mention said plainly.
   const other = within(screen.getByTestId("notes")).getAllByTestId("note")[0] as HTMLElement;
   expect(within(other).getByTestId("note-author")).toHaveTextContent("0f1e2d3c");
-  expect(within(other).getByTestId("note-author")).not.toHaveTextContent("0f1e2d3c-4b5a");
+  // Visible chrome shows the short id only (the full id is in the title and for screen readers).
+  expect(within(other).getByTestId("note-author").querySelector("code")).toHaveTextContent(/^0f1e2d3c…$/);
   expect(within(other).getByTestId("note-visibility")).toHaveTextContent("Everyone who can see this item");
   expect(other).toHaveTextContent("One linked item is hidden from you");
 
