@@ -68,11 +68,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
-fn sec_for(st: &AppState, p: &Principal) -> SecurityContext {
+pub(crate) fn sec_for(st: &AppState, p: &Principal) -> SecurityContext {
     SecurityContext::new(subject_for(p), st.enforcer().policy_for(p.tenant_id.as_uuid()), crate::ontology::markings_for(p))
 }
 
-fn not_found(rid: &RequestId) -> ApiError {
+pub(crate) fn not_found(rid: &RequestId) -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "not found", rid)
 }
 
@@ -104,7 +104,7 @@ fn store_err(rid: &RequestId, e: StoreError) -> ApiError {
 }
 
 /// Map a store result; a refusal by a rule (separation of duties, MFA, markings) is audited.
-async fn check<T>(
+pub(crate) async fn check<T>(
     st: &AppState,
     p: &Principal,
     rid: &RequestId,
@@ -161,18 +161,18 @@ async fn require(
 }
 
 /// Reads: `list entity`.
-async fn require_read(st: &AppState, p: &Principal, rid: &RequestId, rtype: &str, action: &str) -> Result<String, ApiError> {
+pub(crate) async fn require_read(st: &AppState, p: &Principal, rid: &RequestId, rtype: &str, action: &str) -> Result<String, ApiError> {
     require(st, p, rid, Verb::List, "entity", rtype, action).await
 }
 
 /// Writes derived from data the caller reads: `list entity` + `create entity`.
-async fn require_write(st: &AppState, p: &Principal, rid: &RequestId, rtype: &str, action: &str) -> Result<String, ApiError> {
+pub(crate) async fn require_write(st: &AppState, p: &Principal, rid: &RequestId, rtype: &str, action: &str) -> Result<String, ApiError> {
     let a = require(st, p, rid, Verb::List, "entity", rtype, action).await?;
     let b = require(st, p, rid, Verb::Create, "entity", rtype, action).await?;
     Ok(format!("{a}+{b}"))
 }
 
-async fn guard(st: &AppState, p: &Principal, headers: &HeaderMap, rid: &RequestId, action: &str) -> Result<(), ApiError> {
+pub(crate) async fn guard(st: &AppState, p: &Principal, headers: &HeaderMap, rid: &RequestId, action: &str) -> Result<(), ApiError> {
     if let Err(e) = check_tenant_header(p, headers, rid) {
         audit_denial(st, &p.tenant_context(&rid.0), "outcomes", None, action, "tenant_mismatch".into()).await;
         return Err(e);
@@ -180,31 +180,31 @@ async fn guard(st: &AppState, p: &Principal, headers: &HeaderMap, rid: &RequestI
     Ok(())
 }
 
-async fn begin(st: &AppState, p: &Principal, rid: &RequestId) -> Result<TenantTx, ApiError> {
+pub(crate) async fn begin(st: &AppState, p: &Principal, rid: &RequestId) -> Result<TenantTx, ApiError> {
     st.inner.tdb.begin_as(&p.tenant_context(&rid.0), &bound_principal(p)).await.map_err(|e| ApiError::internal(rid, &e.to_string()))
 }
 
-async fn audit_and_commit(mut tx: TenantTx, rid: &RequestId, ev: axiom_audit::AuditEvent) -> Result<(), ApiError> {
+pub(crate) async fn audit_and_commit(mut tx: TenantTx, rid: &RequestId, ev: axiom_audit::AuditEvent) -> Result<(), ApiError> {
     axiom_audit::append(&mut tx, &ev).await.map_err(|e| ApiError::internal(rid, &e.to_string()))?;
     tx.commit().await.map_err(|e| ApiError::internal(rid, &e.to_string()))
 }
 
-fn allow(rtype: &str, id: Option<String>, action: &str, policy: String) -> axiom_audit::AuditEvent {
+pub(crate) fn allow(rtype: &str, id: Option<String>, action: &str, policy: String) -> axiom_audit::AuditEvent {
     axiom_audit::AuditEvent::new(rtype, id, action, axiom_audit::Decision::Allow, axiom_audit::Outcome::Success).policy(policy)
 }
 
-fn parse<T: DeserializeOwned>(rid: &RequestId, body: &Bytes) -> Result<T, ApiError> {
+pub(crate) fn parse<T: DeserializeOwned>(rid: &RequestId, body: &Bytes) -> Result<T, ApiError> {
     serde_json::from_slice(body).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_body", format!("invalid JSON body: {e}"), rid))
 }
 
 #[derive(Debug, Deserialize)]
-struct Q {
+pub(crate) struct Q {
     version: Option<i32>,
-    as_of: Option<String>,
+    pub(crate) as_of: Option<String>,
     outcome: Option<String>,
 }
 
-fn day(rid: &RequestId, s: Option<&str>) -> Result<NaiveDate, ApiError> {
+pub(crate) fn day(rid: &RequestId, s: Option<&str>) -> Result<NaiveDate, ApiError> {
     match s {
         Some(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d")
             .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid_query", "as_of must be YYYY-MM-DD", rid)),

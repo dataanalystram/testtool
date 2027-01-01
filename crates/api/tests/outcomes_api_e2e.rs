@@ -576,6 +576,138 @@ async fn outcome_routes_http_security() {
         ),
     );
 
+    // IO-007 Home feed tags and notes (M14): visible-item only, shared tags / private + tenant notes,
+    // marking-aware reads, own-tag removal, tenant notes need create rights, audit.
+    let j = |m: Method, url: String, who: &str, corr: &str, body: Option<Value>| {
+        let http = http.clone();
+        let who = who.to_string();
+        let corr = corr.to_string();
+        async move {
+            let b = body.map(|v| ("application/json", v.to_string()));
+            call(&http, m, url, &who, &[("x-request-id", corr.as_str())], b).await
+        }
+    };
+    let item = fiona_only.clone();
+    let tag_url = format!("{api}/api/v1/feed/{item}/tags/q1-review");
+    let t1 = j(Method::PUT, tag_url.clone(), &fiona, "corr-io-tag-01", None).await;
+    let t1_again = j(Method::PUT, tag_url.clone(), &fiona, "corr-io-tag-02", None).await;
+    let t_alice = j(Method::PUT, tag_url.clone(), &alice, "corr-io-tag-03", None).await;
+    let t_beth = j(Method::PUT, tag_url.clone(), &beth, "corr-io-tag-04", None).await;
+    let t_bad = j(Method::PUT, format!("{api}/api/v1/feed/{item}/tags/Bad%20Tag"), &fiona, "corr-io-tag-05", None).await;
+    let link = feed_f.body["items"]
+        .as_array()
+        .and_then(|a| a.iter().find(|i| i["id"] == json!(item)))
+        .and_then(|i| i["links"].as_array().and_then(|l| l.first().cloned()));
+    let mention = link.as_ref().map(|l| json!([{"kind": l["kind"], "id": l["id"]}])).unwrap_or(json!([]));
+    let label = link.as_ref().and_then(|l| l["label"].as_str().map(str::to_string)).unwrap_or_default();
+    let notes_url = format!("{api}/api/v1/feed/{item}/notes");
+    let n_private =
+        j(Method::POST, notes_url.clone(), &fiona, "corr-io-note-01", Some(json!({"body": "fiona private synthetic note", "visibility": "private"})))
+            .await;
+    let n_fiona_tenant =
+        j(Method::POST, notes_url.clone(), &fiona, "corr-io-note-02", Some(json!({"body": "fiona shared note", "visibility": "tenant"}))).await;
+    let n_olga = j(
+        Method::POST,
+        notes_url.clone(),
+        &olga,
+        "corr-io-note-03",
+        Some(json!({"body": format!("olga shared synthetic note @{label}"), "visibility": "tenant", "mentions": mention})),
+    )
+    .await;
+    let n_bad_mention = j(
+        Method::POST,
+        notes_url.clone(),
+        &fiona,
+        "corr-io-note-04",
+        Some(json!({"body": "x", "mentions": [{"kind": "entity", "id": "not-a-visible-link"}]})),
+    )
+    .await;
+    let n_blank = j(Method::POST, notes_url.clone(), &fiona, "corr-io-note-05", Some(json!({"body": "   "}))).await;
+    let n_alice = j(Method::POST, notes_url.clone(), &alice, "corr-io-note-06", Some(json!({"body": "alice"}))).await;
+    let ann = format!("{api}/api/v1/feed/annotations");
+    let a_f = get(&http, ann.clone(), &fiona).await;
+    let a_o = get(&http, ann.clone(), &olga).await;
+    let a_a = get(&http, ann.clone(), &alice).await;
+    let a_b = get(&http, ann.clone(), &beth).await;
+    let tags_on = |r: &Resp| -> Vec<(String, bool)> {
+        r.body["tags"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|t| t["tag"]["item"]["id"] == json!(item))
+                    .map(|t| (t["tag"]["tag"].as_str().unwrap_or("").to_string(), t["by_me"].as_bool().unwrap_or(false)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let bodies = |r: &Resp| -> Vec<String> {
+        r.body["notes"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|n| n["note"]["body"].as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    let olga_del = j(Method::DELETE, tag_url.clone(), &olga, "corr-io-tag-06", None).await;
+    let fiona_del = j(Method::DELETE, tag_url.clone(), &fiona, "corr-io-tag-07", None).await;
+    let a_f2 = get(&http, ann.clone(), &fiona).await;
+    let olga_body = format!("olga shared synthetic note @{label}");
+    let ok = !item.is_empty()
+        && t1.status == StatusCode::OK
+        && t1.body["tag"]["tag"] == json!("q1-review")
+        && t1_again.status == StatusCode::OK
+        && t_alice.status == StatusCode::NOT_FOUND
+        && t_beth.status == StatusCode::NOT_FOUND
+        && t_bad.status == StatusCode::UNPROCESSABLE_ENTITY
+        && n_private.status == StatusCode::CREATED
+        && n_fiona_tenant.status == StatusCode::FORBIDDEN
+        && n_olga.status == StatusCode::CREATED
+        && n_bad_mention.status == StatusCode::UNPROCESSABLE_ENTITY
+        && n_blank.status == StatusCode::UNPROCESSABLE_ENTITY
+        && n_alice.status == StatusCode::NOT_FOUND
+        && a_f.status == StatusCode::OK
+        && tags_on(&a_f) == vec![("q1-review".to_string(), true)]
+        && tags_on(&a_o) == vec![("q1-review".to_string(), false)]
+        && bodies(&a_f).contains(&"fiona private synthetic note".to_string())
+        && bodies(&a_f).contains(&olga_body)
+        && bodies(&a_o).contains(&olga_body)
+        && !bodies(&a_o).contains(&"fiona private synthetic note".to_string())
+        && a_a.status == StatusCode::OK
+        && !a_a.text.contains("q1-review")
+        && !a_a.text.contains("synthetic note")
+        && !a_a.text.contains(&item)
+        && a_b.status == StatusCode::OK
+        && a_b.body["tags"] == json!([])
+        && a_b.body["notes"] == json!([])
+        && olga_del.status == StatusCode::NOT_FOUND
+        && fiona_del.status == StatusCode::NO_CONTENT
+        && tags_on(&a_f2).is_empty();
+    record(
+        "IO-007-feed-tags-notes",
+        "fiona tags her finance item (200, idempotent); alice and beth 404; bad tag 422; private note 201; analyst tenant note 403; olga tenant note with a visible mention 201; invisible mention 422; blank 422; alice note 404; annotations: fiona sees her tag + both notes, olga the tag (not hers) + her note but not fiona's private note, alice and beth nothing about the item; olga cannot remove fiona's tag (404); fiona removes it (204)",
+        ok,
+        format!(
+            "item={item} t1={} again={} alice={} beth={} bad={} priv={} fiona_tenant={} olga={} {} badm={} blank={} alice_note={} a_f={} a_o={} a_a={} a_b={} olga_del={} fiona_del={} after={:?}",
+            t1.status,
+            t1_again.status,
+            t_alice.status,
+            t_beth.status,
+            t_bad.status,
+            n_private.status,
+            n_fiona_tenant.status,
+            n_olga.status,
+            n_olga.text,
+            n_bad_mention.status,
+            n_blank.status,
+            n_alice.status,
+            a_f.text,
+            a_o.text,
+            a_a.text,
+            a_b.text,
+            olga_del.status,
+            fiona_del.status,
+            tags_on(&a_f2)
+        ),
+    );
+
     // IO-006 tenant header mismatch and the audit trail.
     let mismatch =
         call(&http, Method::GET, o.clone(), &fiona, &[("x-axiom-tenant", T_BETA), ("x-request-id", "corr-io-tenant-01")], None).await;
@@ -595,6 +727,10 @@ async fn outcome_routes_http_security() {
         && has("value_ledger", "record_contracted", "allow", "corr-io-fee-01")
         && has("value_ledger", "certify", "deny", "corr-io-cert-01")
         && has("feed", "done", "allow", "corr-io-feed-02")
+        && has("feed_tag", "add", "allow", "corr-io-tag-01")
+        && has("feed_tag", "remove", "allow", "corr-io-tag-07")
+        && has("feed_note", "create", "allow", "corr-io-note-01")
+        && has("feed_note", "create", "deny", "corr-io-note-02")
         && has("outcomes", "list", "deny", "corr-io-tenant-01");
     record(
         "IO-006-tenant-header-and-audit",
