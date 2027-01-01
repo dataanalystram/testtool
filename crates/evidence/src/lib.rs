@@ -137,6 +137,15 @@ impl Evidence {
 
     fn write(mut self) -> EvidenceRecord {
         self.rec.timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        // One marker line per record on the test's captured stdout. nextest stores it in the JUnit
+        // report (profile `ci`: store-success-output), and tools/ci/evidence_summary.py marks a test
+        // function whose records were all skipped as `skipped` instead of `passed`.
+        let status = match self.rec.status {
+            Status::Pass => "pass",
+            Status::Fail => "fail",
+            Status::Skipped => "skipped",
+        };
+        println!("{EVIDENCE_MARKER} {status} {}/{}", self.rec.suite, self.rec.test_id);
         let dir = evidence_dir();
         if fs::create_dir_all(&dir).is_ok() {
             let path = dir.join(format!("{}-{}.jsonl", sanitize(&self.rec.suite), run_id()));
@@ -148,6 +157,9 @@ impl Evidence {
         self.rec
     }
 }
+
+/// Prefix of the per-record marker line written to stdout (parsed by tools/ci/evidence_summary.py).
+pub const EVIDENCE_MARKER: &str = "AXIOM-EVIDENCE";
 
 /// `AXIOM_REQUIRE_INTEGRATION=1`: required integration tests must run, never skip.
 pub fn integration_required() -> bool {

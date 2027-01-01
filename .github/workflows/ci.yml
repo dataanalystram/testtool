@@ -118,6 +118,7 @@ jobs:
           path: |
             evidence-out/
             target/nextest/ci/junit.xml
+            target/nextest/ci/junit-effective.xml
           if-no-files-found: warn
 
   # M9 assurance (workstream K): continuous control checks + evidence ledger + readiness report
