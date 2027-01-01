@@ -113,11 +113,12 @@ Also rotate `AXIOM_FORBIDDEN_NAMES` (if used) whenever its list changes; it is r
 
 ## 6. Enable the dependency graph (so dependency review stops returning 403)
 
-1. Repository → **Settings** → **Code security** (older UI: *Code security and analysis*) →
-   **Dependency graph** → **Enable**
-   (https://docs.github.com/code-security/supply-chain-security/understanding-your-software-supply-chain/configuring-the-dependency-graph#enabling-and-disabling-the-dependency-graph-for-a-private-repository).
-   For public repositories the dependency graph is free; enabling it changes nothing about who can
-   see the repository.
+1. Repository → **Settings** → sidebar section *Security and quality* → **Advanced Security**
+   (older UI labels: *Code security* / *Code security and analysis*) → next to **Dependency
+   Graph** click **Enable**. Source (GitHub Docs, read 2027-01-01):
+   https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/configuring-the-dependency-graph
+   Enabling grants GitHub read-only access to manifest and lock files; it changes nothing about who
+   can see the repository and needs no paid plan for a public repository.
 2. Optional, same page: Dependabot alerts (free). Not required by CI.
 3. Check from a terminal (expects HTTP 200 once enabled):
    `gh api repos/dataanalystram/testtool/dependency-graph/sbom --silent && echo enabled`
