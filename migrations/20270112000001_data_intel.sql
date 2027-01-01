@@ -114,7 +114,7 @@ CREATE TABLE axiom.di_credential_refs (
     connector_id text NOT NULL CHECK (connector_id ~ '^[a-z][a-z0-9_]{0,63}$'),
     connection   text NOT NULL CHECK (connection ~ '^[a-z0-9][a-z0-9_-]{0,63}$'),
     version      integer NOT NULL CHECK (version >= 1),
-    secret_ref   text NOT NULL CHECK (secret_ref ~ '^[a-z0-9][a-z0-9_./-]{0,95}$'),
+    secret_ref   text NOT NULL CHECK (secret_ref ~ '^[a-z0-9][a-z0-9_-]{0,95}$'),
     rotated_by   text NOT NULL,
     rotated_at   timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, connector_id, connection, version)
