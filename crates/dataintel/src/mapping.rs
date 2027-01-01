@@ -350,7 +350,7 @@ pub fn apply_all(spec: &MappingSpec, fields: &Value) -> (Map<String, Value>, Vec
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::contract_shim::{DriftChange, TypeChange};
     use crate::fixtures;
