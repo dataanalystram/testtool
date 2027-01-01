@@ -8,7 +8,7 @@ PostgreSQL 5432, Keycloak 8080, Floci AWS 4566, Floci GCP 4588, Floci Azure 4577
 configuration; use 8081 + offset and 5173 + offset by convention.
 
 | Workstream | Branch prefix | Offset | PostgreSQL | Keycloak | Compose project | Test DB |
-|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|
 | A Security | hardening/* | +0 | 5432 | 8080 | axiom-a | axiom_a_test |
 | INT | integration/* | +50 | 5482 | 8130 | axiom-int | axiom_int_test |
 | B Cloud | cloud/* | +100 | 5532 | 8180 | axiom-cloud | axiom_cloud_test |
