@@ -60,6 +60,15 @@ jobs:
               "I-b (automation M7b)": (20270108100000, 20270108199999),
               "K (assurance)": (20270109000000, 20270109009999),
               "B (cloud)": (20270110000000, 20270110009999),
+              # Phase 2 (2027-01-01, docs/integration/PHASE2_PLAN.md)
+              "INT2 (integration)": (20270111000000, 20270111009999),
+              "M10 (data intelligence)": (20270112000000, 20270112009999),
+              "M11 (agentic infrastructure)": (20270113000000, 20270113009999),
+              "M12 (implementation and migration)": (20270114000000, 20270114009999),
+              "M13 (advanced ontology)": (20270115000000, 20270115009999),
+              "M14 (frontend API add-ons)": (20270116000000, 20270116009999),
+              "M16 (security and compliance)": (20270117000000, 20270117009999),
+              "M17 (pilot scenario fixtures)": (20270118000000, 20270118009999),
           }
           register = pathlib.Path("docs/integration/MIGRATION_REGISTER.md")
           registered = register.read_text() if register.exists() else ""
