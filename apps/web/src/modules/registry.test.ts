@@ -1,10 +1,11 @@
 import { GROUP_ORDER, MODULES, moduleByPath, searchModules } from "./registry";
 
+// Sentence case (docs/design/AXIOM_DESIGN_SYSTEM.md §3).
 const REQUIRED = [
-  "Executive Overview", "Outcomes", "Ontology Studio", "Knowledge Graph", "Entity Explorer", "Data Catalog",
-  "Business Glossary", "Data Lineage", "Data Sources", "Connectors", "Data Quality", "Financial Intelligence",
-  "Risk Intelligence", "Agent Studio", "Agents", "Workflows", "Approvals", "Implementations", "Migrations",
-  "Evidence", "Audit Logs", "Security", "Compliance", "Administration", "BYOC Deployment Management",
+  "Executive overview", "Outcomes", "Ontology studio", "Knowledge graph", "Entity explorer", "Data catalog",
+  "Business glossary", "Data lineage", "Data sources", "Connectors", "Data quality", "Financial intelligence",
+  "Risk intelligence", "Agent studio", "Agents", "Workflows", "Approvals", "Implementations", "Migrations",
+  "Evidence", "Audit logs", "Security", "Compliance", "Administration", "BYOC deployment management",
 ];
 
 test("registry has exactly the 25 directive modules", () => {
