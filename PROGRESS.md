@@ -43,6 +43,17 @@ and the per-job table are in the PR body.
 CodeRabbit check: skipped. Post-merge `main` runs for `0c37d04` are the next verification (check the first
 ci-stage-a -> integration-guards `workflow_run` skip-report on main).
 
+## M10 data intelligence — PR #30 (Agent A, updated 2027-01-01)
+
+| Item | Value |
+|---|---|
+| Branch / PR | `m10/data-intel` / [#30](https://github.com/dataanalystram/testtool/pull/30) (draft, not merged) |
+| Code head | `de6e07b` (main incl. PR #29 merged in at `a5d28a5`, no rebase) |
+| CI | ci-stage-a [53083354694](https://github.com/dataanalystram/testtool/actions/runs/53083354694): lint, test, supply-chain, control checks, readiness green — nextest **625 passed / 0 failed / 0 skipped** (JUnit); integration-guards [53083354651](https://github.com/dataanalystram/testtool/actions/runs/53083354651) green; per-job table in `docs/milestones/M10.md` |
+| M10 evidence | DP (PG18) 35/35 pass, DA (HTTP e2e) 16/16 pass, `axiom-dataintel` 37 unit tests pass |
+| Review | self-assessment `docs/reviews/M10_REVIEW_REQUEST.md`; independent review + security-owner sign-off (authorization additions) pending |
+| Remaining | `docs/REMAINING_WORK.md` § M10 |
+
 ## Verified main CI — `b902d46` (2027-01-01, INT2)
 
 `main` head = `b902d4619767ef86924ad17b70538d5b16a982d6` (merge of PR #27) at verification time

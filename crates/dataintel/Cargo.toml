@@ -1,0 +1,32 @@
+[package]
+name = "axiom-dataintel"
+description = "Axiom M10 core (pure): schema and custom-object discovery snapshots, schema drift with mapping impact, connector-record to ontology mappings with an approval workflow, materialisation with field-level source provenance, cross-system identity matching, relationship discovery, reconciliation and data-quality metrics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# In-memory fixture connectors (synthetic data in documented vendor shapes) for tests only.
+test-impls = []
+
+[dependencies]
+axiom-authorization = { workspace = true }
+axiom-connector-sdk = { workspace = true }
+axiom-contracts = { workspace = true }
+axiom-ontology = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true

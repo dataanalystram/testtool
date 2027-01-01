@@ -29,6 +29,10 @@ axiom-automation = { workspace = true }
 axiom-automation-store-pg = { workspace = true }
 axiom-reconcile = { workspace = true }
 axiom-reconcile-store-pg = { workspace = true }
+axiom-dataintel = { workspace = true }
+axiom-dataintel-store-pg = { workspace = true }
+axiom-cloud = { workspace = true }
+axiom-connector-sdk = { workspace = true }
 axiom-events = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
@@ -47,6 +51,8 @@ thiserror = { workspace = true }
 legacy-role-markings = []
 
 [dev-dependencies]
+axiom-dataintel = { workspace = true, features = ["test-impls"] }
+axiom-cloud-local = { workspace = true }
 axiom-api = { path = ".", features = ["legacy-role-markings"] }
 axiom-model-gateway = { workspace = true }
 # Section 18 demonstration (tests/demo_e2e_18.rs): read-only connectors feed catalog discovery

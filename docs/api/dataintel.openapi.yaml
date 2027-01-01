@@ -1,0 +1,749 @@
+openapi: 3.1.0
+info:
+  title: Axiom data intelligence API (M10)
+  version: 0.1.0
+  description: |
+    Discovery, mappings and approval, sync, provenance, identity, data quality and reconciliation.
+    Every route needs a Keycloak bearer token; authorization is decided by the central policy engine
+    (x-axiom-permission names resource_type:verb). Errors are RFC 9457 application/problem+json.
+    Tenant comes only from the token. External writes are never performed.
+servers:
+  - url: /
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Problem:
+      description: RFC 9457 problem (400 invalid_id, 401 unauthenticated, 403 forbidden (audited), 404 not found or not visible, 409 conflict, 422 validation_failed, 502 connector_failed (error class only), 503 connectors_unavailable)
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [status, code, title]
+            properties:
+              status: {type: integer}
+              code: {type: string}
+              title: {type: string}
+              detail: {type: string}
+              correlation_id: {type: string}
+paths:
+  /api/v1/data-intel/connections:
+    get:
+      operationId: listConnections
+      summary: "Connections with at least one discovery snapshot"
+      x-axiom-permission: data_schema:list
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/snapshots:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listSnapshots
+      summary: "Versioned discovery snapshots of a connection (newest first)"
+      x-axiom-permission: data_schema:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/snapshots/{version}:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      operationId: getSnapshot
+      summary: "One snapshot with its schema body (objects, custom objects, fields, relationships, rejected metadata)"
+      x-axiom-permission: data_schema:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/drift:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listDrift
+      summary: "Schema drift events between consecutive snapshots"
+      x-axiom-permission: data_schema:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/health:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getHealth
+      summary: "Folded connection health (healthy/degraded/failing/unknown) and per-mapping freshness"
+      x-axiom-permission: data_schema:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/test:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: testConnection
+      summary: "One read-only probe (discover_objects); records latency and an error class, never vendor text or secrets. 503 when no connector runtime is configured"
+      x-axiom-permission: data_schema:update
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/discover:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: discover
+      summary: "Read-only schema + custom object discovery; new snapshot version when the fingerprint changed; drift, relationship proposals, drift-blocked mappings, capability version"
+      x-axiom-permission: data_schema:update
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/credentials:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getCredentialRef
+      summary: "Current credential reference (secret-store name and version; never a value)"
+      x-axiom-permission: data_schema:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: rotateCredentialRef
+      summary: "Rotate to a secret-store reference that must exist in the secret store; MFA human only (database guard)"
+      x-axiom-permission: data_schema:update
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/relationships:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listRelationshipProposals
+      summary: "Relationship proposals from references, lookups, foreign keys and declared associations"
+      x-axiom-permission: data_schema:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connections/{connector}/{connection}/suggest:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: suggestMapping
+      summary: "Mapping suggestion for a discovered object onto an ontology type (validated, not stored)"
+      x-axiom-permission: data_mapping:create
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/connectors/{connector}/capabilities:
+    parameters:
+      - name: connector
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listCapabilities
+      summary: "Connector capability versions (manifest version, API versions, incremental/deletion/pagination/rate-limit declarations; writes always disabled)"
+      x-axiom-permission: data_schema:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/relationships/{id}/decision:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: decideRelationship
+      summary: "Approve onto a published ontology link type, or reject; MFA human, not the proposer"
+      x-axiom-permission: data_schema:approve
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mappings:
+    get:
+      operationId: listMappings
+      summary: "Latest version of every mapping the caller can read"
+      x-axiom-permission: data_mapping:list
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createMapping
+      summary: "Create version 1 of a new mapping key as a draft (validated against the latest snapshot and the published ontology); humans only"
+      x-axiom-permission: data_mapping:create
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mappings/validate:
+    post:
+      operationId: validateMapping
+      summary: "Validate a spec without storing it"
+      x-axiom-permission: data_mapping:read
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mappings/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getMapping
+      summary: "One mapping version with its workflow history"
+      x-axiom-permission: data_mapping:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mappings/{id}/submit:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: submitMapping
+      summary: "Author submits a draft or a drift-blocked mapping for review"
+      x-axiom-permission: data_mapping:update
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mappings/{id}/decision:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: decideMapping
+      summary: "Approve or reject (data steward with MFA, never the author; approval re-validates against the latest snapshot)"
+      x-axiom-permission: data_mapping:approve
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mapping-keys/{key}/versions:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listMappingVersions
+      summary: "All versions of a mapping key"
+      x-axiom-permission: data_mapping:list
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createMappingVersion
+      summary: "Next version of a mapping key as a draft"
+      x-axiom-permission: data_mapping:create
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mapping-keys/{key}/sync:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: runSync
+      summary: "Resumable incremental sync of the highest approved version (page-per-transaction checkpoints, Retry-After deferral, idempotent upserts, deletion propagation). 503 without a connector runtime"
+      x-axiom-permission: data_mapping:update
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mapping-keys/{key}/runs:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listSyncRuns
+      summary: "Finished sync runs and the current checkpoint"
+      x-axiom-permission: data_quality:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mapping-keys/{key}/quality:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getQuality
+      summary: "Latest data-quality measurement"
+      x-axiom-permission: data_quality:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: measureQuality
+      summary: "Measure completeness, uniqueness, validity and freshness against thresholds (read-only source read)"
+      x-axiom-permission: data_quality:create
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/mapping-keys/{key}/reconciliations:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listReconciliations
+      summary: "Reconciliation reports"
+      x-axiom-permission: data_quality:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: runReconciliation
+      summary: "Counts, checksums and field diffs: fresh source read vs materialised objects"
+      x-axiom-permission: data_quality:create
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/entities/{id}/provenance:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getProvenance
+      summary: "Field-level provenance (lineage) of an ontology object the caller can see; hidden == missing"
+      x-axiom-permission: data_quality:read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/identity/runs:
+    post:
+      operationId: runIdentityMatching
+      summary: "Deterministic + fuzzy identity matching between the objects of two mappings; low confidence goes to the review queue"
+      x-axiom-permission: identity_link:create
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/identity/links:
+    get:
+      operationId: listIdentityLinks
+      summary: "Identity links; ?status=review is the review queue"
+      x-axiom-permission: identity_link:list
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/identity/links/{id}/decision:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: decideIdentityLink
+      summary: "Accept or reject a review item (or revoke an accepted link); MFA human, not the creator"
+      x-axiom-permission: identity_link:approve
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/data-intel/feed:
+    get:
+      operationId: getFeed
+      summary: "FACT feed items: DQ threshold breaches, drift-blocked mappings, breaking drift, identity review queue, failing syncs"
+      x-axiom-permission: data_quality:list
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/Problem'

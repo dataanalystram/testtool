@@ -594,10 +594,14 @@ dependencies = [
  "axiom-automation-store-pg",
  "axiom-catalog",
  "axiom-catalog-store-pg",
+ "axiom-cloud",
+ "axiom-cloud-local",
  "axiom-config",
  "axiom-connector-sdk",
  "axiom-connectors-builtin",
  "axiom-contracts",
+ "axiom-dataintel",
+ "axiom-dataintel-store-pg",
  "axiom-events",
  "axiom-evidence",
  "axiom-identity",
@@ -971,6 +975,48 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-dataintel"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axiom-authorization",
+ "axiom-connector-sdk",
+ "axiom-contracts",
+ "axiom-ontology",
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "axiom-dataintel-store-pg"
+version = "0.1.0"
+dependencies = [
+ "axiom-cloud",
+ "axiom-cloud-local",
+ "axiom-connector-sdk",
+ "axiom-dataintel",
+ "axiom-events",
+ "axiom-evidence",
+ "axiom-ontology",
+ "axiom-ontology-store-pg",
+ "axiom-tenancy",
+ "axiom-testkit",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
  "uuid",
 ]
 
