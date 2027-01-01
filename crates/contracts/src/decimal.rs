@@ -22,6 +22,10 @@ pub const DECIMAL_MAX_INT_DIGITS: usize = 32;
 /// JSON Schema pattern of the wire string.
 pub const DECIMAL_PATTERN: &str = r"^-?[0-9]{1,32}(\.[0-9]{1,6})?$";
 const ONE: i128 = 1_000_000;
+/// Largest magnitude of the raw scaled value: `numeric(38, 6)` holds at most 38 digits, so
+/// `|raw| <= 10^38 - 1`. Every constructor and checked operation keeps a [`Decimal`] inside it, so
+/// its wire string always parses back (at most [`DECIMAL_MAX_INT_DIGITS`] integer digits).
+pub const DECIMAL_MAX_RAW: i128 = 99_999_999_999_999_999_999_999_999_999_999_999_999;
 
 /// Parse or arithmetic error of [`Decimal`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +62,25 @@ impl Decimal {
         self.0
     }
 
+    /// Largest representable value (`99999999999999999999999999999999.999999`).
+    pub const MAX: Decimal = Decimal(DECIMAL_MAX_RAW);
+    /// Smallest representable value.
+    pub const MIN: Decimal = Decimal(-DECIMAL_MAX_RAW);
+
+    /// Build from a raw scaled value (value * 10^6), rejecting one outside `numeric(38, 6)`.
+    pub const fn try_from_raw(raw: i128) -> Result<Self, DecimalError> {
+        if raw.unsigned_abs() > DECIMAL_MAX_RAW.unsigned_abs() {
+            return Err(DecimalError::Overflow);
+        }
+        Ok(Decimal(raw))
+    }
+
+    /// Build from a raw scaled value (value * 10^6).
+    ///
+    /// # Panics
+    /// When `|raw| > DECIMAL_MAX_RAW`; use [`Decimal::try_from_raw`] for untrusted input.
     pub const fn from_raw(raw: i128) -> Self {
+        assert!(raw.unsigned_abs() <= DECIMAL_MAX_RAW.unsigned_abs(), "Decimal::from_raw: raw value outside numeric(38, 6)");
         Decimal(raw)
     }
 
@@ -68,11 +90,11 @@ impl Decimal {
 
     /// Checked addition: an overflow is an error, never a wrapped or saturated value.
     pub fn checked_add(self, other: Decimal) -> Result<Decimal, DecimalError> {
-        self.0.checked_add(other.0).map(Decimal).ok_or(DecimalError::Overflow)
+        self.0.checked_add(other.0).ok_or(DecimalError::Overflow).and_then(Decimal::try_from_raw)
     }
 
     pub fn checked_sub(self, other: Decimal) -> Result<Decimal, DecimalError> {
-        self.0.checked_sub(other.0).map(Decimal).ok_or(DecimalError::Overflow)
+        self.0.checked_sub(other.0).ok_or(DecimalError::Overflow).and_then(Decimal::try_from_raw)
     }
 
     /// True when `0 <= self <= 1` (ratios, confidences).

@@ -67,7 +67,19 @@ fn decimal_rejects_floats_and_malformed_strings() {
 fn decimal_arithmetic_is_checked() {
     assert_eq!(d("1.25").checked_add(d("0.75")).expect("add"), d("2"));
     assert_eq!(d("1").checked_sub(d("1.5")).expect("sub"), d("-0.5"));
-    assert!(Decimal::from_raw(i128::MAX).checked_add(Decimal::ONE).is_err());
+    assert!(Decimal::MAX.checked_add(Decimal::ONE).is_err());
+    assert!(Decimal::MIN.checked_sub(Decimal::ONE).is_err());
+    assert_eq!(Decimal::MAX.to_string().parse::<Decimal>().expect("MAX round-trips"), Decimal::MAX);
+}
+
+#[test]
+fn decimal_from_raw_is_bounded() {
+    assert!(Decimal::try_from_raw(i128::MAX).is_err());
+    assert!(Decimal::try_from_raw(i128::MIN).is_err());
+    assert!(Decimal::try_from_raw(Decimal::MAX.raw() + 1).is_err());
+    assert_eq!(Decimal::try_from_raw(Decimal::MAX.raw()).expect("max"), Decimal::MAX);
+    assert_eq!(Decimal::from_raw(1_500_000), d("1.5"));
+    assert!(std::panic::catch_unwind(|| Decimal::from_raw(i128::MAX)).is_err(), "out-of-range raw must panic");
     assert!(d("0.5").is_unit_interval() && d("1").is_unit_interval() && !d("1.000001").is_unit_interval());
 }
 
