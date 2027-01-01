@@ -19,7 +19,7 @@ components:
       bearerFormat: JWT
   responses:
     Problem:
-      description: RFC 9457 problem (401 unauthenticated, 403 forbidden (audited), 404 not found or not visible, 409 conflict, 422 validation_failed, 503 connectors_unavailable)
+      description: RFC 9457 problem (400 invalid_id, 401 unauthenticated, 403 forbidden (audited), 404 not found or not visible, 409 conflict, 422 validation_failed, 502 connector_failed (error class only), 503 connectors_unavailable)
       content:
         application/problem+json:
           schema:
@@ -249,8 +249,8 @@ paths:
             schema:
               type: object
       responses:
-        '200':
-          description: OK
+        '201':
+          description: Created
           content:
             application/json:
               schema:
@@ -385,8 +385,8 @@ paths:
             schema:
               type: object
       responses:
-        '200':
-          description: OK
+        '201':
+          description: Created
           content:
             application/json:
               schema:
@@ -519,8 +519,8 @@ paths:
             schema:
               type: object
       responses:
-        '200':
-          description: OK
+        '201':
+          description: Created
           content:
             application/json:
               schema:
@@ -684,8 +684,8 @@ paths:
             schema:
               type: object
       responses:
-        '200':
-          description: OK
+        '201':
+          description: Created
           content:
             application/json:
               schema:
