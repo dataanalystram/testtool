@@ -14,6 +14,8 @@
 //! * [`relationships`] - relationship proposals from references, lookups and associations.
 //! * [`reconcile`] - counts, checksums and field diffs, source vs ontology.
 //! * [`dq`] - completeness, uniqueness, validity and freshness metrics against thresholds.
+//! * [`suggest`] - mapping suggestions (names, synonyms, type compatibility), validated.
+//! * [`health`] - connection testing, connector health, capability versioning.
 //! * [`policy`] - resource types and role grants for the central policy engine.
 //! * [`contract_shim`] - local mirror of the contracts v0.2 types (swap when INT2 merges).
 //!
@@ -23,6 +25,7 @@
 pub mod contract_shim;
 pub mod discovery;
 pub mod dq;
+pub mod health;
 pub mod ident;
 pub mod identity;
 pub mod mapping;
@@ -30,6 +33,7 @@ pub mod materialise;
 pub mod policy;
 pub mod reconcile;
 pub mod relationships;
+pub mod suggest;
 pub mod workflow;
 
 #[cfg(any(test, feature = "test-impls"))]
