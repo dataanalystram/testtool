@@ -985,6 +985,7 @@ dependencies = [
  "async-trait",
  "axiom-authorization",
  "axiom-connector-sdk",
+ "axiom-contracts",
  "axiom-ontology",
  "chrono",
  "hex",

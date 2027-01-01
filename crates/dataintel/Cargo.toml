@@ -14,6 +14,7 @@ test-impls = []
 [dependencies]
 axiom-authorization = { workspace = true }
 axiom-connector-sdk = { workspace = true }
+axiom-contracts = { workspace = true }
 axiom-ontology = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
