@@ -19,7 +19,7 @@ migrations, security blockers, dependency map, merge queue, decisions).
 | Pending | M11, M12, M13, M15, M16, M17, M18 (beyond contract types), M19, M20 — `docs/REMAINING_WORK.md` |
 | Open pull requests | [#29](https://github.com/dataanalystram/testtool/pull/29) INT2 (ready), [#30](https://github.com/dataanalystram/testtool/pull/30) M10 (draft), [#28](https://github.com/dataanalystram/testtool/pull/28) M14A (draft) |
 | CI results | main: all green (below). PR #28 head: frontend e2e failing. PR #29: see PR checks |
-| Security findings | no open BLOCKER/MAJOR on main. Open items: ledger unsigned + name guard unkeyed (secrets unset); dependency graph disabled; no branch protection; chrono advisory exception expires 2027-02-28 (CI fails from 2027-03-01); Stage A emulator-gated tests counted as passed in JUnit (P11); M10 shim carries compared values in match evidence (review note for #30) |
+| Security findings | no open BLOCKER/MAJOR on main. Open items: ledger unsigned + name guard unkeyed (secrets unset); dependency graph disabled; no branch protection; chrono advisory exception expires 2027-02-28 (CI fails from 2027-03-01); Stage A emulator-gated JUnit reporting fixed on PR #29 (P11); M10 shim carries compared values in match evidence (review note for #30) |
 | Outstanding dependencies | M10 → contracts 0.3.0 (#29); M12 → M10 + M11 + M13; M14 → APIs from M10–M13; M17 → M10–M14 + M18; owner actions in `docs/ops/REPO_SECRETS.md` |
 | Merge queue | 1. #29 INT2 → 2. #30 M10 / M11 / M16 (parallel) → M13 → M12 → #28 + M14 → M15 → M17; M18/M19/M20 by dependency (`docs/integration/PHASE2_PLAN.md` §3) |
 

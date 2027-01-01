@@ -8,7 +8,8 @@ No credentials or secrets in this file. Paths below are the coordinator's sandbo
 | Item | Value |
 |---|---|
 | Latest main SHA | `b902d4619767ef86924ad17b70538d5b16a982d6` (merge of PR #27); main CI green — `PROGRESS.md` → Verified main CI |
-| Contracts | 0.2.0 on main; **0.3.0 on PR #29** (Phase 2 + M18 types) |
+| Contracts | 0.2.0 on main; **0.3.0 on PR #29** (Phase 2 + M18 types; CI snapshot patch from run 53073306381 applied) |
+| PR #29 base | merged `main` 15b8386 (PR #28 design v2) into the branch, no rebase |
 | Repository | public (owner decision); no branch protection; dependency graph off; ledger/name-guard secrets unset |
 
 ## Active branches and worktrees
@@ -17,7 +18,7 @@ No credentials or secrets in this file. Paths below are the coordinator's sandbo
 |---|---|---|---|---|---|
 | `int2/housekeeping` | `work/ws/int2` | INT2 coordinator | [#29](https://github.com/dataanalystram/testtool/pull/29) | see PR (pushed after every edit; local = remote) | docs/CI/contracts only |
 | `m10/data-intel` | `work/ws/m10` | Agent A (M10) | [#30](https://github.com/dataanalystram/testtool/pull/30) draft | 00fc25c at inventory time | uses a local contract shim until #29 merges |
-| `frontend/design-v2` | `work/ws/design` | Agent B (M14A) | [#28](https://github.com/dataanalystram/testtool/pull/28) draft | 10a0cba at inventory time | last PR-head frontend run failed (e2e) |
+| `frontend/design-v2` | `work/ws/design` | Agent B (M14A) | [#28](https://github.com/dataanalystram/testtool/pull/28) merged | 10a0cba | merged as 15b8386 |
 
 Uncommitted changes in `work/ws/int2`: none (a local `apps/web/node_modules` symlink used to run
 `gen-contracts.mjs` is excluded via `.git/info/exclude` and must never be committed).
@@ -49,9 +50,11 @@ Uncommitted changes in `work/ws/int2`: none (a local `apps/web/node_modules` sym
 
 ## Known failures / open problems
 
-- PR #28 frontend e2e failing on its head (owner: Agent B).
-- Stage A JUnit reports 25 emulator-gated tests as passed although they do not execute there
-  (evidence says skipped) — backlog P11 in `docs/REMAINING_WORK.md`.
+- P11 fixed on PR #29: Stage A emulator-gated test functions (all evidence records skipped) are
+  reported as skipped, not passed (`crates/evidence` prints an `AXIOM-EVIDENCE <status> <suite>/<id>`
+  marker per record; nextest `ci` profile stores success output; `tools/ci/evidence_summary.py`
+  and `integration-guards` → `skip-report` reclassify). The skip-report change takes effect once it
+  is on `main` (workflow_run uses the default branch's definition).
 - Runner queue congestion: free-plan concurrency; cancel superseded runs on your own branch.
 
 ## Required owner actions

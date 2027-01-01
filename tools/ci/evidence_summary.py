@@ -34,8 +34,8 @@ def evidence_markers(tc):
 
 def junit_counts(paths):
     """Count JUnit test functions. A test function that did not fail and whose evidence records
-    were ALL skipped (no pass/fail record) did not execute its checks: it is counted, and marked in
-    the JUnit file, as skipped rather than passed. The required-skip guard is unaffected: it reads
+    were ALL skipped (no pass/fail record) did not execute its checks: it is counted as skipped
+    rather than passed, and marked so in junit-effective.xml (a copy; junit.xml is left as nextest wrote it). The required-skip guard is unaffected: it reads
     the evidence records themselves (a skipped local record still fails the job)."""
     c = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0, "reclassified_skipped": 0}
     for p in paths:
@@ -67,7 +67,9 @@ def junit_counts(paths):
             if suite_reclassified:
                 s.set("skipped", str(int(s.get("skipped", "0")) + suite_reclassified))
         if changed:
-            tree.write(p, encoding="utf-8", xml_declaration=True)
+            # The raw nextest report stays untouched (downstream guards parse it); the annotated copy
+            # sits next to it as junit-effective.xml and is uploaded with the evidence artifact.
+            tree.write(os.path.join(os.path.dirname(p) or ".", "junit-effective.xml"), encoding="utf-8", xml_declaration=True)
     c["passed"] = c["tests"] - c["failures"] - c["errors"] - c["skipped"]
     return c
 

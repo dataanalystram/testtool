@@ -32,7 +32,7 @@ module registry and endpoint map. Result: **no `TODO`/`FIXME`/`unimplemented!`/`
 | P8 | `crates/connectors-builtin` | connectors read records but nothing **materialises them into the ontology** (no mapping approval, provenance, identity resolution) | M10 (PR #30) |
 | P9 | `crates/reconcile*` | migration plans are **dry-run only** (no execution, rollback, bulk) | M12 |
 | P10 | `crates/outcomes`, `crates/contracts::outcomes` | `Outcome.baseline/target/observed` and some intelligence metric values are `f64` | M13 / contracts 0.4.0 |
-| P11 | Stage A JUnit | 25 emulator-gated test entries report *passed* in Stage A while their evidence says *not executed* (they execute in Stage B) | INT2 + M19 |
+| P11 | Stage A JUnit | **Fixed in PR #29:** a test function whose evidence records were all skipped is reported as *skipped* (not passed) by the Stage A summary, `junit-effective.xml` and the `skip-report` guard; a not-executed test with any local evidence fails the guard. Raw `junit.xml` is left as nextest wrote it | INT2 (done) |
 
 ---
 
@@ -131,8 +131,8 @@ module registry and endpoint map. Result: **no `TODO`/`FIXME`/`unimplemented!`/`
 
 - **Objective:** all supported Floci services pass on AWS/GCP/Azure; unsupported emulator behaviour documented; BYOC architecture and provisioning ready; real-cloud prep without applying.
 - **Done (main):** adapters + contract suites green on Floci/Azurite; tofu apply/destroy on emulators; BYOC metadata-only control-plane tests; gated GCP sandbox workflow.
-- **Missing:** Azure Service Bus (P2); documented emulator gaps refresh; Stage A emulator-gated reporting (P11); real-cloud validation.
-- **Next steps:** (1) Azure messaging adapter beyond the stub where the emulator supports it; (2) make Stage A report emulator-gated tests as skipped (with the cloud owner) so JUnit matches evidence; (3) refresh `docs/EMULATOR_LIMITATIONS.md`.
+- **Missing:** Azure Service Bus (P2); documented emulator gaps refresh; real-cloud validation.
+- **Next steps:** (1) Azure messaging adapter beyond the stub where the emulator supports it; (2) Stage A emulator-gated reporting done in PR #29 (P11); (3) refresh `docs/EMULATOR_LIMITATIONS.md`.
 - **Acceptance:** §15 — emulator tests pass; real IAM/private networking/key custody/managed DB recovery/BYOC isolation stay **unverified** until real-cloud tests.
 - **External blockers:** Stage C authorisation (budget, project, DR region, VPC-SC, reviewer).
 
