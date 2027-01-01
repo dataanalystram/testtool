@@ -22,8 +22,8 @@
 //! reading annotations, tagging and private notes need `list entity` (like feed done / remind);
 //! a tenant-visible note also needs `create entity`.
 //!
-//! Contract types mirror `FeedTag` / `FeedNote` from contracts 0.3.0 (branch `int2/housekeeping`,
-//! not merged yet) in [`contract_shim`]; swap to `axiom_contracts::feed` when it merges.
+//! Contract types are `axiom_contracts::feed` (contracts 0.3.0, PR #29): `FeedTag`, `FeedNote`,
+//! `FeedItemRef`, `NoteVisibility`; ids are the contract `TenantId` / `PrincipalId` newtypes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,94 +52,36 @@ pub const MAX_MENTIONS: usize = 20;
 /// Replacement for the label of a mention the reader may not see.
 pub const RESTRICTED_LABEL: &str = "restricted item";
 
-/// Local mirror of contracts 0.3.0 `crates/contracts/src/feed.rs` (same names and fields).
-pub mod contract_shim {
-    use chrono::{DateTime, Utc};
-    use serde::{Deserialize, Serialize};
-    use uuid::Uuid;
+use axiom_contracts::feed::{FEED_NOTE_MAX_CHARS, FeedItemRef, FeedNote, FeedTag, NoteVisibility, is_valid_tag};
+use axiom_contracts::{PrincipalId, TenantId};
 
-    /// Maximum note body length in characters.
-    pub const FEED_NOTE_MAX_CHARS: usize = 4000;
-
-    /// The feed item an annotation is attached to.
-    #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-    pub struct FeedItemRef {
-        pub kind: String,
-        pub id: String,
-    }
-
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-    pub struct FeedTag {
-        pub tenant_id: Uuid,
-        pub item: FeedItemRef,
-        pub tag: String,
-        pub tagged_by: String,
-        pub tagged_at: DateTime<Utc>,
-    }
-
-    /// `true` when `tag` matches `^[a-z0-9][a-z0-9_-]{0,63}$`.
-    pub fn is_valid_tag(tag: &str) -> bool {
-        let b = tag.as_bytes();
-        match b.first() {
-            Some(c) if b.len() <= 64 && (c.is_ascii_lowercase() || c.is_ascii_digit()) => {
-                b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
-            }
-            _ => false,
-        }
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum NoteVisibility {
-        /// Only the author.
-        Private,
-        /// Everyone in the tenant who can see the item.
-        Tenant,
-    }
-
-    impl NoteVisibility {
-        pub fn as_str(self) -> &'static str {
-            match self {
-                NoteVisibility::Private => "private",
-                NoteVisibility::Tenant => "tenant",
-            }
-        }
-        pub fn parse(s: &str) -> Option<Self> {
-            match s {
-                "private" => Some(NoteVisibility::Private),
-                "tenant" => Some(NoteVisibility::Tenant),
-                _ => None,
-            }
-        }
-    }
-
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-    pub struct FeedNote {
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub item: FeedItemRef,
-        pub body: String,
-        pub visibility: NoteVisibility,
-        pub author: String,
-        pub created_at: DateTime<Utc>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub updated_at: Option<DateTime<Utc>>,
-    }
-
-    /// Body rule from the contract: not blank, at most [`FEED_NOTE_MAX_CHARS`] characters.
-    pub fn validate_body(body: &str) -> Result<(), String> {
-        let n = body.chars().count();
-        if n == 0 || body.trim().is_empty() {
-            return Err("note body must not be empty".into());
-        }
-        if n > FEED_NOTE_MAX_CHARS {
-            return Err(format!("note body exceeds {FEED_NOTE_MAX_CHARS} characters"));
-        }
-        Ok(())
+/// Storage / wire spelling of a note visibility (`feed_notes.visibility` CHECK).
+fn visibility_str(v: NoteVisibility) -> &'static str {
+    match v {
+        NoteVisibility::Private => "private",
+        NoteVisibility::Tenant => "tenant",
     }
 }
 
-use contract_shim::{FeedItemRef, FeedNote, FeedTag, NoteVisibility, is_valid_tag, validate_body};
+fn parse_visibility(s: &str) -> Option<NoteVisibility> {
+    match s {
+        "private" => Some(NoteVisibility::Private),
+        "tenant" => Some(NoteVisibility::Tenant),
+        _ => None,
+    }
+}
+
+/// Body rule from the contract (`FeedNote::validate`): not blank, at most [`FEED_NOTE_MAX_CHARS`] characters.
+pub fn validate_body(body: &str) -> Result<(), String> {
+    let n = body.chars().count();
+    if n == 0 || body.trim().is_empty() {
+        return Err("note body must not be empty".into());
+    }
+    if n > FEED_NOTE_MAX_CHARS {
+        return Err(format!("note body exceeds {FEED_NOTE_MAX_CHARS} characters"));
+    }
+    Ok(())
+}
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -256,7 +198,7 @@ async fn list_annotations(
     let policy = require_read(&st, &p, &rid, "feed_annotation", "list").await?;
     let sec = sec_for(&st, &p);
     let me = sec.subject.id.clone();
-    let tenant = p.tenant_id.as_uuid();
+    let tenant = TenantId::from_uuid(p.tenant_id.as_uuid());
     let mut tx = begin(&st, &p, &rid).await?;
     let items = visible_items(&st, &p, &rid, tx.conn(), &sec, &q, ("feed_annotation", None, "list")).await?;
     let ids: Vec<String> = items.keys().cloned().collect();
@@ -281,10 +223,10 @@ async fn list_annotations(
             tenant_id: tenant,
             item: item_ref(&item_id),
             tag: r.try_get("tag").map_err(|e| db(&rid, e))?,
-            tagged_by: r.try_get("tagged_by").map_err(|e| db(&rid, e))?,
+            tagged_by: PrincipalId::new(r.try_get::<String, _>("tagged_by").map_err(|e| db(&rid, e))?),
             tagged_at: r.try_get("tagged_at").map_err(|e| db(&rid, e))?,
         };
-        let by_me = t.tagged_by == me;
+        let by_me = t.tagged_by.as_str() == me;
         tags.push(json!({"tag": t, "by_me": by_me}));
     }
 
@@ -305,7 +247,7 @@ async fn list_annotations(
         }
         let author: String = r.try_get("author").map_err(|e| db(&rid, e))?;
         let vis: String = r.try_get("visibility").map_err(|e| db(&rid, e))?;
-        let visibility = NoteVisibility::parse(&vis).ok_or_else(|| ApiError::internal(&rid, "corrupt note visibility"))?;
+        let visibility = parse_visibility(&vis).ok_or_else(|| ApiError::internal(&rid, "corrupt note visibility"))?;
         let is_author = author == me;
         if visibility == NoteVisibility::Private && !is_author {
             // RLS already hides these rows; never rely on one layer.
@@ -321,7 +263,7 @@ async fn list_annotations(
             item: item_ref(&item_id),
             body,
             visibility,
-            author,
+            author: PrincipalId::new(author),
             created_at: r.try_get("created_at").map_err(|e| db(&rid, e))?,
             updated_at: None,
         };
@@ -382,7 +324,7 @@ async fn add_tag(
             .fetch_one(tx.conn())
             .await
             .map_err(|e| db(&rid, e))?;
-    let t = FeedTag { tenant_id: p.tenant_id.as_uuid(), item: item_ref(&id), tag, tagged_by: me, tagged_at };
+    let t = FeedTag { tenant_id: TenantId::from_uuid(p.tenant_id.as_uuid()), item: item_ref(&id), tag, tagged_by: PrincipalId::new(me), tagged_at };
     audit_and_commit(tx, &rid, allow("feed_tag", audit_id, "add", policy)).await?;
     Ok(Json(json!({"tag": t, "by_me": true})))
 }
@@ -453,7 +395,7 @@ async fn add_note(
     let req: NoteReq = parse(&rid, &body)?;
     let visibility = match req.visibility.as_deref() {
         None => NoteVisibility::Private,
-        Some(v) => NoteVisibility::parse(v).ok_or_else(|| invalid(&rid, "visibility", "must be private or tenant"))?,
+        Some(v) => parse_visibility(v).ok_or_else(|| invalid(&rid, "visibility", "must be private or tenant"))?,
     };
     // A note everyone in the tenant can read is a write for others: `list entity` + `create entity`.
     let policy = match visibility {
@@ -490,7 +432,7 @@ async fn add_note(
     )
     .bind(&id)
     .bind(&req.body)
-    .bind(visibility.as_str())
+    .bind(visibility_str(visibility))
     .bind(&mentions_json)
     .bind(markings_vec(item))
     .bind(&me)
@@ -501,11 +443,11 @@ async fn add_note(
     let created_at: DateTime<Utc> = row.try_get("created_at").map_err(|e| db(&rid, e))?;
     let n = FeedNote {
         id: note_id,
-        tenant_id: p.tenant_id.as_uuid(),
+        tenant_id: TenantId::from_uuid(p.tenant_id.as_uuid()),
         item: item_ref(&id),
         body: req.body,
         visibility,
-        author: me,
+        author: PrincipalId::new(me),
         created_at,
         updated_at: None,
     };

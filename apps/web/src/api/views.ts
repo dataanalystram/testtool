@@ -1,3 +1,5 @@
+import type { FeedItemRef, FeedNote, FeedTag, NoteVisibility } from "./generated/contracts";
+
 /**
  * UI-local view models that are NOT in contracts v0.1.0. Each is either:
  *  - REAL: mirrors a route that exists on main (crates/api), cited below; or
@@ -75,36 +77,10 @@ export interface FeedPage {
 /**
  * REAL — Home feed tags and notes (M14A, crates/api/src/feed_annotations.rs, migration 20270116000001):
  * `GET /feed/annotations`, `PUT|DELETE /feed/{id}/tags/{tag}`, `POST /feed/{id}/notes`.
- * `FeedItemRef` / `FeedTag` / `FeedNote` / `NoteVisibility` mirror contracts 0.3.0 `feed.rs` (PR #29, not merged
- * yet; the API keeps the same mirror in its `contract_shim`). Swap to the generated contract types when it merges.
+ * `FeedItemRef` / `FeedTag` / `FeedNote` / `NoteVisibility` are the generated contract types (contracts 0.3.0,
+ * crates/contracts/src/feed.rs); the envelopes below (`by_me`, mentions) are what the API adds around them.
  */
-export interface FeedItemRef {
-  kind: string;
-  id: string;
-}
-
-/** `private`: only the author. `tenant`: everyone in the tenant who can see the item. */
-export type NoteVisibility = "private" | "tenant";
-
-export interface FeedTag {
-  tenant_id: string;
-  item: FeedItemRef;
-  /** `^[a-z0-9][a-z0-9_-]{0,63}$` */
-  tag: string;
-  tagged_by: string;
-  tagged_at: string;
-}
-
-export interface FeedNote {
-  id: string;
-  tenant_id: string;
-  item: FeedItemRef;
-  body: string;
-  visibility: NoteVisibility;
-  author: string;
-  created_at: string;
-  updated_at?: string | null;
-}
+export type { FeedItemRef, FeedNote, FeedTag, NoteVisibility };
 
 /** A mention as the reader receives it: the link, or only the fact that one was withheld from them. */
 export type NoteMention = { kind: string; id: string; label: string } | { restricted: true };
