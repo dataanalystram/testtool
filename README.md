@@ -26,7 +26,7 @@ custody or network isolation in a real cloud.
 | Tenancy, RLS, `bind_tenant`, pooled + silo | tested | `tenancy`, `migrations/`, `deployment/postgres` | — |
 | Identity (Keycloak OIDC, MFA markings, session revocation, back-channel logout) | tested | `identity`, `api`, `deployment/keycloak` | Keycloak admin-event ingestion (M16) |
 | Authorization (default-deny RBAC/ABAC, permits, agent delegation) | tested | `authorization`, `api` | — |
-| Audit (hash-chained, tamper detection, checkpoints) | tested | `audit` | external anchoring (planned) |
+| Audit (hash-chained, tamper detection, signed checkpoints to an external sink) | tested | `audit` | — |
 | Events (transactional outbox, idempotency, relay) | tested | `events` | — |
 | HTTP API `/api/v1` (RFC 9457 errors) | tested | `api`, `server` (axiom-server, axiom-worker) | list-runs, feed tags/notes, favourites, `/links`, connectors/ontology-schema routes used by mock views |
 | Ontology engine (definitions, versions, impact, secure traversal) | tested | `ontology`, `ontology-store-pg` | temporal graph, scenario simulation, `ostore::link` hardening (M13) |
@@ -59,14 +59,14 @@ make test-cloud      # cloud contract suite: local adapters + Floci
 make clean-test-environment
 ```
 
-All targets: `make help`. Web app: `apps/web/README` / `apps/web/docs/`. End-to-end demo:
+All targets: `make help`. Web app notes: `apps/web/docs/`. End-to-end demo:
 [docs/DEMO_E2E.md](docs/DEMO_E2E.md).
 
 ## Repository map
 
 | Path | What |
 |------|------|
-| `crates/` | Rust workspace (35 crates): security core, API/server, ontology, connectors, catalog, intelligence, agents, model gateway, outcomes, automation, reconcile, assurance, cloud adapters, shared `contracts` |
+| `crates/` | Rust workspace (34 crates): security core, API/server, ontology, connectors, catalog, intelligence, agents, model gateway, outcomes, automation, reconcile, assurance, cloud adapters, shared `contracts` |
 | `migrations/` | sqlx migrations in reserved blocks ([register](docs/integration/MIGRATION_REGISTER.md)) |
 | `apps/web`, `packages/ui` | React + TypeScript console; contract types generated from `crates/contracts/schema` |
 | `connectors/manifests`, `fixtures/` | connector capability manifests; synthetic fixtures only |
