@@ -22,7 +22,7 @@ test("paths and ids are unique and every module names an owning workstream", () 
 });
 
 test("lookup and search", () => {
-  expect(moduleByPath("/data/catalog")?.title).toBe("Data Catalog");
+  expect(moduleByPath("/data/catalog")?.title).toBe("Data catalog");
   expect(moduleByPath("/overview")?.title).toBe("Executive overview");
   expect(moduleByPath("/")).toBeUndefined();
   expect(searchModules("gdpr").map((m) => m.id)).toEqual(["compliance"]);
