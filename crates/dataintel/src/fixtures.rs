@@ -5,8 +5,9 @@
 //! invented values only. They implement the read-only M2 [`Connector`] contract; there is no
 //! write path. Records are mutable so tests can simulate changes, deletions and schema drift.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use axiom_connector_sdk::connector::{Connector, ObjectRef, ReadRequest, Record};
@@ -226,6 +227,14 @@ fn manifest(yaml: &str) -> ConnectorManifest {
     ManifestValidator::new().and_then(|v| v.validate_str(yaml)).map(|m| m.manifest).expect("bundled manifest validates")
 }
 
+/// A failure the next `read_page` returns (recovery and rate-limit tests).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailMode {
+    Transport,
+    /// `RateLimited` with a vendor `Retry-After` of this many seconds.
+    RateLimited(u64),
+}
+
 /// A synthetic connector with mutable schemas and records.
 #[derive(Debug)]
 pub struct FixtureConnector {
@@ -233,11 +242,23 @@ pub struct FixtureConnector {
     pub objects: Mutex<Vec<ObjectSchema>>,
     pub records: Mutex<BTreeMap<String, Vec<Record>>>,
     pub calls: Mutex<Vec<String>>,
+    pub fail_reads: Mutex<VecDeque<FailMode>>,
 }
 
 impl FixtureConnector {
     pub fn new(manifest: ConnectorManifest, objects: Vec<ObjectSchema>) -> Self {
-        Self { manifest, objects: Mutex::new(objects), records: Mutex::new(BTreeMap::new()), calls: Mutex::new(Vec::new()) }
+        Self {
+            manifest,
+            objects: Mutex::new(objects),
+            records: Mutex::new(BTreeMap::new()),
+            calls: Mutex::new(Vec::new()),
+            fail_reads: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    /// Make the next `read_page` call fail.
+    pub fn fail_next_read(&self, f: FailMode) {
+        Self::lock(&self.fail_reads).push_back(f);
     }
 
     pub fn salesforce() -> Self {
@@ -323,6 +344,12 @@ impl Connector for FixtureConnector {
 
     async fn read_page(&self, req: &ReadRequest) -> Result<Page<Record>, ConnectorError> {
         Self::lock(&self.calls).push(format!("read_page:{}", req.object));
+        let fail = Self::lock(&self.fail_reads).pop_front();
+        match fail {
+            Some(FailMode::Transport) => return Err(ConnectorError::Transport("synthetic connection reset".into())),
+            Some(FailMode::RateLimited(s)) => return Err(ConnectorError::RateLimited { retry_after: Some(Duration::from_secs(s)) }),
+            None => {}
+        }
         let mut rows: Vec<Record> = Self::lock(&self.records).get(&req.object).cloned().unwrap_or_default();
         if let Some(Watermark::Timestamp(since)) = &req.watermark {
             rows.retain(|r| r.modified_at.is_some_and(|m| m >= *since));
