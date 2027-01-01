@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useCatalogApi, type LineageEdge, type LineageNode } from "@/api/catalog";
 import { ApiProblem, Loading } from "@/ontology/common";
+import { defaultEdgeLabelMode } from "@/ontology/graphLabels";
 import { OntologyGraphCanvas, type CanvasEdge, type CanvasNode } from "@/ontology/OntologyGraphCanvas";
 import { useTheme } from "@/theme/theme";
 import { AssetPicker, CertBadge, typeText } from "./common";
@@ -131,19 +132,19 @@ export function LineageView() {
       {err ? <ApiProblem error={err} what="Expand" /> : null}
       {g && (
         <div className="ax-graph-layout" data-testid="lineage-graph" data-busy={busy ? "true" : "false"} data-frontier={lineageFrontier(g).length}>
-          <div className="ax-stack">
+          <div className="ax-stack ax-graph-canvas-wrap">
             <OntologyGraphCanvas
               nodes={canvasNodes}
               edges={canvasEdges}
               types={types}
               dark={resolved === "dark"}
-              showEdgeLabels={edges.length <= 12}
+              edgeLabels={defaultEdgeLabelMode(edges.length)}
               selected={sel?.id ?? null}
               label={`Lineage around ${name(g.nodes.get(g.focus))}: ${g.nodes.size} assets and ${g.edges.size} edges you can see. The same data is listed in the tables below.`}
               onSelectNode={(id) => setSel({ kind: "node", id })}
               onSelectEdge={(id) => setSel({ kind: "edge", id })}
             />
-            <p className="ax-small ax-muted" data-testid="lineage-stats">
+            <p className="ax-small ax-muted ax-graph-caption" data-testid="lineage-stats">
               {g.nodes.size} assets ({upstream} upstream, {downstream} downstream) and {g.edges.size} edges visible to you
             </p>
           </div>

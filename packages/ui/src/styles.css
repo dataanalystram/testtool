@@ -134,6 +134,9 @@ table, .ax-num { font-variant-numeric: tabular-nums lining-nums; }
 
 .ax-pending { background: var(--ax-surface); border: 1px dashed var(--ax-rule-strong); border-radius: var(--ax-r-float); padding: 20px 24px; max-width: 80ch; }
 .ax-pending__title { margin-top: 0; font-size: 18px; }
+.ax-pending__facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 0; font-size: var(--ax-fs-2); }
+.ax-pending__facts dt { color: var(--ax-text-muted); }
+.ax-pending__facts dd { margin: 0; }
 
 /* Tables: no outer or vertical borders, header rule only, tabular figures. */
 .ax-table-wrap { overflow-x: auto; background: var(--ax-surface); border-top: 1px solid var(--ax-rule); border-bottom: 1px solid var(--ax-rule); }

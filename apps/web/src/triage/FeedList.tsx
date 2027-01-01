@@ -77,7 +77,7 @@ export function FeedList({ items, selectedId, label, onSelect, openMenu, onDone,
               <span className="ax-row__body">
                 <span className="ax-row__top">
                   <span className="ax-visually-hidden">{KIND_LABEL[item.kind]}: </span>
-                  <span className="ax-row__title">{displayName(item.title)}</span>
+                  <span className="ax-row__title" title={displayName(item.title)}>{displayName(item.title)}</span>
                   <When iso={item.created_at} />
                 </span>
                 <span className="ax-row__meta">

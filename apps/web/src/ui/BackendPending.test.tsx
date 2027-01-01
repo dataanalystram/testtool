@@ -4,7 +4,8 @@ import { BackendPending, MockBanner } from "@axiom/ui";
 
 test("BackendPending names the owning workstream and shows no data", () => {
   render(<BackendPending module="Data Catalog" workstream="E" contract="GET /api/v1/catalog/assets" />);
-  expect(screen.getByRole("heading", { name: "Not yet available — backend pending (workstream E)" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Not available yet" })).toBeInTheDocument();
+  expect(screen.getByText("E")).toBeInTheDocument();
   expect(screen.getByText("GET /api/v1/catalog/assets")).toBeInTheDocument();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

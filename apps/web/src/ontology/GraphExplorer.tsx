@@ -4,11 +4,15 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useOntologyApi, type Direction, type OntologyLink, type OntologyObject } from "@/api/ontology";
 import { useTheme } from "@/theme/theme";
-import { formatValue, objectTitle, truncate, typeLabel } from "./access";
+import { formatValue, humanize, objectTitle, truncate, typeLabel } from "./access";
 import { ApiProblem, AssertionBadge, Loading, typeIndex, useOntology } from "./common";
 import { EXPAND_ALL_CAP, emptyGraph, frontier, mergeSubgraph, type GraphState } from "./graphModel";
 import { ObjectPicker } from "./ObjectPicker";
+import { defaultEdgeLabelMode, provenanceLabel, type EdgeLabelMode } from "./graphLabels";
 import { OntologyGraphCanvas, type CanvasEdge, type CanvasNode } from "./OntologyGraphCanvas";
+
+const LABEL_MODES: Record<EdgeLabelMode, string> = { all: "all links", selected: "selected object", off: "off" };
+const NEXT_MODE: Record<EdgeLabelMode, EdgeLabelMode> = { all: "selected", selected: "off", off: "all" };
 
 const PER_HOP_NODES = 50;
 
@@ -29,8 +33,8 @@ export function GraphExplorer() {
   const [busy, setBusy] = useState(false);
   const [capped, setCapped] = useState(false);
   const [sel, setSel] = useState<{ kind: "node" | "edge"; id: string } | null>(null);
-  // Link names are listed in the table and the details panel; on the canvas they default off once the graph is busy.
-  const [edgeLabelPref, setEdgeLabels] = useState<boolean | null>(null);
+  // Link names are listed in the table and the details panel; on a busy canvas only the selected object's links are labelled.
+  const [edgeLabelPref, setEdgeLabels] = useState<EdgeLabelMode | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const dirId = useId();
 
@@ -94,8 +98,10 @@ export function GraphExplorer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [g],
   );
-  const edgeLabels = edgeLabelPref ?? (g ? g.edges.size <= 12 : true);
-  const canvasEdges: CanvasEdge[] = useMemo(() => (g ? [...g.edges.values()].map((e) => ({ id: e.id, source: e.source, target: e.target, label: e.link_type, assertion: e.assertion })) : []), [g]);
+  const edgeLabels = edgeLabelPref ?? defaultEdgeLabelMode(g ? g.edges.size : 0);
+  const linkTypes = onto.data?.definition?.link_types;
+  const linkName = useCallback((api: string) => typeLabel(linkTypes?.find((l) => l.api_name === api), api), [linkTypes]);
+  const canvasEdges: CanvasEdge[] = useMemo(() => (g ? [...g.edges.values()].map((e) => ({ id: e.id, source: e.source, target: e.target, label: linkName(e.link_type), assertion: e.assertion })) : []), [g, linkName]);
 
   const setParam = (k: string, v: string | null) =>
     setParams((prev) => {
@@ -127,8 +133,8 @@ export function GraphExplorer() {
             <Button onClick={() => void expandAll()} disabled={!g || busy} data-testid="expand-all">
               Expand all (up to {EXPAND_ALL_CAP})
             </Button>
-            <Button variant="ghost" aria-pressed={edgeLabels} onClick={() => setEdgeLabels(!edgeLabels)}>
-              Link labels {edgeLabels ? "on" : "off"}
+            <Button variant="ghost" onClick={() => setEdgeLabels(NEXT_MODE[edgeLabels])} data-testid="edge-label-mode" data-mode={edgeLabels}>
+              Link labels: {LABEL_MODES[edgeLabels]}
             </Button>
           </div>
         </div>
@@ -158,19 +164,19 @@ export function GraphExplorer() {
               edges={canvasEdges}
               types={typeKeys}
               dark={resolved === "dark"}
-              showEdgeLabels={edgeLabels}
+              edgeLabels={edgeLabels}
               selected={sel?.id ?? null}
               label={`Knowledge graph around ${title(g.nodes.get(g.focus))}: ${g.nodes.size} objects and ${g.edges.size} links you can see. The same data is listed in the tables below.`}
               onSelectNode={(id) => setSel({ kind: "node", id })}
               onSelectEdge={(id) => setSel({ kind: "edge", id })}
             />
-            <p className="ax-small ax-muted" data-testid="graph-stats">
+            <p className="ax-small ax-muted ax-graph-caption" data-testid="graph-stats">
               {g.nodes.size} objects and {g.edges.size} links visible to you
             </p>
           </div>
           <aside className="ax-graph-side" aria-label="Selection details" data-testid="graph-side">
             {selEdge && g ? (
-              <EdgeDetails e={selEdge} g={g} title={title} />
+              <EdgeDetails e={selEdge} g={g} title={title} linkName={linkName} />
             ) : selNode ? (
               <Card title={title(selNode)} actions={<Badge tone="info">{typeLabel(idx.get(selNode.object_type), selNode.object_type)}</Badge>}>
                 <div className="ax-inline ax-actions">
@@ -252,7 +258,7 @@ export function GraphExplorer() {
                 header: "Link",
                 render: (e) => (
                   <button type="button" className="ax-linkbtn" onClick={() => setSel({ kind: "edge", id: e.id })} data-testid="edge-row">
-                    {e.link_type}
+                    {linkName(e.link_type)}
                   </button>
                 ),
               },
@@ -266,7 +272,7 @@ export function GraphExplorer() {
   );
 }
 
-function EdgeDetails({ e, g, title }: { e: OntologyLink; g: GraphState; title: (o: OntologyObject | undefined) => string }) {
+function EdgeDetails({ e, g, title, linkName }: { e: OntologyLink; g: GraphState; title: (o: OntologyObject | undefined) => string; linkName: (api: string) => string }) {
   const onto = useOntology();
   const lt = onto.data?.definition?.link_types.find((l) => l.api_name === e.link_type);
   const prov = e.provenance && typeof e.provenance === "object" ? Object.entries(e.provenance) : [];
@@ -277,8 +283,8 @@ function EdgeDetails({ e, g, title }: { e: OntologyLink; g: GraphState; title: (
           <div className="ax-dl__row">
             <dt>Link type</dt>
             <dd>
-              <code>{e.link_type}</code>
-              {lt?.forward_name ? ` (${lt.forward_name} / ${lt.inverse_name ?? "—"})` : ""}
+              {linkName(e.link_type)}
+              {lt?.forward_name ? <span className="ax-muted"> ({lt.forward_name} / {lt.inverse_name ?? "no inverse name"})</span> : null}
             </dd>
           </div>
           <div className="ax-dl__row">
@@ -303,8 +309,8 @@ function EdgeDetails({ e, g, title }: { e: OntologyLink; g: GraphState; title: (
           )}
           {prov.map(([k, v]) => (
             <div key={k} className="ax-dl__row">
-              <dt>{k}</dt>
-              <dd>{formatValue(v)}</dd>
+              <dt>{provenanceLabel(k)}</dt>
+              <dd>{k === "method" && typeof v === "string" ? humanize(v) : formatValue(v)}</dd>
             </div>
           ))}
           <div className="ax-dl__row">

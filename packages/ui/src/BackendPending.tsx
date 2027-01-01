@@ -15,17 +15,23 @@ export function BackendPending({ module, workstream, contract, children }: Backe
   return (
     <section className="ax-pending" aria-labelledby="pending-title" data-testid="backend-pending">
       <h2 id="pending-title" className="ax-pending__title">
-        Not yet available — backend pending (workstream {workstream})
+        Not available yet
       </h2>
       <p>
-        {module} has no Axiom backend API to call yet, so this screen shows no data. It will connect once the owning
-        workstream publishes its versioned API contract.
+        {module} is not connected to a backend service yet, so it shows no data and none of its actions are offered.
       </p>
-      {contract && (
-        <p>
-          Planned contract: <code>{contract}</code>
-        </p>
-      )}
+      <dl className="ax-pending__facts">
+        <dt>Owning workstream</dt>
+        <dd>{workstream}</dd>
+        {contract && (
+          <>
+            <dt>Planned API</dt>
+            <dd>
+              <code>{contract}</code>
+            </dd>
+          </>
+        )}
+      </dl>
       {children}
     </section>
   );

@@ -54,6 +54,47 @@ export async function expectAccessible(page: Page, context: string): Promise<voi
   expect(summary, `axe violations on ${context}`).toEqual([]);
 }
 
+/**
+ * No sideways scroll on the page. On failure the message names the elements that stick out past the
+ * viewport (and are not clipped by a scrolling ancestor), so a phone overflow is fixable from the CI log.
+ */
+export async function expectNoSideScroll(page: Page, context: string): Promise<void> {
+  const r = await page.evaluate(() => {
+    const de = document.documentElement;
+    const cw = de.clientWidth;
+    // Fixed chrome follows the layout viewport (which an overflow widens), so it is a symptom, never the cause.
+    const inFixed = (el: Element): boolean => {
+      for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === "fixed") return true;
+      return false;
+    };
+    const clipBy = (el: Element): string => {
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        if (getComputedStyle(a).overflowX !== "visible") return typeof a.className === "string" ? a.className.split(/\s+/)[0] ?? a.tagName : a.tagName;
+      }
+      return "";
+    };
+    const rows: Array<{ right: number; clipped: boolean; text: string }> = [];
+    for (const el of Array.from(document.body.querySelectorAll("*"))) {
+      const b = el.getBoundingClientRect();
+      if (b.width === 0 || b.right <= cw + 0.5) continue;
+      const fixed = inFixed(el);
+      const kidOut = Array.from(el.children).some((k) => k.getBoundingClientRect().right > cw + 0.5);
+      const cls = typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).join(".") : "";
+      const tid = el.getAttribute("data-testid");
+      const clip = clipBy(el);
+      rows.push({
+        right: b.right,
+        clipped: clip !== "" || fixed,
+        text: `${el.tagName.toLowerCase()}${cls}${tid ? `[data-testid=${tid}]` : ""} right=${Math.round(b.right)} width=${Math.round(b.width)} pos=${getComputedStyle(el).position}${kidOut ? "" : " leaf"}${clip ? ` clipped-by=${clip}` : ""}${fixed ? " in-fixed" : ""}`,
+      });
+    }
+    // Unclipped elements first: content inside a scrolling wrap is never the cause.
+    rows.sort((x, y) => Number(x.clipped) - Number(y.clipped) || y.right - x.right);
+    return { overflow: de.scrollWidth - cw, cw, sw: de.scrollWidth, bw: document.body.scrollWidth, out: rows.slice(0, 12).map((x) => x.text) };
+  });
+  expect(r.overflow, `sideways scroll on ${context} (viewport ${r.cw}px, html ${r.sw}px, body ${r.bw}px): ${r.out.join(" | ") || "no element outside the viewport"}`).toBeLessThanOrEqual(0);
+}
+
 export async function snap(page: Page, info: TestInfo, name: string): Promise<void> {
   const dir = `test-results/screens/${info.project.name}`;
   mkdirSync(dir, { recursive: true });
