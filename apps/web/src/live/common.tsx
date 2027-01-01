@@ -1,38 +1,112 @@
-import { Badge, type BadgeTone } from "@axiom/ui";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { ApiError } from "@/api/client";
 import type { Explanation, Label, LinkAnnotation } from "@/api/live";
-import { compactJson, LABEL_TEXT, moneyList } from "./format";
+import { absoluteTime, compactJson, LABEL_TEXT, moneyList, relativeTime, shortId } from "./format";
 
-const LABEL_TONE: Record<Label, BadgeTone> = { FACT: "success", DERIVED: "info", INFERRED: "warning", PREDICTED: "neutral" };
+const LABEL_HINT: Record<Label, string> = {
+  FACT: "Stated by a source system; counts in totals",
+  DERIVED: "Deterministic formula over facts; counts in totals",
+  INFERRED: "Rule whose premise is a judgement; never counted in totals",
+  PREDICTED: "Model output; never counted in totals",
+};
 
-/** M4 result label. `data-label` lets tests and assistive tooling read it without parsing text. */
+/**
+ * Certainty mark for an M4 result label: the fill of the square encodes certainty (solid = fact, half =
+ * derived, outline = inferred, dotted = predicted), colour is redundant. `data-label` lets tests and
+ * assistive tooling read it without parsing text.
+ */
 export function LabelBadge({ label }: { label: Label | string | null | undefined }) {
   if (!label) return <span className="ax-muted">—</span>;
   const l = (["FACT", "DERIVED", "INFERRED", "PREDICTED"].includes(label) ? label : "INFERRED") as Label;
   return (
-    <span className="ax-label-badge" data-label={l} data-testid="label-badge">
-      <Badge tone={LABEL_TONE[l]}>{LABEL_TEXT[l]}</Badge>
+    <span className={`ax-cert ax-cert--${l.toLowerCase()}`} data-label={l} data-testid="label-badge" title={LABEL_HINT[l]}>
+      <span className="ax-cert__mark" aria-hidden="true" />
+      {LABEL_TEXT[l]}
     </span>
   );
 }
 
+/** Access markings: outlined classification tags, visually distinct from provenance and status. */
 export function Markings({ m }: { m: readonly string[] | null | undefined }) {
   if (!m || m.length === 0) return <span className="ax-muted">none</span>;
   return (
-    <span data-testid="markings">
+    <span data-testid="markings" className="ax-markings">
       {m.map((x) => (
-        <Badge key={x} tone="warning">
+        <span key={x} className="ax-marking" title={`Marking: only people cleared for ${x} can see this`}>
           {x}
-        </Badge>
+        </span>
       ))}
+    </span>
+  );
+}
+
+/** One money value: ISO code in Slate, grouped exact amount, tabular figures. Text reads "EUR 48,000.00". */
+export function Money({ text }: { text: string }) {
+  const m = /^(-?)([A-Z]{3}) (.*)$/.exec(text);
+  if (!m) return <span className="ax-money">{text}</span>;
+  return (
+    <span className="ax-money">
+      {m[1]}
+      <span className="ax-ccy">{m[2]}</span> {m[3]}
     </span>
   );
 }
 
 export function MoneyCell({ m, testId }: { m: Record<string, number> | null | undefined; testId?: string }) {
   const l = moneyList(m);
-  return <span data-testid={testId}>{l.length ? l.join(" · ") : "—"}</span>;
+  return (
+    <span data-testid={testId} className="ax-moneylist">
+      {l.length ? l.map((t) => <Money key={t} text={t} />) : "—"}
+    </span>
+  );
+}
+
+/** A timestamp: relative in the UI, absolute on hover, machine value in dateTime. Never raw ISO. */
+export function When({ iso, testId }: { iso: string | null | undefined; testId?: string }) {
+  if (!iso) return <span className="ax-muted">—</span>;
+  return (
+    <time dateTime={iso} title={absoluteTime(iso)} className="ax-when" data-testid={testId}>
+      {relativeTime(iso)}
+    </time>
+  );
+}
+
+const UUID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+/** Text that may contain UUIDs (diff targets, recipients): each UUID renders as a short id, the rest unchanged. */
+export function IdsInText({ text }: { text: string }) {
+  const parts = text.split(UUID_RE);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((p, i) => (i % 2 === 1 ? <IdText key={i} id={p} copy={false} /> : p ? <Fragment key={i}>{p}</Fragment> : null))}
+    </>
+  );
+}
+
+/** A long id shown as its first 8 characters with a copy button; screen readers and the title get the full id. */
+export function IdText({ id, testId, copy = true }: { id: string | null | undefined; testId?: string; copy?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  if (!id) return <span className="ax-muted">—</span>;
+  const short = shortId(id);
+  return (
+    <span className="ax-id" title={id} data-testid={testId}>
+      <code aria-hidden="true">{short === id ? id : `${short}…`}</code>
+      <span className="ax-visually-hidden">{id}</span>
+      {copy && short !== id && typeof navigator !== "undefined" && navigator.clipboard ? (
+        <button
+          type="button"
+          className="ax-id__copy"
+          onClick={() => {
+            void navigator.clipboard.writeText(id).then(() => setCopied(true));
+          }}
+        >
+          <span aria-hidden="true">{copied ? "✓" : "⧉"}</span>
+          <span className="ax-visually-hidden">{copied ? "Copied" : "Copy id"}</span>
+        </button>
+      ) : null}
+    </span>
+  );
 }
 
 /**
@@ -100,7 +174,7 @@ export function NonFactLinks({ links }: { links: LinkAnnotation[] | null | undef
   return (
     <div className="ax-nonfact" data-testid="non-fact-links">
       <p className="ax-small">
-        <strong>Not counted in any total</strong> — {links.length} inferred / predicted link{links.length === 1 ? "" : "s"}:
+        <strong>Not counted in any total:</strong> {links.length} inferred / predicted link{links.length === 1 ? "" : "s"}:
       </p>
       <ul className="ax-small">
         {links.map((l) => (

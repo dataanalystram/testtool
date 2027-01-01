@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { useOntologyApi } from "@/api/ontology";
 import { formatValue, objectTitle, typeLabel } from "./access";
 import { ApiProblem, Loading, typeIndex, useOntology } from "./common";
+import { When } from "@/live/common";
 
 /** Preview of one visible object: properties (redactions named, values never shown), sources with evidence, events. */
 export function ObjectPreview({ id }: { id: string }) {
@@ -72,7 +73,7 @@ export function ObjectPreview({ id }: { id: string }) {
           <ul className="ax-list" data-testid="object-sources">
             {q.data.sources.map((s) => (
               <li key={`${s.source_system}/${s.source_object}/${s.source_id}`}>
-                <code>{s.source_system}</code> · {s.source_object} · <code>{s.source_id}</code>{" "}
+                <code>{s.source_system}</code> {s.source_object} <code>{s.source_id}</code>{" "}
                 {s.evidence ? (
                   <Link to={`/ontology/evidence/${s.evidence.id}`} data-testid="evidence-link">
                     View evidence
@@ -93,8 +94,8 @@ export function ObjectPreview({ id }: { id: string }) {
           <ul className="ax-list">
             {ev.data.events.map((e) => (
               <li key={e.id}>
-                <strong>{e.event_type}</strong> · {new Date(e.occurred_at).toISOString().slice(0, 10)}
-                {e.redacted_fields.length ? <span className="ax-muted"> · {e.redacted_fields.length} field(s) withheld</span> : null}
+                <strong>{e.event_type}</strong> <When iso={e.occurred_at} />
+                {e.redacted_fields.length ? <span className="ax-muted"> {e.redacted_fields.length} field(s) withheld</span> : null}
               </li>
             ))}
           </ul>

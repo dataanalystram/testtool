@@ -60,7 +60,18 @@ jobs:
               "I-b (automation M7b)": (20270108100000, 20270108199999),
               "K (assurance)": (20270109000000, 20270109009999),
               "B (cloud)": (20270110000000, 20270110009999),
+              # Phase 2 (2027-01-01, docs/integration/PHASE2_PLAN.md)
+              "INT2 (integration)": (20270111000000, 20270111009999),
               "M10 (data intelligence)": (20270112000000, 20270112009999),
+              "M11 (agentic infrastructure)": (20270113000000, 20270113009999),
+              "M12 (implementation and migration)": (20270114000000, 20270114009999),
+              "M13 (advanced ontology)": (20270115000000, 20270115009999),
+              "M14 (frontend API add-ons)": (20270116000000, 20270116009999),
+              "M16 (security and compliance)": (20270117000000, 20270117009999),
+              "M17 (pilot scenario fixtures)": (20270118000000, 20270118009999),
+              "M18 (commercial)": (20270119000000, 20270119009999),
+              "M19 (BYOC)": (20270120000000, 20270120009999),
+              "M20 (release)": (20270121000000, 20270121009999),
           }
           register = pathlib.Path("docs/integration/MIGRATION_REGISTER.md")
           registered = register.read_text() if register.exists() else ""
@@ -259,7 +270,9 @@ jobs:
           import glob, json, os, sys, xml.etree.ElementTree as ET
           require = os.environ.get("AXIOM_REQUIRE_INTEGRATION") == "1"
           passed = failed = skipped = 0
+          not_executed = 0  # test functions whose evidence records were all skipped (emulator-gated)
           required_skips = []
+          gated = []  # (test name, [suite/test_id]) to check against the evidence targets below
           for path in glob.glob("art/**/junit.xml", recursive=True):
               for tc in ET.parse(path).getroot().iter("testcase"):
                   name = f"{tc.get('classname')}::{tc.get('name')}"
@@ -269,7 +282,20 @@ jobs:
                   elif tc.find("failure") is not None or tc.find("error") is not None:
                       failed += 1
                   else:
-                      passed += 1
+                      # Evidence marker lines (crates/evidence) on the test's stdout: a test whose
+                      # records were ALL skipped did not execute its checks and is not a pass.
+                      marks = []
+                      for tag in ("system-out", "system-err"):
+                          el = tc.find(tag)
+                          for ln in ((el.text or "").splitlines() if el is not None else []):
+                              p = ln.strip().split(" ", 2)
+                              if len(p) >= 3 and p[0] == "AXIOM-EVIDENCE":
+                                  marks.append((p[1], p[2]))
+                      if marks and all(st == "skipped" for st, _ in marks):
+                          not_executed += 1
+                          gated.append((name, [k for _, k in marks]))
+                      else:
+                          passed += 1
           # Known, reviewed skips of local checks: suite/test_id -> reason. Keep short; every
           # entry names its exit condition.
           ALLOW = {
@@ -298,7 +324,22 @@ jobs:
                           allowed.append(f"{rid} (allowlisted: {ALLOW[key]})")
                       else:
                           (required_skips if r.get("target") == "local" else allowed).append(rid)
-          print(f"JUnit: {passed} passed, {failed} failed, {skipped} skipped")
+          # A not-executed test function is allowed only when every record it wrote is an
+          # emulator/real-cloud skip; a local (or unknown) target is a missing required dependency.
+          targets = {}
+          for path in glob.glob("art/**/*.jsonl", recursive=True):
+              for line in open(path, encoding="utf-8"):
+                  try:
+                      r = json.loads(line)
+                  except json.JSONDecodeError:
+                      continue
+                  if r.get("status") == "skipped":
+                      targets.setdefault(f"{r.get('suite')}/{r.get('test_id')}", set()).add(r.get("target"))
+          for name, keys in gated:
+              bad = [k for k in keys if not targets.get(k) or targets[k] & {"local", None}]
+              if bad:
+                  required_skips.append(f"junit {name} did not execute (local/unknown evidence: {', '.join(bad)[:200]})")
+          print(f"JUnit: {passed} passed, {failed} failed, {skipped + not_executed} skipped ({not_executed} not executed: all evidence records skipped)")
           print(f"Evidence: {ev['pass']} passed, {ev['fail']} failed, {ev['skipped']} skipped")
           for a in allowed:
               print(f"allowed skip (not required in Stage A): {a}")
@@ -308,6 +349,6 @@ jobs:
           if summary:
               with open(summary, "a") as f:
                   f.write(f"| source | passed | failed | skipped |\n|---|---|---|---|\n")
-                  f.write(f"| junit | {passed} | {failed} | {skipped} |\n| evidence | {ev['pass']} | {ev['fail']} | {ev['skipped']} |\n")
+                  f.write(f"| junit | {passed} | {failed} | {skipped + not_executed} (of which {not_executed} not executed: evidence all skipped) |\n| evidence | {ev['pass']} | {ev['fail']} | {ev['skipped']} |\n")
                   f.write(f"\nRequired skips: {len(required_skips)}; allowed (emulator/real) skips: {len(allowed)}\n")
           sys.exit(1 if (require and required_skips) else 0)

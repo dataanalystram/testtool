@@ -1,0 +1,26 @@
+# Product UI research notes (design v2)
+
+Text-only notes from public pages, read 1 Jan 2027. No screenshots are stored: none of the sources grant a
+licence to redistribute their imagery. Patterns only; no code, CSS, icons or assets were copied from any
+product (Macro is AGPL-3.0: we reimplement patterns in our own React code and take nothing else).
+
+| Product | Source | Pattern we take |
+|---|---|---|
+| Linear | https://linear.app/now/how-we-redesigned-the-linear-ui | Treat the "inverted L" (sidebar + top bar) as quiet chrome; reduce visual noise in sidebar, tabs, headers; align labels/icons on one grid; generate themes from three inputs (base, accent, contrast) in a perceptual space (LCH) so light/dark keep the same hierarchy; limit how much accent colour bleeds into neutrals ("more neutral and timeless"); darker text in light mode, lighter in dark. |
+| Vercel Geist | https://vercel.com/geist/typography, https://vercel.com/geist/colors | Separate type roles: *label* (single line, menus) vs *copy* (multi-line) vs *heading*; 13px secondary line next to a 14px label; tabular figures for numbers; greys do the work (text, icons, borders), alpha greys only for overlays; "draw each border once"; component backgrounds in 3 steps (default/hover/active); two page backgrounds, the second used sparingly. Components worth mirroring: relative time card, middle truncate, text with copy button, status dot, keyboard input. |
+| Stripe Dashboard (Apps style guide) | https://docs.stripe.com/stripe-apps/style, https://docs.stripe.com/stripe-apps/patterns | Small closed token sets: 2 backgrounds (surface, container), 1 neutral keyline + 1 critical, text tones primary/secondary/disabled + info/success/attention/critical ("critical: use sparingly"); 4 text roles (heading, subheading, body, caption); 4px spacing ladder 2/4/8/16/24/32/48; empty state explains why and offers a next step; loading indicators scoped to what loads. |
+| Palantir Foundry Workshop / Blueprint | https://www.palantir.com/docs/foundry/workshop/application-design-best-practices, https://www.palantir.com/docs/foundry/workshop/application-design-components, https://www.palantir.com/docs/foundry/workshop/widgets-property-list, https://blueprintjs.com/docs/ | Data-dense desktop first; F-shaped hierarchy (configuration top/left, content below); always show counts on tables/lists; enough columns per row to choose, details in a collapsible side panel rather than overlays; property lists with label-beside-value; security markings as a condensed neutral marker that expands on demand; hide null properties for compactness; at most ~5 primary actions per screen. |
+| Attio | https://attio.com/changelog/2026/record-page-redesign, https://attio.com/help/reference/attio-101/attios-data-model/understanding-records | Record = row; headline + key info + primary actions together top-left; attributes in a detail panel where the eye lands first; relationships shown as navigable objects, not ids; typed columns each with a distinct, restrained visual treatment; inline preview without leaving the list. |
+| Retool (well-architected design) | https://docs.retool.com/center-of-excellence/well-architected/design | Cleaner tables: drop the outer border, vertical borders and box shadow; only very light cell backgrounds; trend cues beside numbers. |
+| Superhuman | https://blog.superhuman.com/how-to-build-a-remarkable-command-palette, https://blog.superhuman.com/superhuman-is-built-for-speed, https://blog.superhuman.com/how-to-design-for-flow | Command palette reaches every action and teaches its shortcut on the right; shortcut hints in the UI and on hover; minimal animation; make the next action obvious (after "done", the next item is already selected); instant feedback, no distraction; very few buttons per screen. |
+| Macro | https://macro.com/docs/product/home (patterns only, AGPL) | Home mixes every item type in one list; j/k move and the selection previews beside the feed; Enter opens, Shift+Enter opens in a split; e marks done with Undo; items grouped by time ("Last hour", "Yesterday"…); filters persist; hover an @mention for a preview. |
+| Notion | https://www.notion.com/help/layouts | Record layout = main area for the content that deserves attention + a details panel for properties; pin the few properties that matter, tuck the rest away. |
+| Height | — | Product was shut down (2025); no current public design material to cite. Not used. |
+
+## What we conclude for Axiom
+1. Chrome recedes: one neutral family does text, borders and fills; accent is for selection, focus and the one primary action.
+2. Panes, not cards: list | reading pane | inspector separated by single rules (drawn once), like a split window. Floating surfaces (menus, palette, previews, dialogs) are the only things with radius and shadow.
+3. Typed values: money, dates, ids, provenance each have one rendering used everywhere (Attio typed columns, Geist relative time / middle truncate / copy).
+4. Provenance is a first-class typed value, encoded by shape so it survives colour blindness and greyscale print.
+5. Keyboard hints live where the action is (buttons, menus, palette, a footer strip), not in prose under titles.
+6. Counts on every list/table; empty states say why and what to do.

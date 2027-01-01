@@ -1,5 +1,6 @@
 import { Button, Menu, type MenuItem } from "@axiom/ui";
 import { useAuth } from "@/auth/AuthContext";
+import { shortId } from "@/live/format";
 
 /**
  * Bound to token claims only. The current tenant is the token's `axiom_tenant`; the browser cannot pick a
@@ -13,7 +14,7 @@ export function TenantSwitcher() {
   const items: MenuItem[] = [
     ...others.map((t) => ({
       id: `t-${t}`,
-      label: `${t} — sign in again to switch`,
+      label: `${shortId(t)}… (sign in again to switch)`,
       onSelect: () => void signOut(),
       disabled: mock,
     })),
@@ -31,7 +32,11 @@ export function TenantSwitcher() {
       trigger={
         <Button variant="ghost" size="sm" data-testid="tenant-switcher">
           <span className="ax-tenant__label">Tenant</span>
-          <span className="ax-tenant__value">{tenant ?? "none in token"}</span>
+          {/* Short id on screen; the full tenant id is in the title and read by screen readers. */}
+          <span className="ax-tenant__value" title={tenant ?? undefined}>
+            <span aria-hidden="true">{tenant ? shortId(tenant) : "none in token"}</span>
+            {tenant ? <span className="ax-visually-hidden">{tenant}</span> : null}
+          </span>
         </Button>
       }
     />

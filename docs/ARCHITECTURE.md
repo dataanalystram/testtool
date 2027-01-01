@@ -1,43 +1,77 @@
-# Axiom — architecture (M0)
+# Axiom — architecture (M9 foundation, 1 Jan 2027)
 
-Status: M0 security foundations. This describes what exists in this repository today and the
-target it is built toward. Anything not implemented is marked **planned**.
+Describes what is on `main` (`b902d46`) and marks everything else. Status words as in the README:
+**tested** (in CI on main), **partial**, **planned**, **blocked** (external decision). Per-area
+status table: [README](../README.md#status-by-area). Remaining work: [REMAINING_WORK](REMAINING_WORK.md).
 
-## Shape
+## Request path
 
 ```
- customer IdP ──broker──► Keycloak 26.8.4 ──OIDC access token (axiom_tenant claim)──┐
-                                                                                    ▼
- client ──HTTPS──► Axum API (planned, M1) ── crates/identity: validate token ── Principal
-                                   │                                        │
-                                   │              crates/authorization: default-deny decision
-                                   ▼                                        │
-                       crates/tenancy: TenantDb::begin(ctx) ◄───────────────┘
-                         │ pooled: one DB, RLS          │ silo: DB + login + key per tenant
-                         ▼                              ▼
-          PostgreSQL 18 (+pgvector 0.8.7): axiom.bind_tenant(HMAC token) → RLS on every table
-                         │ outbox (same tx)             │ audit (hash chain, append-only)
-                         ▼                              ▼
-          crates/events relay (axiom_relay) ──► MessageQueueProvider (SQS / Pub/Sub / Service Bus)
-          crates/cloud traits ──► crates/cloud-local (M0), cloud-aws (M0, Stage B), gcp/azure (planned)
+ customer IdP ──broker──► Keycloak 26.8.4 ──OIDC access token (tenant claim, MFA/markings)──┐
+                                                                                             ▼
+ browser (apps/web, React/TS, OIDC PKCE, tokens in memory) ──HTTPS──► axiom-server (crates/server)
+                                                                      │  crates/api (Axum, /api/v1, RFC 9457)
+                                                                      │   1 identity: validate token → Principal        [tested]
+                                                                      │   2 authorization: default-deny decision/permit  [tested]
+                                                                      │   3 tenancy: TenantDb::begin → bind_tenant(token)[tested]
+                                                                      │   4 domain service (below) inside that transaction
+                                                                      │   5 audit append (hash chain) + outbox (same tx) [tested]
+                                                                      ▼
+            PostgreSQL 18 (+pgvector): RLS enabled + forced on every tenant table; pooled or silo   [tested]
+                         │ outbox                                   │ audit checkpoints → external sink
+                         ▼                                          ▼
+ axiom-worker: outbox relay, agent job queue (SKIP LOCKED), automation runs, discovery schedules   [tested]
+                         │
+                         ▼ crates/cloud traits → cloud-local | cloud-aws | cloud-gcp | cloud-azure  [tested on Floci/Azurite only]
 ```
 
-## Crates
+Model decisions never authorise anything: every agent or workflow action is re-checked by the
+authorization engine for the agent **and** the human it acts for, and mutating actions need a
+recorded human approval (ADR-009, security/AGENT_SECURITY.md).
 
-| Crate | Responsibility | State |
-|-------|----------------|-------|
-| `config` | Env-driven config, deployment profiles, production safety guard (no emulator endpoints / dummy creds / sslmode=disable in production) | tested |
-| `identity` | OIDC access-token validation, principals (human/service/agent/workload), tenant from token only | tested (+ live Keycloak in CI) |
-| `authorization` | Default-deny RBAC/ABAC engine, agent delegation limits, proptest | tested |
-| `tenancy` | `TenantBinder`, `TenantTx`, `TenantDb` (pooled/silo) | tested on PG18 |
-| `audit` | Append/verify per-tenant SHA-256 hash chain (Rust verifier independent of SQL) | tested on PG18 |
-| `events` | Transactional outbox, relay, idempotency keys, consumer de-dup | tested on PG18 |
-| `cloud` | Provider traits + shared contract suite | tested via local adapters |
-| `cloud-local` | In-memory/local-disk adapters for dev and Stage A | tested |
-| `evidence` | Compliance evidence records (JSONL) emitted by every security test | tested |
-| `testkit` | Fresh database per test binary, real roles, real migrations | — |
+## Domain services on main
 
-The CI run URLs and their real status are recorded in docs/BUILD_ROADMAP.md.
+| Layer | Crates | Status | Notes |
+|---|---|---|---|
+| Ontology | `ontology`, `ontology-store-pg` | tested | typed object/link/action definitions, versioning + publish with impact analysis, security-aware traversal (hidden objects and their links are omitted, not masked) |
+| Connectors | `connector-sdk`, `connectors-builtin` | partial | read-only by default; discovery, pagination, incremental sync, drift, webhooks in the SDK; records are **not yet materialised into the ontology** (M10) |
+| Catalog | `catalog`, `catalog-store-pg` | tested | data + AI assets, glossary, lineage, quality rules, tag policies, access requests |
+| Intelligence | `intelligence`, `intelligence-store-pg` | partial | deterministic metrics/insights over a secure ontology snapshot; exact-decimal migration pending (M13) |
+| Agents | `agents`, `agents-store-pg` | partial | governed planning loop with budgets and kill switch, tool registry, injection defences, drafts → approval → governed executor with compensation; no real model provider yet (M11) |
+| Model gateway | `model-gateway` | partial | provider trait, routing, per-tenant budgets/rate limits, marking redaction, hash-only audit; hosted adapters are configuration stubs, no live calls (M11) |
+| Outcomes | `outcomes`, `outcomes-store-pg` | tested | outcome definitions and contracts, deterministic attribution, value ledger (estimated / contracted / certified kept apart), Home feed |
+| Automation | `automation`, `automation-store-pg` | tested | certified versioned workflows, restricted condition language, approvals, simulation, compensation through the M5 executor |
+| Reconciliation | `reconcile`, `reconcile-store-pg` | partial | rules/runs/findings, read-only discovery + drift, **dry-run** migration plans only (M12) |
+| Assurance | `assurance`, `tools/assurance` | tested | CI evidence → hash-chained ledger (HMAC seal when the secret is set) → 201-control readiness report; readiness evidence, not certification |
+| Shared contracts | `contracts` | tested | versioned wire types (0.3.0 on PR #29); JSON Schema snapshot → generated TS for the web app |
+
+## Deployment shapes
+
+Pooled (shared PG, RLS), silo (database + login + binding key per tenant) and BYOC (customer
+cloud, metadata-only control-plane reports) — ADR-005, ADR-011, docs/BYOC_ARCHITECTURE.md. Helm
+charts and OpenTofu modules are validated and smoke-tested in CI (`deploy-m8.yml`); no production
+environment exists. Real-cloud (Stage C) validation is **blocked** pending owner authorisation
+(docs/GCP_SANDBOX_PLAN.md).
+
+## Frontend
+
+`apps/web` (React + TypeScript, Vite) with `packages/ui`. 25 modules registered; 12 render live
+data from the API (ontology studio/explorer/graph, catalog, glossary, lineage, financial + risk
+intelligence, agents, approvals, outcomes), 13 show an explicit "backend pending" state. Mock data
+exists only in a dev-only MSW mode that production builds strip and a build guard rejects. E2E:
+Playwright against real Keycloak and the real API on desktop Chromium, mobile Chromium and mobile
+WebKit, with axe accessibility checks.
+
+## CI as the build machine
+
+| Workflow | Proves |
+|---|---|
+| ci-stage-a | fmt, clippy `-D warnings`, all Rust tests on real PG18 + Keycloak, supply chain (audit, deny, gitleaks, trivy, checkov, SBOM), assurance report |
+| ci-stage-b-emulators | cloud contract suites on Floci AWS/GCP/Azure + Azurite, outbox→queue e2e with fault injection, OpenTofu apply/destroy on emulators, compose smoke |
+| frontend | lint, typecheck, unit, build guards, contract-type freshness, Playwright + axe |
+| deploy-m8 | images (trivy, SBOM), compose smoke, Helm lint + kubeconform + checkov, tofu→helm wiring |
+| integration-guards | migration blocks, no test-impls in prod graphs, contract snapshot + semver, skip report (skip ≠ pass) |
+| dependency-review | PR dependency diff; enforced once the dependency graph is enabled (docs/ops/REPO_SECRETS.md) |
 
 ## Lessons from the owner's 28 Dec research
 
@@ -71,5 +105,6 @@ Source: `MOTHER_E2E_ARCHITECTURE` (owner, 28 Dec 2026). What it taught, and what
 
 ## Decisions
 
-docs/adr/ADR-001 (core stack), ADR-002 (identity), ADR-003 (events), ADR-004 (cloud portability),
-ADR-005 (tenancy pooled + silo), ADR-006 (authorization policy language), MULTICLOUD_TESTING.md.
+docs/adr/ADR-001 … ADR-011 (core stack, identity, events/outbox, cloud portability, tenancy,
+authorization policy language, R1 tenant tokens, frontend, model gateway, optional Neo4j,
+deployment models), MULTICLOUD_TESTING.md.

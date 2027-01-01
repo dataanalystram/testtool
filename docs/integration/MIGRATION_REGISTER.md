@@ -2,7 +2,8 @@
 
 sqlx migrations in `migrations/`, integer versions `YYYYMMDDNNNNNN`, applied to a fresh database
 per test run. Every new migration is added here **in the same PR** that adds it;
-`.github/workflows/integration-guards.yml` (job `migrations`) fails a PR whose migration is
+`.github/workflows/integration-guards.yml` (job `migrations`) and the assurance control check
+`ACC-MIGRATION-REGISTER` (`tools/assurance/control_checks.py`, same block table) fail a PR whose migration is
 unregistered, duplicated, badly named or outside its workstream's block.
 
 ## Reserved blocks
@@ -22,6 +23,19 @@ unregistered, duplicated, badly named or outside its workstream's block.
 | K Assurance M9 | wave 2 | 20270109000000 – 20270109009999 | |
 | B Cloud/BYOC | axiom-ws-cloud | 20270110000000 – 20270110009999 | only if needed |
 | J Frontend | axiom-ws-frontend | none | no database migrations |
+| **Phase 2 / M10–M20** (reserved 2027-01-01; see `PHASE2_PLAN.md`; milestone branches `build/m1x-*` use the same blocks) | | | |
+| INT2 integration | int2/* | 20270111000000 – 20270111009999 | none planned (contracts are pure types) |
+| M10 Data intelligence | m10/* | 20270112000000 – 20270112009999 | mappings, provenance, drift, DQ, identity links, sync state |
+| M11 Agentic infrastructure | m11/* | 20270113000000 – 20270113009999 | model providers, model calls, agent runs, agent memory |
+| M12 Implementation and migration | m12/* | 20270114000000 – 20270114009999 | migration plans/steps, dry-run and reconciliation results |
+| M13 Advanced ontology | m13/* | 20270115000000 – 20270115009999 | temporal graph, scenarios, impact analysis |
+| M14 Frontend (API add-ons only) | m14/*, frontend/* | 20270116000000 – 20270116009999 | feed tags/notes, favourites (server tables only) |
+| M16 Security and compliance | m16/* | 20270117000000 – 20270117009999 | Keycloak admin events, access reviews, incidents, key rotation |
+| M15 Performance | m15/* | none | bench schemas live in the test database only |
+| M17 Pilot scenarios | m17/* | 20270118000000 – 20270118009999 | fixtures only; no production schema |
+| M18 Commercial and customer administration | build/m18-* , m18/* | 20270119000000 – 20270119009999 | plans, entitlements, usage meters, contracts, invoice drafts (simulated billing only) |
+| M19 Cloud portability and BYOC | build/m19-*, m19/* | 20270120000000 – 20270120009999 | only if BYOC control-plane state needs tables |
+| M20 Production release | build/m20-*, m20/* | 20270121000000 – 20270121009999 | release/version metadata only |
 
 Rules: tenant tables have RLS enabled **and forced** and are covered by the catalog conformance
 test; a migration never edits another block's objects without a recorded decision in

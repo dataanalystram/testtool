@@ -44,7 +44,7 @@ function LiveAgentPanel({ onClose }: { onClose: () => void }) {
           {open.map((d) => (
             <li key={d.id}>
               <button type="button" className="ax-linkbtn" aria-pressed={d.id === shown?.id} onClick={() => setSel(d.id)}>
-                {d.action_type.replace(/_/g, " ")} · {d.agent_id} · v{d.version}
+                {d.action_type.replace(/_/g, " ")}, {d.agent_id}, v{d.version}
               </button>
             </li>
           ))}
@@ -89,8 +89,8 @@ function MockAgentPanel({ item, onClose }: { item: FeedItem; onClose: () => void
             Proposed by <strong>{draft.agent}</strong>
           </p>
           <div className="ax-agent__badges">
-            <Badge tone={draft.risk_class === "high" ? "danger" : draft.risk_class === "medium" ? "warning" : "info"}>risk: {draft.risk_class}</Badge>
-            <Badge tone={draft.policy_result === "denied" ? "danger" : draft.policy_result === "allowed" ? "success" : "warning"}>policy: {draft.policy_result.replace("_", " ")}</Badge>
+            <Badge tone={draft.risk_class === "high" ? "danger" : draft.risk_class === "medium" ? "warning" : "info"}>{draft.risk_class} risk</Badge>
+            <Badge tone={draft.policy_result === "denied" ? "danger" : draft.policy_result === "allowed" ? "success" : "warning"}>Policy: {draft.policy_result.replace("_", " ")}</Badge>
           </div>
           <label htmlFor={textId} className="ax-agent__label">
             Proposed action (you can edit before approving)

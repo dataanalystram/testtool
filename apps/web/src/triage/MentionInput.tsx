@@ -92,7 +92,7 @@ export function MentionInput({ label, linkables, onSubmit, submitLabel = "Add no
           aria-autocomplete="list"
           aria-activedescendant={open && options[active] ? `${id}-o-${active}` : undefined}
           aria-describedby={`${id}-hint`}
-          placeholder="Write a note — type @ to link an entity, document, evidence or outcome"
+          placeholder="Write a note. Type @ to link an entity, document, evidence or outcome"
           value={text}
           disabled={!!disabledReason}
           onChange={(e) => update(e.target.value, e.target.selectionStart ?? e.target.value.length)}
