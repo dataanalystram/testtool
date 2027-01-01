@@ -1,7 +1,8 @@
 //! Resource types and role grants for M10. The central policy engine (`axiom-authorization`,
-//! owner: security workstream) decides every request; this module only supplies the grants a
-//! tenant installs, as the M7b reconcile crate does. Requested from the security owner: add these
-//! names to `axiom_authorization::resource_types` and these grants to the default policy.
+//! owner: security workstream) decides every request. The four M10 resource types live in the
+//! central registry (`axiom_authorization::resource_types`) and their grants are part of the
+//! tenant default policy (`axiom_authorization::m10_grants`, chained into `default_policy`), so no
+//! tenant and no test installs them by hand.
 //!
 //! * `data_schema` - discovery snapshots, drift events, relationship proposals, capabilities,
 //!   health (Update = test / discover / rotate a credential reference; Approve = decide a
@@ -14,59 +15,67 @@
 //! Every approval is human-only (the engine's `no-machine-approve` deny rule) and separation of
 //! duties (author != approver) is enforced by the workflow and again by the database.
 
-use std::collections::BTreeSet;
-
-use axiom_authorization::{Classification, Condition, FieldRule, RoleGrant, Verb};
-
-pub const DATA_SCHEMA: &str = "data_schema";
-pub const DATA_MAPPING: &str = "data_mapping";
-pub const IDENTITY_LINK: &str = "identity_link";
-pub const DATA_QUALITY: &str = "data_quality";
+pub use axiom_authorization::m10_grants;
+pub use axiom_authorization::resource_types::{DATA_MAPPING, DATA_QUALITY, DATA_SCHEMA, IDENTITY_LINK};
 
 /// Every M10 resource type.
 pub const RESOURCE_TYPES: [&str; 4] = [DATA_SCHEMA, DATA_MAPPING, IDENTITY_LINK, DATA_QUALITY];
 
-fn grant(id: String, role: &str, rt: &str, v: &[Verb], conds: Vec<Condition>) -> RoleGrant {
-    RoleGrant {
-        id,
-        role: role.into(),
-        resource_type: rt.into(),
-        verbs: v.iter().copied().collect::<BTreeSet<Verb>>(),
-        max_classification: Classification::Confidential,
-        conditions: conds,
-        fields: FieldRule::All,
-    }
-}
-
-/// Grants: `author_role` maps and reads; `steward_role` reads and approves (MFA);
-/// `reader_role` reads.
-pub fn dataintel_grants(author_role: &str, steward_role: &str, reader_role: &str) -> Vec<RoleGrant> {
-    use Verb::{Approve, Create, List, Read, Update};
-    let mut g = Vec::new();
-    for rt in RESOURCE_TYPES {
-        g.push(grant(format!("dataintel-{author_role}-{rt}-read"), author_role, rt, &[Read, List], vec![]));
-        g.push(grant(format!("dataintel-{steward_role}-{rt}-read"), steward_role, rt, &[Read, List], vec![]));
-        g.push(grant(format!("dataintel-{reader_role}-{rt}-read"), reader_role, rt, &[Read, List], vec![]));
-    }
-    g.push(grant(format!("dataintel-{author_role}-mapping-write"), author_role, DATA_MAPPING, &[Create, Update], vec![]));
-    // Operate connections (test, discover, rotate a credential reference - the database also
-    // requires an MFA human for rotation), run DQ / reconciliation and identity matching.
-    g.push(grant(format!("dataintel-{author_role}-schema-operate"), author_role, DATA_SCHEMA, &[Update], vec![]));
-    g.push(grant(format!("dataintel-{author_role}-quality-run"), author_role, DATA_QUALITY, &[Create], vec![]));
-    g.push(grant(format!("dataintel-{author_role}-identity-run"), author_role, IDENTITY_LINK, &[Create], vec![]));
-    for rt in [DATA_SCHEMA, DATA_MAPPING, IDENTITY_LINK] {
-        g.push(grant(format!("dataintel-{steward_role}-{rt}-approve"), steward_role, rt, &[Approve], vec![Condition::RequireMfa]));
-    }
-    g
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use axiom_authorization::{
+        Action, Channel, Classification, Condition, RequestContext, Resource, Subject, SubjectKind, Verb, authorize, default_policy,
+        resource_types,
+    };
+    use chrono::Utc;
+    use uuid::Uuid;
+
     use super::*;
+
+    fn tenant() -> Uuid {
+        Uuid::from_bytes([10; 16])
+    }
+
+    fn subj(kind: SubjectKind, roles: &[&str], mfa: bool) -> Subject {
+        Subject {
+            tenant_id: tenant(),
+            id: "s1".into(),
+            kind,
+            roles: roles.iter().map(|r| r.to_string()).collect(),
+            attributes: BTreeMap::new(),
+            clearance: Classification::Confidential,
+            mfa,
+            agent_id: None,
+            on_behalf_of: None,
+        }
+    }
+
+    fn allowed(s: &Subject, v: Verb, t: &str) -> bool {
+        let r = Resource {
+            tenant_id: tenant(),
+            resource_type: t.into(),
+            id: Some("r1".into()),
+            owner: None,
+            classification: Classification::Internal,
+            attributes: BTreeMap::new(),
+            fields: BTreeSet::new(),
+        };
+        let ctx = RequestContext { now: Utc::now(), channel: Channel::Rest, approval_ref: None };
+        authorize(&default_policy(tenant()), s, &Action::new(v, t), &r, &ctx).allowed
+    }
+
+    #[test]
+    fn m10_types_registered_centrally() {
+        assert!(RESOURCE_TYPES.iter().all(|t| resource_types::ALL.contains(t)));
+        let p = default_policy(tenant());
+        assert!(RESOURCE_TYPES.iter().all(|t| p.roles.iter().any(|g| g.resource_type == *t)), "grants are in the default policy");
+    }
 
     #[test]
     fn least_privilege_grants() {
-        let g = dataintel_grants("ontology_admin", "data_steward", "analyst");
+        let g = m10_grants();
         let has = |role: &str, rt: &str, v: Verb| g.iter().any(|x| x.role == role && x.resource_type == rt && x.verbs.contains(&v));
         assert!(has("ontology_admin", DATA_MAPPING, Verb::Create) && !has("ontology_admin", DATA_MAPPING, Verb::Approve));
         assert!(has("data_steward", DATA_MAPPING, Verb::Approve) && !has("data_steward", DATA_MAPPING, Verb::Create));
@@ -75,5 +84,29 @@ mod tests {
         assert!(g.iter().all(|x| !x.verbs.contains(&Verb::Delete) && x.max_classification == Classification::Confidential));
         let ids: BTreeSet<&str> = g.iter().map(|x| x.id.as_str()).collect();
         assert_eq!(ids.len(), g.len(), "unique grant ids");
+    }
+
+    #[test]
+    fn default_policy_decisions_stay_default_deny() {
+        let human = |roles: &[&str], mfa| subj(SubjectKind::Human, roles, mfa);
+        // Author: reads, authors, operates; never approves or deletes.
+        let author = human(&["ontology_admin"], true);
+        assert!(allowed(&author, Verb::Create, DATA_MAPPING) && allowed(&author, Verb::Update, DATA_SCHEMA));
+        assert!(RESOURCE_TYPES.iter().all(|t| !allowed(&author, Verb::Approve, t) && !allowed(&author, Verb::Delete, t)));
+        // Steward: approves only with MFA; never authors.
+        assert!(allowed(&human(&["data_steward"], true), Verb::Approve, DATA_MAPPING));
+        assert!(!allowed(&human(&["data_steward"], false), Verb::Approve, DATA_MAPPING));
+        assert!(!allowed(&human(&["data_steward"], true), Verb::Create, DATA_MAPPING));
+        // Reader: read/list only.
+        let reader = human(&["analyst"], true);
+        assert!(RESOURCE_TYPES.iter().all(|t| allowed(&reader, Verb::Read, t) && !allowed(&reader, Verb::Update, t)));
+        // Roles without a grant, and no roles at all: nothing (default deny).
+        for roles in [&["viewer"][..], &["auditor"][..], &["finance_approver"][..], &[][..]] {
+            let s = human(roles, true);
+            assert!(RESOURCE_TYPES.iter().all(|t| Verb::ALL.iter().all(|v| !allowed(&s, *v, t))), "{roles:?}");
+        }
+        // Machines never approve, even with the steward role and MFA.
+        let svc = subj(SubjectKind::Service, &["data_steward"], true);
+        assert!(RESOURCE_TYPES.iter().all(|t| !allowed(&svc, Verb::Approve, t)));
     }
 }
