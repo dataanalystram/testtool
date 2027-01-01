@@ -339,3 +339,10 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
 @media (max-width: 760px) {
   .ax-progress meter { width: 80px; }
 }
+
+/* Certainty legend: the four marks once per page, then the rule that governs totals. */
+.ax-certlegend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; padding: 10px 0; border-top: 1px solid var(--ax-border); border-bottom: 1px solid var(--ax-border); font-size: var(--ax-fs-meta); color: var(--ax-text-muted); }
+.ax-certlegend ul { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; }
+.ax-certlegend li { display: inline-flex; align-items: baseline; gap: 6px; }
+.ax-certlegend p { margin: 0; color: var(--ax-text); }
+.ax-formula__title { font-weight: 500; }

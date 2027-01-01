@@ -22,6 +22,7 @@ test("relativeTime: recent instants are relative, date-only instants are dates",
 test("absoluteTime never shows raw ISO", () => {
   expect(absoluteTime("2026-12-31T00:00:00+00:00", "en-GB")).toBe("31 Dec 2026");
   expect(absoluteTime("2026-12-31T20:28:24.147002Z", "en-GB")).not.toContain("T20");
+  expect(absoluteTime("2026-12-31", "en-GB")).toBe("31 Dec 2026");
   expect(absoluteTime(null)).toBe("—");
 });
 

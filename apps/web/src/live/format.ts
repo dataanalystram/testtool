@@ -99,6 +99,7 @@ export function displayName(s: string | null | undefined): string {
 
 /** True when an instant is exactly midnight UTC (the API's way of saying "a date, not a time"). */
 function isDateOnly(iso: string, d: Date): boolean {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return true;
   return /T00:00:00(?:\.0+)?(?:Z|[+-]00:?00)$/.test(iso) && d.getUTCHours() === 0 && d.getUTCMinutes() === 0;
 }
 
