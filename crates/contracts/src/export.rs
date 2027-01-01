@@ -15,8 +15,8 @@ use crate::authz::{
 use crate::bindings::{VerificationMethod, WorkflowOutcomeBinding};
 use crate::cloud::CloudProviderKind;
 use crate::commercial::{
-    BillingInterval, Entitlement, FeeKind, InvoiceDraft, InvoiceLine, InvoiceState, MeterKind, OutcomeContract, OutcomeContractState, OutcomeTerm,
-    Plan, UsageMeter, ValueBasis,
+    BillingInterval, Entitlement, FeeKind, InvoiceDraft, InvoiceLine, InvoiceState, MeterKind, OutcomeContract, OutcomeContractState,
+    OutcomeTerm, Plan, UsageMeter, ValueBasis,
 };
 use crate::connectors::ConnectorManifest;
 use crate::data_intel::{

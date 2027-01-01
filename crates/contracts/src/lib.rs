@@ -49,8 +49,8 @@ pub use authz::{
 pub use bindings::{VerificationMethod, WorkflowOutcomeBinding};
 pub use cloud::CloudProviderKind;
 pub use commercial::{
-    BillingInterval, Entitlement, FeeKind, InvoiceDraft, InvoiceLine, InvoiceState, MeterKind, OutcomeContract, OutcomeContractState, OutcomeTerm,
-    Plan, UsageMeter, ValueBasis,
+    BillingInterval, Entitlement, FeeKind, InvoiceDraft, InvoiceLine, InvoiceState, MeterKind, OutcomeContract, OutcomeContractState,
+    OutcomeTerm, Plan, UsageMeter, ValueBasis,
 };
 pub use connectors::ConnectorManifest;
 pub use data_intel::{

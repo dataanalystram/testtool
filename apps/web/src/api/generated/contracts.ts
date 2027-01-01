@@ -201,6 +201,7 @@ export type AuthzReason =
  */
 export type Channel = "rest" | "mcp" | "graph" | "search" | "export" | "job" | "cache";
 export type BackoffKind = "exponential_jitter" | "retry_after_header" | "fixed";
+export type BillingInterval = "monthly" | "quarterly" | "annual";
 /**
  * Link cardinality, read from source to target.
  */
@@ -235,6 +236,17 @@ export type DriftSeverity =
    */
   | "breaking";
 /**
+ * What a metered quantity counts.
+ */
+export type MeterKind =
+  | "agent_runs"
+  | "model_tokens"
+  | "model_cost"
+  | "storage_bytes"
+  | "connector_syncs"
+  | "active_users"
+  | "workflow_executions";
+/**
  * Stable Axiom entity identifier. New ids are UUIDv7 (time-ordered); ids are never reused
  * and never derived from source-system ids (those are kept in [`SourceSystemRef`]).
  */
@@ -244,6 +256,10 @@ export type EvidenceStatus = "pass" | "fail" | "skipped";
  * Where the check ran.
  */
 export type EvidenceTarget = "local" | "emulator" | "real";
+/**
+ * How a fee component is computed.
+ */
+export type FeeKind = "fixed_implementation" | "subscription" | "outcome_based";
 export type NoteVisibility =
   /**
    * Only the author.
@@ -268,6 +284,11 @@ export type IdentityLinkMethod =
    */
   | "probabilistic";
 export type IdentityLinkState = "proposed" | "confirmed" | "rejected";
+/**
+ * Distinguishes estimated business value from measured and contractually billable value.
+ */
+export type ValueBasis = "estimated" | "measured" | "billable";
+export type InvoiceState = "draft" | "pending_approval" | "approved" | "disputed" | "voided";
 /**
  * Lifecycle of a connector-to-ontology mapping. Only an `approved` mapping may materialise
  * objects; a new version supersedes the previous approved one.
@@ -304,6 +325,7 @@ export type ModelHosting =
    */
   | "fake";
 export type OntologyVersionState = "draft" | "published";
+export type OutcomeContractState = "draft" | "pending_customer_acceptance" | "active" | "disputed" | "closed";
 /**
  * Compatibility rule enforced when a new version of a schema is registered.
  */
@@ -361,6 +383,7 @@ export interface AxiomContractsBundle {
   AuthzReason?: AuthzReason;
   AuthzRequest?: AuthzRequest;
   BackoffKind?: BackoffKind;
+  BillingInterval?: BillingInterval;
   Cardinality?: Cardinality;
   Channel?: Channel;
   Classification?: Classification;
@@ -379,6 +402,7 @@ export interface AxiomContractsBundle {
   DqMetric?: DqMetric;
   DqStatus?: DqStatus;
   DriftSeverity?: DriftSeverity;
+  Entitlement?: Entitlement;
   EntityId?: EntityId;
   EntityRef?: EntityRef;
   ErrorResponse?: ErrorResponse;
@@ -386,6 +410,7 @@ export interface AxiomContractsBundle {
   EvidenceRecord?: EvidenceRecord;
   EvidenceStatus?: EvidenceStatus;
   EvidenceTarget?: EvidenceTarget;
+  FeeKind?: FeeKind;
   FeedItemRef?: FeedItemRef;
   FeedNote?: FeedNote;
   FeedTag?: FeedTag;
@@ -399,9 +424,13 @@ export interface AxiomContractsBundle {
   IncrementalStrategy?: IncrementalStrategy;
   IncrementalSync?: IncrementalSync;
   InterfaceDef?: InterfaceDef;
+  InvoiceDraft?: InvoiceDraft;
+  InvoiceLine?: InvoiceLine;
+  InvoiceState?: InvoiceState;
   LinkTypeDef?: LinkTypeDef;
   MappingApprovalState?: MappingApprovalState;
   MappingId?: Uuid;
+  MeterKind?: MeterKind;
   Metric?: Metric;
   MetricDirection?: MetricDirection;
   MetricId?: Uuid;
@@ -427,13 +456,17 @@ export interface AxiomContractsBundle {
   OntologyVersionState?: OntologyVersionState;
   Operation?: Operation;
   Outcome?: Outcome;
+  OutcomeContract?: OutcomeContract;
+  OutcomeContractState?: OutcomeContractState;
   OutcomeId?: Uuid;
+  OutcomeTerm?: OutcomeTerm;
   Page?: Page;
   Pagination?: Pagination;
   PaginationStyle?: PaginationStyle;
   ParameterDef?: ParameterDef;
   PermissionMode?: PermissionMode;
   PermitBinding?: PermitBinding;
+  Plan?: Plan;
   Principal?: Principal;
   PrincipalId?: PrincipalId;
   PrincipalKind?: PrincipalKind;
@@ -460,6 +493,8 @@ export interface AxiomContractsBundle {
   StepStatus?: StepStatus;
   TenantId?: TenantId;
   ToolCapability?: ToolCapability;
+  UsageMeter?: UsageMeter;
+  ValueBasis?: ValueBasis;
   Verb?: Verb;
   Verification?: Verification;
   VerificationMethod?: VerificationMethod;
@@ -924,6 +959,20 @@ export interface DqMetric {
   value: Decimal;
 }
 /**
+ * A feature flag or quota granted by a plan.
+ */
+export interface Entitlement {
+  /**
+   * Stable feature key, e.g. `agents.execute`, `connectors.crm`.
+   */
+  feature: string;
+  /**
+   * `None` = unlimited for a quota; ignored for a pure feature flag.
+   */
+  limit?: Decimal | null;
+  meter?: MeterKind | null;
+}
+/**
  * Reference to an Axiom entity with the source-system records it was resolved from.
  */
 export interface EntityRef {
@@ -1148,6 +1197,44 @@ export interface InterfaceDef {
    * @default []
    */
   properties?: string[];
+}
+/**
+ * A draft invoice. Never a charge: issuing goes through approval and a simulated provider.
+ */
+export interface InvoiceDraft {
+  contract_id?: string | null;
+  created_at: string;
+  currency: string;
+  id: string;
+  /**
+   * Makes generation idempotent: one draft per key.
+   */
+  idempotency_key: string;
+  lines: InvoiceLine[];
+  /**
+   * Exclusive.
+   */
+  period_end: string;
+  period_start: string;
+  state: InvoiceState;
+  tenant_id: TenantId;
+  total: Decimal;
+}
+export interface InvoiceLine {
+  /**
+   * Exact `quantity * unit_price`, truncated toward zero to 6 decimals, as computed by the
+   * billing engine; [`InvoiceDraft::validate`] checks the totals add up.
+   */
+  amount: Decimal;
+  basis: ValueBasis;
+  description: string;
+  /**
+   * Evidence records backing an outcome-based line.
+   */
+  evidence_refs?: string[];
+  fee_kind: FeeKind;
+  quantity: Decimal;
+  unit_price: Decimal;
 }
 /**
  * A relationship type between two object types.
@@ -1446,6 +1533,58 @@ export interface Outcome {
   tenant_id: TenantId;
 }
 /**
+ * A commercial agreement: fixed, subscription, outcome-based or hybrid.
+ */
+export interface OutcomeContract {
+  created_at: string;
+  created_by: PrincipalId;
+  currency: string;
+  customer_accepted_at?: string | null;
+  customer_accepted_by?: string | null;
+  id: string;
+  implementation_fee?: Decimal | null;
+  /**
+   * @default []
+   */
+  outcome_terms?: OutcomeTerm[];
+  plan_id?: string | null;
+  state: OutcomeContractState;
+  tenant_id: TenantId;
+}
+/**
+ * The outcome-based part of a commercial agreement.
+ */
+export interface OutcomeTerm {
+  /**
+   * Attribution rule reference (human-readable, agreed with the customer).
+   */
+  attribution_rule: string;
+  /**
+   * Agreed baseline and target in the metric's unit.
+   */
+  baseline: Decimal;
+  /**
+   * Evidence that must exist before the improvement is billable.
+   */
+  evidence_requirements: string[];
+  /**
+   * Fee per unit of verified improvement over the baseline.
+   */
+  fee_per_unit: Decimal;
+  /**
+   * Cap on the outcome fee for the whole measurement period.
+   */
+  max_fee: Decimal;
+  /**
+   * Exclusive.
+   */
+  measurement_end: string;
+  measurement_start: string;
+  metric_id: string;
+  outcome_id: string;
+  target: Decimal;
+}
+/**
  * One page of a cursor-paginated list. `next_cursor` is opaque and bound to the tenant and
  * query that produced it.
  */
@@ -1489,6 +1628,25 @@ export interface PermitBinding {
   resource_tenant: TenantId;
   resource_type: string;
   verb: Verb;
+}
+/**
+ * A subscription plan (catalogue entry).
+ */
+export interface Plan {
+  /**
+   * @default false
+   */
+  active?: boolean;
+  base_fee: Decimal;
+  currency: string;
+  entitlements: Entitlement[];
+  /**
+   * `^[a-z][a-z0-9_-]*$`.
+   */
+  id: string;
+  interval: BillingInterval;
+  name: string;
+  version: number;
 }
 /**
  * A detected difference between the discovered source schema and the last recorded one.
@@ -1540,6 +1698,26 @@ export interface SourceProvenance {
    * Connector sync run that read the record.
    */
   sync_run_id?: string | null;
+}
+/**
+ * Aggregated usage of one meter for one tenant and period. Idempotent per `idempotency_key`.
+ */
+export interface UsageMeter {
+  idempotency_key: string;
+  limit?: Decimal | null;
+  meter: MeterKind;
+  /**
+   * Exclusive.
+   */
+  period_end: string;
+  period_start: string;
+  quantity: Decimal;
+  recorded_at: string;
+  tenant_id: TenantId;
+  /**
+   * Unit of `quantity` (`runs`, `tokens`, `bytes`, `EUR`, ...).
+   */
+  unit: string;
 }
 /**
  * One run of a workflow definition. Every step that changes data is individually authorised

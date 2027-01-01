@@ -1077,6 +1077,16 @@
       "title": "AuthzRequest",
       "type": "object"
     },
+    "BillingInterval": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "monthly",
+        "quarterly",
+        "annual"
+      ],
+      "title": "BillingInterval",
+      "type": "string"
+    },
     "Cardinality": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "description": "Link cardinality, read from source to target.",
@@ -2400,6 +2410,62 @@
       ],
       "title": "DriftSeverity"
     },
+    "Entitlement": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "MeterKind": {
+          "description": "What a metered quantity counts.",
+          "enum": [
+            "agent_runs",
+            "model_tokens",
+            "model_cost",
+            "storage_bytes",
+            "connector_syncs",
+            "active_users",
+            "workflow_executions"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A feature flag or quota granted by a plan.",
+      "properties": {
+        "feature": {
+          "description": "Stable feature key, e.g. `agents.execute`, `connectors.crm`.",
+          "type": "string"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`None` = unlimited for a quota; ignored for a pure feature flag."
+        },
+        "meter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeterKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "feature"
+      ],
+      "title": "Entitlement",
+      "type": "object"
+    },
     "EntityId": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "description": "Stable Axiom entity identifier. New ids are UUIDv7 (time-ordered); ids are never reused\nand never derived from source-system ids (those are kept in [`SourceSystemRef`]).",
@@ -2765,6 +2831,17 @@
         "real"
       ],
       "title": "EvidenceTarget",
+      "type": "string"
+    },
+    "FeeKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "How a fee component is computed.",
+      "enum": [
+        "fixed_implementation",
+        "subscription",
+        "outcome_based"
+      ],
+      "title": "FeeKind",
       "type": "string"
     },
     "FeedItemRef": {
@@ -3423,6 +3500,229 @@
       "title": "InterfaceDef",
       "type": "object"
     },
+    "InvoiceDraft": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "FeeKind": {
+          "description": "How a fee component is computed.",
+          "enum": [
+            "fixed_implementation",
+            "subscription",
+            "outcome_based"
+          ],
+          "type": "string"
+        },
+        "InvoiceLine": {
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Decimal",
+              "description": "Exact `quantity * unit_price`, truncated toward zero to 6 decimals, as computed by the\nbilling engine; [`InvoiceDraft::validate`] checks the totals add up."
+            },
+            "basis": {
+              "$ref": "#/$defs/ValueBasis"
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_refs": {
+              "description": "Evidence records backing an outcome-based line.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "fee_kind": {
+              "$ref": "#/$defs/FeeKind"
+            },
+            "quantity": {
+              "$ref": "#/$defs/Decimal"
+            },
+            "unit_price": {
+              "$ref": "#/$defs/Decimal"
+            }
+          },
+          "required": [
+            "description",
+            "fee_kind",
+            "basis",
+            "quantity",
+            "unit_price",
+            "amount"
+          ],
+          "type": "object"
+        },
+        "InvoiceState": {
+          "enum": [
+            "draft",
+            "pending_approval",
+            "approved",
+            "disputed",
+            "voided"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "ValueBasis": {
+          "description": "Distinguishes estimated business value from measured and contractually billable value.",
+          "enum": [
+            "estimated",
+            "measured",
+            "billable"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A draft invoice. Never a charge: issuing goes through approval and a simulated provider.",
+      "properties": {
+        "contract_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Makes generation idempotent: one draft per key.",
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/InvoiceLine"
+          },
+          "type": "array"
+        },
+        "period_end": {
+          "description": "Exclusive.",
+          "format": "date",
+          "type": "string"
+        },
+        "period_start": {
+          "format": "date",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/InvoiceState"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "total": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "period_start",
+        "period_end",
+        "currency",
+        "lines",
+        "total",
+        "state",
+        "idempotency_key",
+        "created_at"
+      ],
+      "title": "InvoiceDraft",
+      "type": "object"
+    },
+    "InvoiceLine": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "FeeKind": {
+          "description": "How a fee component is computed.",
+          "enum": [
+            "fixed_implementation",
+            "subscription",
+            "outcome_based"
+          ],
+          "type": "string"
+        },
+        "ValueBasis": {
+          "description": "Distinguishes estimated business value from measured and contractually billable value.",
+          "enum": [
+            "estimated",
+            "measured",
+            "billable"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Decimal",
+          "description": "Exact `quantity * unit_price`, truncated toward zero to 6 decimals, as computed by the\nbilling engine; [`InvoiceDraft::validate`] checks the totals add up."
+        },
+        "basis": {
+          "$ref": "#/$defs/ValueBasis"
+        },
+        "description": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "description": "Evidence records backing an outcome-based line.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fee_kind": {
+          "$ref": "#/$defs/FeeKind"
+        },
+        "quantity": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "unit_price": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "description",
+        "fee_kind",
+        "basis",
+        "quantity",
+        "unit_price",
+        "amount"
+      ],
+      "title": "InvoiceLine",
+      "type": "object"
+    },
+    "InvoiceState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "draft",
+        "pending_approval",
+        "approved",
+        "disputed",
+        "voided"
+      ],
+      "title": "InvoiceState",
+      "type": "string"
+    },
     "LinkTypeDef": {
       "$defs": {
         "Cardinality": {
@@ -3494,6 +3794,21 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "format": "uuid",
       "title": "Uuid",
+      "type": "string"
+    },
+    "MeterKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "What a metered quantity counts.",
+      "enum": [
+        "agent_runs",
+        "model_tokens",
+        "model_cost",
+        "storage_bytes",
+        "connector_syncs",
+        "active_users",
+        "workflow_executions"
+      ],
+      "title": "MeterKind",
       "type": "string"
     },
     "Metric": {
@@ -5329,11 +5644,252 @@
       "title": "Outcome",
       "type": "object"
     },
+    "OutcomeContract": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "OutcomeContractState": {
+          "enum": [
+            "draft",
+            "pending_customer_acceptance",
+            "active",
+            "disputed",
+            "closed"
+          ],
+          "type": "string"
+        },
+        "OutcomeTerm": {
+          "description": "The outcome-based part of a commercial agreement.",
+          "properties": {
+            "attribution_rule": {
+              "description": "Attribution rule reference (human-readable, agreed with the customer).",
+              "type": "string"
+            },
+            "baseline": {
+              "$ref": "#/$defs/Decimal",
+              "description": "Agreed baseline and target in the metric's unit."
+            },
+            "evidence_requirements": {
+              "description": "Evidence that must exist before the improvement is billable.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "fee_per_unit": {
+              "$ref": "#/$defs/Decimal",
+              "description": "Fee per unit of verified improvement over the baseline."
+            },
+            "max_fee": {
+              "$ref": "#/$defs/Decimal",
+              "description": "Cap on the outcome fee for the whole measurement period."
+            },
+            "measurement_end": {
+              "description": "Exclusive.",
+              "format": "date",
+              "type": "string"
+            },
+            "measurement_start": {
+              "format": "date",
+              "type": "string"
+            },
+            "metric_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "outcome_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/Decimal"
+            }
+          },
+          "required": [
+            "outcome_id",
+            "metric_id",
+            "baseline",
+            "target",
+            "measurement_start",
+            "measurement_end",
+            "fee_per_unit",
+            "max_fee",
+            "attribution_rule",
+            "evidence_requirements"
+          ],
+          "type": "object"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A commercial agreement: fixed, subscription, outcome-based or hybrid.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "customer_accepted_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "customer_accepted_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "implementation_fee": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome_terms": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutcomeTerm"
+          },
+          "type": "array"
+        },
+        "plan_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/OutcomeContractState"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "currency",
+        "state",
+        "created_by",
+        "created_at"
+      ],
+      "title": "OutcomeContract",
+      "type": "object"
+    },
+    "OutcomeContractState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "draft",
+        "pending_customer_acceptance",
+        "active",
+        "disputed",
+        "closed"
+      ],
+      "title": "OutcomeContractState",
+      "type": "string"
+    },
     "OutcomeId": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "format": "uuid",
       "title": "Uuid",
       "type": "string"
+    },
+    "OutcomeTerm": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The outcome-based part of a commercial agreement.",
+      "properties": {
+        "attribution_rule": {
+          "description": "Attribution rule reference (human-readable, agreed with the customer).",
+          "type": "string"
+        },
+        "baseline": {
+          "$ref": "#/$defs/Decimal",
+          "description": "Agreed baseline and target in the metric's unit."
+        },
+        "evidence_requirements": {
+          "description": "Evidence that must exist before the improvement is billable.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fee_per_unit": {
+          "$ref": "#/$defs/Decimal",
+          "description": "Fee per unit of verified improvement over the baseline."
+        },
+        "max_fee": {
+          "$ref": "#/$defs/Decimal",
+          "description": "Cap on the outcome fee for the whole measurement period."
+        },
+        "measurement_end": {
+          "description": "Exclusive.",
+          "format": "date",
+          "type": "string"
+        },
+        "measurement_start": {
+          "format": "date",
+          "type": "string"
+        },
+        "metric_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "outcome_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "outcome_id",
+        "metric_id",
+        "baseline",
+        "target",
+        "measurement_start",
+        "measurement_end",
+        "fee_per_unit",
+        "max_fee",
+        "attribution_rule",
+        "evidence_requirements"
+      ],
+      "title": "OutcomeTerm",
+      "type": "object"
     },
     "Page": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5675,6 +6231,116 @@
         "expires_at"
       ],
       "title": "PermitBinding",
+      "type": "object"
+    },
+    "Plan": {
+      "$defs": {
+        "BillingInterval": {
+          "enum": [
+            "monthly",
+            "quarterly",
+            "annual"
+          ],
+          "type": "string"
+        },
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "Entitlement": {
+          "description": "A feature flag or quota granted by a plan.",
+          "properties": {
+            "feature": {
+              "description": "Stable feature key, e.g. `agents.execute`, `connectors.crm`.",
+              "type": "string"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Decimal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`None` = unlimited for a quota; ignored for a pure feature flag."
+            },
+            "meter": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MeterKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "feature"
+          ],
+          "type": "object"
+        },
+        "MeterKind": {
+          "description": "What a metered quantity counts.",
+          "enum": [
+            "agent_runs",
+            "model_tokens",
+            "model_cost",
+            "storage_bytes",
+            "connector_syncs",
+            "active_users",
+            "workflow_executions"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A subscription plan (catalogue entry).",
+      "properties": {
+        "active": {
+          "default": false,
+          "type": "boolean"
+        },
+        "base_fee": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "entitlements": {
+          "items": {
+            "$ref": "#/$defs/Entitlement"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "`^[a-z][a-z0-9_-]*$`.",
+          "type": "string"
+        },
+        "interval": {
+          "$ref": "#/$defs/BillingInterval"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "version",
+        "interval",
+        "base_fee",
+        "currency",
+        "entitlements"
+      ],
+      "title": "Plan",
       "type": "object"
     },
     "Principal": {
@@ -6648,6 +7314,99 @@
         }
       ],
       "title": "ToolCapability"
+    },
+    "UsageMeter": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "MeterKind": {
+          "description": "What a metered quantity counts.",
+          "enum": [
+            "agent_runs",
+            "model_tokens",
+            "model_cost",
+            "storage_bytes",
+            "connector_syncs",
+            "active_users",
+            "workflow_executions"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Aggregated usage of one meter for one tenant and period. Idempotent per `idempotency_key`.",
+      "properties": {
+        "idempotency_key": {
+          "type": "string"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "meter": {
+          "$ref": "#/$defs/MeterKind"
+        },
+        "period_end": {
+          "description": "Exclusive.",
+          "format": "date",
+          "type": "string"
+        },
+        "period_start": {
+          "format": "date",
+          "type": "string"
+        },
+        "quantity": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "recorded_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "unit": {
+          "description": "Unit of `quantity` (`runs`, `tokens`, `bytes`, `EUR`, ...).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "meter",
+        "period_start",
+        "period_end",
+        "quantity",
+        "unit",
+        "idempotency_key",
+        "recorded_at"
+      ],
+      "title": "UsageMeter",
+      "type": "object"
+    },
+    "ValueBasis": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Distinguishes estimated business value from measured and contractually billable value.",
+      "enum": [
+        "estimated",
+        "measured",
+        "billable"
+      ],
+      "title": "ValueBasis",
+      "type": "string"
     },
     "Verb": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
