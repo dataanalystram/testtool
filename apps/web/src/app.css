@@ -207,12 +207,13 @@ select.ax-input { padding-right: 24px; }
 /* Phone bottom bars */
 .ax-bottombar, .ax-itembar { display: none; }
 @media (max-width: 900px) {
-  .ax-bottombar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 42; background: var(--ax-bg); border-top: 1px solid var(--ax-border); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
+  .ax-bottombar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 100vw; box-sizing: border-box; position: fixed; left: 0; right: 0; bottom: 0; z-index: 42; background: var(--ax-bg); border-top: 1px solid var(--ax-border); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
   .ax-bottombar__btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; font: inherit; font-size: var(--ax-fs-meta); font-weight: 500; color: var(--ax-text-muted); background: none; border: 0; text-decoration: none; border-radius: var(--ax-r-control); }
+  .ax-bottombar__btn, .ax-itembar__btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ax-bottombar__btn:hover { color: var(--ax-text); }
   .ax-bottombar__btn.is-active { color: var(--ax-text); font-weight: 600; box-shadow: inset 0 2px 0 var(--ax-accent); border-radius: 0; }
   html[data-itembar="1"] .ax-bottombar { display: none; }
-  .ax-itembar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 43; background: var(--ax-bg); border-top: 1px solid var(--ax-border); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
+  .ax-itembar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 100vw; box-sizing: border-box; position: fixed; left: 0; right: 0; bottom: 0; z-index: 43; background: var(--ax-bg); border-top: 1px solid var(--ax-border); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
   .ax-itembar__btn { min-height: 48px; font: inherit; font-size: var(--ax-fs-2); font-weight: 500; background: none; border: 0; color: var(--ax-text); border-radius: var(--ax-r-control); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .ax-itembar__btn[aria-pressed="true"] { background: var(--ax-wash); }
   .ax-triage__panel { height: auto; min-height: 0; overflow: visible; border: 0; background: transparent; margin: 0; }
@@ -347,6 +348,8 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
 .ax-draft__title::first-letter { text-transform: uppercase; }
 .ax-draft__why { margin: 0; font-size: var(--ax-fs-2); line-height: 1.5; }
 .ax-agent .ax-table-wrap { max-width: 100%; overflow-x: auto; }
+/* Tables scroll inside their wrap, never the page (phone cat-06, graph link table). */
+.ax-table-wrap { max-width: 100%; min-width: 0; }
 /* Diff: nothing may push the panel/pane wider than its column (flex items default to min-width:auto). */
 .ax-agent, .ax-draft, .ax-draft > *, .ax-diff { min-width: 0; max-width: 100%; }
 .ax-diff .ax-table td { white-space: normal; overflow-wrap: break-word; vertical-align: top; }
