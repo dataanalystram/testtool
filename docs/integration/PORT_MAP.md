@@ -25,6 +25,9 @@ configuration; use 8081 + offset and 5173 + offset by convention.
 | M15 Performance | m15/* | +1500 | 6932 | 9580 | axiom-m15 | axiom_m15_test |
 | M16 Security and compliance | m16/* | +1600 | 7032 | 9680 | axiom-m16 | axiom_m16_test |
 | M17 Pilot scenarios | m17/* | +1700 | 7132 | 9780 | axiom-m17 | axiom_m17_test |
+| M18 Commercial and administration | build/m18-*, m18/* | +1800 | 7232 | 9880 | axiom-m18 | axiom_m18_test |
+| M19 Cloud portability and BYOC | build/m19-*, m19/* | +1900 | 7332 | 9980 | axiom-m19 | axiom_m19_test |
+| M20 Production release | build/m20-*, m20/* | +2000 | 7432 | 10080 | axiom-m20 | axiom_m20_test |
 
 Emulator ports follow the same offset (e.g. M11 Floci AWS = 4566 + 1100 = 5666). Local model
 servers for M11 (Ollama, llama.cpp server) are bound to 127.0.0.1 only and published at

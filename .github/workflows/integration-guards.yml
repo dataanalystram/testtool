@@ -69,6 +69,9 @@ jobs:
               "M14 (frontend API add-ons)": (20270116000000, 20270116009999),
               "M16 (security and compliance)": (20270117000000, 20270117009999),
               "M17 (pilot scenario fixtures)": (20270118000000, 20270118009999),
+              "M18 (commercial)": (20270119000000, 20270119009999),
+              "M19 (BYOC)": (20270120000000, 20270120009999),
+              "M20 (release)": (20270121000000, 20270121009999),
           }
           register = pathlib.Path("docs/integration/MIGRATION_REGISTER.md")
           registered = register.read_text() if register.exists() else ""
