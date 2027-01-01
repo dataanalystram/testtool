@@ -55,7 +55,7 @@ pub use commercial::{
 pub use connectors::ConnectorManifest;
 pub use data_intel::{
     ConnectorRecord, DqDimension, DqMetric, DqStatus, DriftSeverity, FieldMapping, IdentityLink, IdentityLinkMethod, IdentityLinkState,
-    MappingApprovalState, MappingId, OntologyMapping, RelationshipMapping, SchemaDriftEvent, SchemaDriftKind, SourceProvenance,
+    MappingApprovalState, MappingId, MatchEvidence, OntologyMapping, RelationshipMapping, SchemaDriftEvent, SchemaDriftKind, SourceProvenance,
 };
 pub use decimal::{Decimal, DecimalError};
 pub use error::{ErrorResponse, FieldError};

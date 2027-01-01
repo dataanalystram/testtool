@@ -108,10 +108,10 @@ fn mapping(state: MappingApprovalState) -> OntologyMapping {
 
 #[test]
 fn mapping_round_trips_and_enforces_four_eyes() {
-    let m = mapping(MappingApprovalState::Proposed);
-    m.validate().expect("proposed mapping is valid");
+    let m = mapping(MappingApprovalState::InReview);
+    m.validate().expect("mapping in review is valid");
     let v = roundtrip(&m);
-    assert_eq!(v["state"], "proposed");
+    assert_eq!(v["state"], "in_review");
 
     let mut approved = mapping(MappingApprovalState::Approved);
     assert!(approved.validate().is_err(), "approved without decider");
@@ -130,9 +130,12 @@ fn mapping_round_trips_and_enforces_four_eyes() {
 #[test]
 fn mapping_state_transitions() {
     use MappingApprovalState as S;
-    assert!(S::Draft.can_transition_to(S::Proposed));
-    assert!(S::Proposed.can_transition_to(S::Approved));
+    assert!(S::Draft.can_transition_to(S::InReview));
+    assert!(S::InReview.can_transition_to(S::Approved));
     assert!(S::Approved.can_transition_to(S::Superseded));
+    assert!(S::Approved.can_transition_to(S::Blocked), "breaking drift blocks");
+    assert!(S::Blocked.can_transition_to(S::InReview));
+    assert!(!S::Blocked.can_transition_to(S::Approved), "blocked needs re-review");
     assert!(!S::Draft.can_transition_to(S::Approved), "no approval without proposal");
     assert!(!S::Rejected.can_transition_to(S::Approved));
     assert!(!S::Superseded.can_transition_to(S::Approved));
@@ -163,6 +166,10 @@ fn connector_record_provenance_drift_round_trip() {
         record_hash: "sha256:ab".into(),
         source_modified_at: Some(ts()),
         extracted_at: ts(),
+        field: Some("AnnualRevenue".into()),
+        property: Some("arr".into()),
+        transform: Some("to_decimal".into()),
+        value_hash: Some("sha256:ef".into()),
     };
     roundtrip(&p);
 
@@ -223,6 +230,7 @@ fn dq_metric_and_identity_link_validate() {
         confidence: d("0.91"),
         state: IdentityLinkState::Proposed,
         matched_on: vec!["domain".into(), "name".into()],
+        evidence: vec![MatchEvidence { attribute: "domain".into(), score: d("1") }, MatchEvidence { attribute: "name".into(), score: d("0.82") }],
         decided_by: None,
         created_at: ts(),
     };

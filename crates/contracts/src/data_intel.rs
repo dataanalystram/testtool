@@ -34,30 +34,34 @@ pub struct ConnectorRecord {
 #[serde(transparent)]
 pub struct MappingId(pub Uuid);
 
-/// Lifecycle of a connector-to-ontology mapping. Only an `approved` mapping may materialise
-/// objects; a new version supersedes the previous approved one.
+/// Lifecycle of a connector-to-ontology mapping (aligned with the M10 approval workflow). Only an
+/// `approved` mapping may materialise objects. A breaking schema drift moves an approved mapping to
+/// `blocked` until it is re-submitted and re-approved; a new version supersedes the old one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MappingApprovalState {
     Draft,
-    Proposed,
+    InReview,
     Approved,
     Rejected,
+    Blocked,
     Superseded,
 }
 
 impl MappingApprovalState {
-    /// Allowed transitions: draft -> proposed; proposed -> approved | rejected | draft;
-    /// approved -> superseded; rejected -> draft.
+    /// Allowed transitions: draft -> in_review; in_review -> approved | rejected | draft;
+    /// approved -> blocked | superseded; blocked -> in_review; rejected -> draft.
     pub fn can_transition_to(self, next: MappingApprovalState) -> bool {
         use MappingApprovalState::*;
         matches!(
             (self, next),
-            (Draft, Proposed)
-                | (Proposed, Approved)
-                | (Proposed, Rejected)
-                | (Proposed, Draft)
+            (Draft, InReview)
+                | (InReview, Approved)
+                | (InReview, Rejected)
+                | (InReview, Draft)
+                | (Approved, Blocked)
                 | (Approved, Superseded)
+                | (Blocked, InReview)
                 | (Rejected, Draft)
         )
     }
@@ -164,6 +168,16 @@ pub struct SourceProvenance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_modified_at: Option<DateTime<Utc>>,
     pub extracted_at: DateTime<Utc>,
+    /// Field-level provenance (optional): vendor field read, ontology property written, the named
+    /// transform applied and `sha256:<hex>` of the written value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub property: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -287,6 +301,14 @@ pub enum IdentityLinkState {
     Rejected,
 }
 
+/// Score of one attribute in an identity match. Values are not carried (they may be personal data).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MatchEvidence {
+    pub attribute: String,
+    /// In [0, 1].
+    pub score: Decimal,
+}
+
 /// Links a source-system record to the Axiom entity it resolves to (cross-system identity).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct IdentityLink {
@@ -301,6 +323,9 @@ pub struct IdentityLink {
     /// Source fields the match used (names only, never values).
     #[serde(default)]
     pub matched_on: Vec<String>,
+    /// Per-attribute match scores (attribute names and scores only, never the compared values).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<MatchEvidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decided_by: Option<PrincipalId>,
     pub created_at: DateTime<Utc>,
@@ -310,6 +335,9 @@ impl IdentityLink {
     pub fn validate(&self) -> Result<(), String> {
         if !self.confidence.is_unit_interval() {
             return Err("confidence must be in [0, 1]".into());
+        }
+        if self.evidence.iter().any(|e| !e.score.is_unit_interval()) {
+            return Err("evidence scores must be in [0, 1]".into());
         }
         if self.method == IdentityLinkMethod::Manual && self.decided_by.is_none() {
             return Err("a manual link records who made it".into());

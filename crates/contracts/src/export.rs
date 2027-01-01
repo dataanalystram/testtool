@@ -21,7 +21,7 @@ use crate::commercial::{
 use crate::connectors::ConnectorManifest;
 use crate::data_intel::{
     ConnectorRecord, DqDimension, DqMetric, DqStatus, DriftSeverity, FieldMapping, IdentityLink, IdentityLinkMethod, IdentityLinkState,
-    MappingApprovalState, MappingId, OntologyMapping, RelationshipMapping, SchemaDriftEvent, SchemaDriftKind, SourceProvenance,
+    MappingApprovalState, MappingId, MatchEvidence, OntologyMapping, RelationshipMapping, SchemaDriftEvent, SchemaDriftKind, SourceProvenance,
 };
 use crate::decimal::Decimal;
 use crate::error::{ErrorResponse, FieldError};
@@ -130,6 +130,7 @@ pub fn schema_bundle() -> Value {
         "DqMetric" => DqMetric,
         "IdentityLinkMethod" => IdentityLinkMethod,
         "IdentityLinkState" => IdentityLinkState,
+        "MatchEvidence" => MatchEvidence,
         "IdentityLink" => IdentityLink,
         "ModelHosting" => ModelHosting,
         "ModelApiKind" => ModelApiKind,
