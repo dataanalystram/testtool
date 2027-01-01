@@ -130,10 +130,8 @@ impl MigrationPlan {
                 return Err(format!("step {} names unknown rollback step {r}", s.id));
             }
         }
-        let needs_approver = matches!(
-            self.state,
-            MigrationPlanState::Approved | MigrationPlanState::Executing | MigrationPlanState::Completed
-        );
+        let needs_approver =
+            matches!(self.state, MigrationPlanState::Approved | MigrationPlanState::Executing | MigrationPlanState::Completed);
         if needs_approver {
             match &self.approved_by {
                 None => return Err("an approved plan needs approved_by".into()),

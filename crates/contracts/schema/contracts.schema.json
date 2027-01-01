@@ -1,5 +1,5 @@
 {
-  "contracts_version": "0.2.0",
+  "contracts_version": "0.3.0",
   "schemas": {
     "ActionTypeDef": {
       "$defs": {
@@ -234,6 +234,242 @@
       ],
       "title": "ActionTypeDef",
       "type": "object"
+    },
+    "AgentRun": {
+      "$defs": {
+        "AgentRunStatus": {
+          "enum": [
+            "queued",
+            "running",
+            "awaiting_approval",
+            "completed",
+            "refused",
+            "failed",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "RefusalReasonCode": {
+          "description": "Why an agent run, step or model call did not proceed. Stable wire codes.",
+          "oneOf": [
+            {
+              "enum": [
+                "approval_rejected",
+                "kill_switch_engaged",
+                "step_budget_exceeded",
+                "token_budget_exceeded",
+                "time_budget_exceeded",
+                "cost_budget_exceeded",
+                "rate_limited",
+                "tenant_disabled",
+                "tenant_not_configured",
+                "provider_disabled",
+                "provider_unavailable",
+                "provider_error",
+                "no_eligible_model",
+                "config_invalid",
+                "content_filtered",
+                "prompt_injection_detected",
+                "data_exfiltration_blocked",
+                "classification_exceeded",
+                "tool_not_allowed",
+                "invalid_tool_arguments",
+                "model_output_invalid",
+                "evidence_insufficient",
+                "external_writes_disabled",
+                "cancelled_by_user"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "policy_denied",
+              "description": "Deterministic authorization denied the action.",
+              "type": "string"
+            },
+            {
+              "const": "approval_required",
+              "description": "A recorded human approval is required and absent.",
+              "type": "string"
+            }
+          ]
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One agent run, as listed by the runs API. Totals are exact; text is not carried.",
+      "properties": {
+        "acting_for": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The human the agent acts for (agents never act for themselves)."
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approval_refs": {
+          "description": "Approval records the run executed under.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cancel_requested_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cost": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "description": "Evidence records verifying the run's effect.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "initiated_by": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_calls": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefusalReasonCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refusal_detail": {
+          "description": "Short, non-sensitive explanation shown to the user.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AgentRunStatus"
+        },
+        "steps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "workflow_execution_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "agent_id",
+        "initiated_by",
+        "status",
+        "steps",
+        "model_calls",
+        "input_tokens",
+        "output_tokens",
+        "cost",
+        "currency",
+        "started_at"
+      ],
+      "title": "AgentRun",
+      "type": "object"
+    },
+    "AgentRunId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
+    "AgentRunStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "queued",
+        "running",
+        "awaiting_approval",
+        "completed",
+        "refused",
+        "failed",
+        "cancelled"
+      ],
+      "title": "AgentRunStatus",
+      "type": "string"
     },
     "AgentTool": {
       "$defs": {
@@ -1796,6 +2032,81 @@
       "title": "ConnectorManifest",
       "type": "object"
     },
+    "ConnectorRecord": {
+      "$defs": {
+        "SourceSystemRef": {
+          "description": "Identity of a record in a source system (connector), e.g. `salesforce` / `Account` / `001...`.",
+          "properties": {
+            "api_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "external_id": {
+              "description": "The source system's own record id.",
+              "type": "string"
+            },
+            "object_type": {
+              "description": "Source object api name.",
+              "type": "string"
+            },
+            "system": {
+              "description": "Connector id as in the connector manifest (`^[a-z][a-z0-9_]*$`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "system",
+            "object_type",
+            "external_id"
+          ],
+          "type": "object"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One source record as delivered by a connector: vendor field names, unmodified payload.\nWire mirror of `axiom_connector_sdk::Record` plus its source identity.",
+      "properties": {
+        "deleted": {
+          "default": false,
+          "description": "Vendor-reported deletion (tombstone); propagated, never silently dropped.",
+          "type": "boolean"
+        },
+        "fields": {
+          "description": "Vendor payload with vendor field names."
+        },
+        "modified_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record_hash": {
+          "description": "`sha256:<hex>` of the canonical JSON of `fields`.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSystemRef"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "source",
+        "fields",
+        "record_hash"
+      ],
+      "title": "ConnectorRecord",
+      "type": "object"
+    },
     "DataType": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "description": "Property value type.",
@@ -1937,6 +2248,157 @@
         }
       ],
       "title": "DataType"
+    },
+    "Decimal": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+      "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+      "title": "Decimal",
+      "type": "string"
+    },
+    "DqDimension": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "completeness",
+        "validity",
+        "uniqueness",
+        "freshness",
+        "consistency",
+        "accuracy"
+      ],
+      "title": "DqDimension",
+      "type": "string"
+    },
+    "DqMetric": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "DqDimension": {
+          "enum": [
+            "completeness",
+            "validity",
+            "uniqueness",
+            "freshness",
+            "consistency",
+            "accuracy"
+          ],
+          "type": "string"
+        },
+        "DqStatus": {
+          "description": "Result of a data-quality rule. `not_evaluated` is never counted as a pass.",
+          "enum": [
+            "pass",
+            "warn",
+            "fail",
+            "not_evaluated"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "One evaluation of one data-quality rule.",
+      "properties": {
+        "dimension": {
+          "$ref": "#/$defs/DqDimension"
+        },
+        "evaluated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "object_type": {
+          "type": "string"
+        },
+        "property": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "Stable rule id, e.g. `completeness.account.name`.",
+          "type": "string"
+        },
+        "sample_size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/DqStatus"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/Decimal",
+          "description": "Measured value: a ratio in [0, 1] for completeness/validity/uniqueness/consistency/\naccuracy, seconds of age for freshness."
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "rule",
+        "dimension",
+        "object_type",
+        "value",
+        "status",
+        "sample_size",
+        "evaluated_at"
+      ],
+      "title": "DqMetric",
+      "type": "object"
+    },
+    "DqStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Result of a data-quality rule. `not_evaluated` is never counted as a pass.",
+      "enum": [
+        "pass",
+        "warn",
+        "fail",
+        "not_evaluated"
+      ],
+      "title": "DqStatus",
+      "type": "string"
+    },
+    "DriftSeverity": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "enum": [
+            "info",
+            "warning"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "breaking",
+          "description": "An approved mapping can no longer be applied as written.",
+          "type": "string"
+        }
+      ],
+      "title": "DriftSeverity"
     },
     "EntityId": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2305,6 +2767,173 @@
       "title": "EvidenceTarget",
       "type": "string"
     },
+    "FeedItemRef": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "The feed item an annotation is attached to.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "`insight`, `recommendation`, `approval`, `agent_run`, `outcome`, `drift`, ...",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "title": "FeedItemRef",
+      "type": "object"
+    },
+    "FeedNote": {
+      "$defs": {
+        "FeedItemRef": {
+          "description": "The feed item an annotation is attached to.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "description": "`insight`, `recommendation`, `approval`, `agent_run`, `outcome`, `drift`, ...",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        "NoteVisibility": {
+          "oneOf": [
+            {
+              "const": "private",
+              "description": "Only the author.",
+              "type": "string"
+            },
+            {
+              "const": "tenant",
+              "description": "Everyone in the tenant who can see the item.",
+              "type": "string"
+            }
+          ]
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "body": {
+          "description": "Plain text (rendered escaped), at most [`FEED_NOTE_MAX_CHARS`] characters.",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "item": {
+          "$ref": "#/$defs/FeedItemRef"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visibility": {
+          "$ref": "#/$defs/NoteVisibility"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "item",
+        "body",
+        "visibility",
+        "author",
+        "created_at"
+      ],
+      "title": "FeedNote",
+      "type": "object"
+    },
+    "FeedTag": {
+      "$defs": {
+        "FeedItemRef": {
+          "description": "The feed item an annotation is attached to.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "description": "`insight`, `recommendation`, `approval`, `agent_run`, `outcome`, `drift`, ...",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/FeedItemRef"
+        },
+        "tag": {
+          "description": "`^[a-z0-9][a-z0-9_-]{0,63}$`.",
+          "type": "string"
+        },
+        "tagged_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "tagged_by": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "item",
+        "tag",
+        "tagged_by",
+        "tagged_at"
+      ],
+      "title": "FeedTag",
+      "type": "object"
+    },
     "FieldError": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "description": "One invalid input field.",
@@ -2326,6 +2955,37 @@
         "message"
       ],
       "title": "FieldError",
+      "type": "object"
+    },
+    "FieldMapping": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "How one source field becomes one ontology property.",
+      "properties": {
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "source_field": {
+          "description": "Vendor field name (dot path for nested fields).",
+          "type": "string"
+        },
+        "target_property": {
+          "description": "Ontology property api name on the target object type.",
+          "type": "string"
+        },
+        "transform": {
+          "description": "Named, registered transform (`trim`, `lowercase`, `to_decimal`, `to_timestamp`, ...).\nNever executable code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source_field",
+        "target_property"
+      ],
+      "title": "FieldMapping",
       "type": "object"
     },
     "FunctionContract": {
@@ -2541,6 +3201,189 @@
       "title": "FunctionContract",
       "type": "object"
     },
+    "IdentityLink": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "EntityId": {
+          "description": "Stable Axiom entity identifier. New ids are UUIDv7 (time-ordered); ids are never reused\nand never derived from source-system ids (those are kept in [`SourceSystemRef`]).",
+          "format": "uuid",
+          "type": "string"
+        },
+        "IdentityLinkMethod": {
+          "oneOf": [
+            {
+              "enum": [
+                "manual"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "exact_key",
+              "description": "Same stable key (e.g. a shared external id).",
+              "type": "string"
+            },
+            {
+              "const": "deterministic",
+              "description": "Deterministic rule over normalised fields (domain, tax id).",
+              "type": "string"
+            },
+            {
+              "const": "probabilistic",
+              "description": "Scored match; needs confirmation below the tenant's auto-confirm threshold.",
+              "type": "string"
+            }
+          ]
+        },
+        "IdentityLinkState": {
+          "enum": [
+            "proposed",
+            "confirmed",
+            "rejected"
+          ],
+          "type": "string"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "SourceSystemRef": {
+          "description": "Identity of a record in a source system (connector), e.g. `salesforce` / `Account` / `001...`.",
+          "properties": {
+            "api_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "external_id": {
+              "description": "The source system's own record id.",
+              "type": "string"
+            },
+            "object_type": {
+              "description": "Source object api name.",
+              "type": "string"
+            },
+            "system": {
+              "description": "Connector id as in the connector manifest (`^[a-z][a-z0-9_]*$`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "system",
+            "object_type",
+            "external_id"
+          ],
+          "type": "object"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Links a source-system record to the Axiom entity it resolves to (cross-system identity).",
+      "properties": {
+        "confidence": {
+          "$ref": "#/$defs/Decimal",
+          "description": "In [0, 1]; `1.000000` for exact-key and manual links."
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "decided_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entity_id": {
+          "$ref": "#/$defs/EntityId"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "matched_on": {
+          "default": [],
+          "description": "Source fields the match used (names only, never values).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "method": {
+          "$ref": "#/$defs/IdentityLinkMethod"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSystemRef"
+        },
+        "state": {
+          "$ref": "#/$defs/IdentityLinkState"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "entity_id",
+        "source",
+        "method",
+        "confidence",
+        "state",
+        "created_at"
+      ],
+      "title": "IdentityLink",
+      "type": "object"
+    },
+    "IdentityLinkMethod": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "enum": [
+            "manual"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "exact_key",
+          "description": "Same stable key (e.g. a shared external id).",
+          "type": "string"
+        },
+        {
+          "const": "deterministic",
+          "description": "Deterministic rule over normalised fields (domain, tax id).",
+          "type": "string"
+        },
+        {
+          "const": "probabilistic",
+          "description": "Scored match; needs confirmation below the tenant's auto-confirm threshold.",
+          "type": "string"
+        }
+      ],
+      "title": "IdentityLinkMethod"
+    },
+    "IdentityLinkState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "proposed",
+        "confirmed",
+        "rejected"
+      ],
+      "title": "IdentityLinkState",
+      "type": "string"
+    },
     "InterfaceDef": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "description": "An interface: a named set of shared properties that object types implement.",
@@ -2634,6 +3477,25 @@
       "title": "LinkTypeDef",
       "type": "object"
     },
+    "MappingApprovalState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Lifecycle of a connector-to-ontology mapping. Only an `approved` mapping may materialise\nobjects; a new version supersedes the previous approved one.",
+      "enum": [
+        "draft",
+        "proposed",
+        "approved",
+        "rejected",
+        "superseded"
+      ],
+      "title": "MappingApprovalState",
+      "type": "string"
+    },
+    "MappingId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
     "Metric": {
       "$defs": {
         "MetricDirection": {
@@ -2702,6 +3564,576 @@
       "format": "uuid",
       "title": "Uuid",
       "type": "string"
+    },
+    "MigrationPlan": {
+      "$defs": {
+        "MigrationPlanState": {
+          "enum": [
+            "draft",
+            "dry_run_passed",
+            "approved",
+            "executing",
+            "completed",
+            "failed",
+            "rolled_back",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        "MigrationStep": {
+          "properties": {
+            "depends_on": {
+              "default": [],
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "external_write": {
+              "default": false,
+              "description": "True when the step writes to a system outside Axiom.",
+              "type": "boolean"
+            },
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/MigrationStepKind"
+            },
+            "name": {
+              "type": "string"
+            },
+            "rollback_step": {
+              "description": "Step id that undoes this one, when it changes data.",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "$ref": "#/$defs/StepStatus"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "status"
+          ],
+          "type": "object"
+        },
+        "MigrationStepKind": {
+          "enum": [
+            "discover",
+            "compare",
+            "map",
+            "transform",
+            "load",
+            "reconcile",
+            "validate",
+            "verify",
+            "rollback"
+          ],
+          "type": "string"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "StepStatus": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "skipped",
+            "compensated"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "approved_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "external_writes_enabled": {
+          "default": false,
+          "description": "Off by default (directive: external writes remain disabled by default).",
+          "type": "boolean"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source_system": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/MigrationPlanState"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/MigrationStep"
+          },
+          "type": "array"
+        },
+        "target_system": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "name",
+        "source_system",
+        "target_system",
+        "state",
+        "steps",
+        "created_by",
+        "created_at"
+      ],
+      "title": "MigrationPlan",
+      "type": "object"
+    },
+    "MigrationPlanId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "format": "uuid",
+      "title": "Uuid",
+      "type": "string"
+    },
+    "MigrationPlanState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "draft",
+        "dry_run_passed",
+        "approved",
+        "executing",
+        "completed",
+        "failed",
+        "rolled_back",
+        "cancelled"
+      ],
+      "title": "MigrationPlanState",
+      "type": "string"
+    },
+    "MigrationStep": {
+      "$defs": {
+        "MigrationStepKind": {
+          "enum": [
+            "discover",
+            "compare",
+            "map",
+            "transform",
+            "load",
+            "reconcile",
+            "validate",
+            "verify",
+            "rollback"
+          ],
+          "type": "string"
+        },
+        "StepStatus": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "skipped",
+            "compensated"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "depends_on": {
+          "default": [],
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "external_write": {
+          "default": false,
+          "description": "True when the step writes to a system outside Axiom.",
+          "type": "boolean"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MigrationStepKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rollback_step": {
+          "description": "Step id that undoes this one, when it changes data.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/StepStatus"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "status"
+      ],
+      "title": "MigrationStep",
+      "type": "object"
+    },
+    "MigrationStepKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "discover",
+        "compare",
+        "map",
+        "transform",
+        "load",
+        "reconcile",
+        "validate",
+        "verify",
+        "rollback"
+      ],
+      "title": "MigrationStepKind",
+      "type": "string"
+    },
+    "ModelApiKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "API dialect the adapter speaks.",
+      "enum": [
+        "ollama",
+        "llama_cpp",
+        "openai_compatible",
+        "anthropic",
+        "fake"
+      ],
+      "title": "ModelApiKind",
+      "type": "string"
+    },
+    "ModelCall": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "ModelCallStatus": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "refused",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        "RefusalReasonCode": {
+          "description": "Why an agent run, step or model call did not proceed. Stable wire codes.",
+          "oneOf": [
+            {
+              "enum": [
+                "approval_rejected",
+                "kill_switch_engaged",
+                "step_budget_exceeded",
+                "token_budget_exceeded",
+                "time_budget_exceeded",
+                "cost_budget_exceeded",
+                "rate_limited",
+                "tenant_disabled",
+                "tenant_not_configured",
+                "provider_disabled",
+                "provider_unavailable",
+                "provider_error",
+                "no_eligible_model",
+                "config_invalid",
+                "content_filtered",
+                "prompt_injection_detected",
+                "data_exfiltration_blocked",
+                "classification_exceeded",
+                "tool_not_allowed",
+                "invalid_tool_arguments",
+                "model_output_invalid",
+                "evidence_insufficient",
+                "external_writes_disabled",
+                "cancelled_by_user"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "policy_denied",
+              "description": "Deterministic authorization denied the action.",
+              "type": "string"
+            },
+            {
+              "const": "approval_required",
+              "description": "A recorded human approval is required and absent.",
+              "type": "string"
+            }
+          ]
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Metered record of one model call. No prompt or completion text: references only.",
+      "properties": {
+        "agent_run_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cost": {
+          "$ref": "#/$defs/Decimal",
+          "description": "Exact cost of this call; `0.000000` for local and fake providers."
+        },
+        "currency": {
+          "description": "ISO 4217 alphabetic code of `cost`.",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "input_tokens": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "latency_ms": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "purpose": {
+          "description": "What the call was for (`agent_step`, `embedding`, `classification`, ...).",
+          "type": "string"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefusalReasonCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ModelCallStatus"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "provider_id",
+        "model",
+        "purpose",
+        "input_tokens",
+        "output_tokens",
+        "cost",
+        "currency",
+        "latency_ms",
+        "status",
+        "started_at"
+      ],
+      "title": "ModelCall",
+      "type": "object"
+    },
+    "ModelCallStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "succeeded",
+        "failed",
+        "refused",
+        "cancelled"
+      ],
+      "title": "ModelCallStatus",
+      "type": "string"
+    },
+    "ModelHosting": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Where inference runs.",
+      "oneOf": [
+        {
+          "const": "local",
+          "description": "Inside the deployment boundary (e.g. Ollama, llama.cpp server).",
+          "type": "string"
+        },
+        {
+          "const": "hosted",
+          "description": "A hosted commercial API reached over the network.",
+          "type": "string"
+        },
+        {
+          "const": "fake",
+          "description": "Deterministic test double; refused by configuration in staging and production.",
+          "type": "string"
+        }
+      ],
+      "title": "ModelHosting"
+    },
+    "ModelProvider": {
+      "$defs": {
+        "ModelApiKind": {
+          "description": "API dialect the adapter speaks.",
+          "enum": [
+            "ollama",
+            "llama_cpp",
+            "openai_compatible",
+            "anthropic",
+            "fake"
+          ],
+          "type": "string"
+        },
+        "ModelHosting": {
+          "description": "Where inference runs.",
+          "oneOf": [
+            {
+              "const": "local",
+              "description": "Inside the deployment boundary (e.g. Ollama, llama.cpp server).",
+              "type": "string"
+            },
+            {
+              "const": "hosted",
+              "description": "A hosted commercial API reached over the network.",
+              "type": "string"
+            },
+            {
+              "const": "fake",
+              "description": "Deterministic test double; refused by configuration in staging and production.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A configured model provider. Credentials are referenced by secret name, never carried.",
+      "properties": {
+        "api": {
+          "$ref": "#/$defs/ModelApiKind"
+        },
+        "data_residency": {
+          "description": "Region / residency label the provider processes data in, if declared.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Disabled by default; enabling a hosted provider is a configuration change, audited.",
+          "type": "boolean"
+        },
+        "hosting": {
+          "$ref": "#/$defs/ModelHosting"
+        },
+        "id": {
+          "description": "`^[a-z][a-z0-9_-]*$`, unique per deployment.",
+          "type": "string"
+        },
+        "models": {
+          "default": [],
+          "description": "Models this provider may serve (registry names).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "secret_ref": {
+          "description": "Name of the secret holding the credential (secret manager reference), if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "display_name",
+        "hosting",
+        "api"
+      ],
+      "title": "ModelProvider",
+      "type": "object"
+    },
+    "NoteVisibility": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "const": "private",
+          "description": "Only the author.",
+          "type": "string"
+        },
+        {
+          "const": "tenant",
+          "description": "Everyone in the tenant who can see the item.",
+          "type": "string"
+        }
+      ],
+      "title": "NoteVisibility"
     },
     "ObjectTypeDef": {
       "$defs": {
@@ -3035,6 +4467,179 @@
         }
       },
       "title": "Obligations",
+      "type": "object"
+    },
+    "OntologyMapping": {
+      "$defs": {
+        "FieldMapping": {
+          "description": "How one source field becomes one ontology property.",
+          "properties": {
+            "required": {
+              "default": false,
+              "type": "boolean"
+            },
+            "source_field": {
+              "description": "Vendor field name (dot path for nested fields).",
+              "type": "string"
+            },
+            "target_property": {
+              "description": "Ontology property api name on the target object type.",
+              "type": "string"
+            },
+            "transform": {
+              "description": "Named, registered transform (`trim`, `lowercase`, `to_decimal`, `to_timestamp`, ...).\nNever executable code.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "source_field",
+            "target_property"
+          ],
+          "type": "object"
+        },
+        "MappingApprovalState": {
+          "description": "Lifecycle of a connector-to-ontology mapping. Only an `approved` mapping may materialise\nobjects; a new version supersedes the previous approved one.",
+          "enum": [
+            "draft",
+            "proposed",
+            "approved",
+            "rejected",
+            "superseded"
+          ],
+          "type": "string"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "RelationshipMapping": {
+          "description": "How a source reference field becomes an ontology link.",
+          "properties": {
+            "link_type": {
+              "description": "Ontology link type api name.",
+              "type": "string"
+            },
+            "source_field": {
+              "type": "string"
+            },
+            "target_key": {
+              "description": "Source field on the target side the reference resolves against.",
+              "type": "string"
+            },
+            "target_object_type": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_field",
+            "link_type",
+            "target_object_type",
+            "target_key"
+          ],
+          "type": "object"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Versioned mapping of one connector object onto one ontology object type.",
+      "properties": {
+        "connector_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "decided_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrincipalId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FieldMapping"
+          },
+          "type": "array"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "identity_keys": {
+          "description": "Source fields that identify a record (identity resolution keys).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "proposed_by": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "relationships": {
+          "items": {
+            "$ref": "#/$defs/RelationshipMapping"
+          },
+          "type": "array"
+        },
+        "source_object": {
+          "type": "string"
+        },
+        "source_schema_fingerprint": {
+          "description": "Fingerprint of the discovered source schema the mapping was written against; drift\nagainst it is a [`SchemaDriftEvent`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/MappingApprovalState"
+        },
+        "target_object_type": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "version": {
+          "description": "Monotonic per (`connector_id`, `source_object`, `target_object_type`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "version",
+        "connector_id",
+        "source_object",
+        "target_object_type",
+        "identity_keys",
+        "fields",
+        "state",
+        "proposed_by",
+        "created_at"
+      ],
+      "title": "OntologyMapping",
       "type": "object"
     },
     "OntologyVersion": {
@@ -4340,6 +5945,80 @@
       "title": "PropertyDef",
       "type": "object"
     },
+    "RefusalReasonCode": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Why an agent run, step or model call did not proceed. Stable wire codes.",
+      "oneOf": [
+        {
+          "enum": [
+            "approval_rejected",
+            "kill_switch_engaged",
+            "step_budget_exceeded",
+            "token_budget_exceeded",
+            "time_budget_exceeded",
+            "cost_budget_exceeded",
+            "rate_limited",
+            "tenant_disabled",
+            "tenant_not_configured",
+            "provider_disabled",
+            "provider_unavailable",
+            "provider_error",
+            "no_eligible_model",
+            "config_invalid",
+            "content_filtered",
+            "prompt_injection_detected",
+            "data_exfiltration_blocked",
+            "classification_exceeded",
+            "tool_not_allowed",
+            "invalid_tool_arguments",
+            "model_output_invalid",
+            "evidence_insufficient",
+            "external_writes_disabled",
+            "cancelled_by_user"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "policy_denied",
+          "description": "Deterministic authorization denied the action.",
+          "type": "string"
+        },
+        {
+          "const": "approval_required",
+          "description": "A recorded human approval is required and absent.",
+          "type": "string"
+        }
+      ],
+      "title": "RefusalReasonCode"
+    },
+    "RelationshipMapping": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "How a source reference field becomes an ontology link.",
+      "properties": {
+        "link_type": {
+          "description": "Ontology link type api name.",
+          "type": "string"
+        },
+        "source_field": {
+          "type": "string"
+        },
+        "target_key": {
+          "description": "Source field on the target side the reference resolves against.",
+          "type": "string"
+        },
+        "target_object_type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_field",
+        "link_type",
+        "target_object_type",
+        "target_key"
+      ],
+      "title": "RelationshipMapping",
+      "type": "object"
+    },
     "ResourceRef": {
       "$defs": {
         "Classification": {
@@ -4403,6 +6082,120 @@
         "none"
       ],
       "title": "SchemaCompatibility",
+      "type": "string"
+    },
+    "SchemaDriftEvent": {
+      "$defs": {
+        "DriftSeverity": {
+          "oneOf": [
+            {
+              "enum": [
+                "info",
+                "warning"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "breaking",
+              "description": "An approved mapping can no longer be applied as written.",
+              "type": "string"
+            }
+          ]
+        },
+        "SchemaDriftKind": {
+          "enum": [
+            "object_added",
+            "object_removed",
+            "field_added",
+            "field_removed",
+            "type_changed",
+            "nullability_changed",
+            "enum_values_changed"
+          ],
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A detected difference between the discovered source schema and the last recorded one.",
+      "properties": {
+        "affected_mappings": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "connector_id": {
+          "type": "string"
+        },
+        "current": true,
+        "current_fingerprint": {
+          "type": "string"
+        },
+        "detected_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "field": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SchemaDriftKind"
+        },
+        "previous": {
+          "description": "Field/object description before and after (discovered metadata only, never record data)."
+        },
+        "previous_fingerprint": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/DriftSeverity"
+        },
+        "source_object": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "connector_id",
+        "source_object",
+        "kind",
+        "severity",
+        "previous_fingerprint",
+        "current_fingerprint",
+        "detected_at"
+      ],
+      "title": "SchemaDriftEvent",
+      "type": "object"
+    },
+    "SchemaDriftKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "enum": [
+        "object_added",
+        "object_removed",
+        "field_added",
+        "field_removed",
+        "type_changed",
+        "nullability_changed",
+        "enum_values_changed"
+      ],
+      "title": "SchemaDriftKind",
       "type": "string"
     },
     "SchemaFormat": {
@@ -4688,6 +6481,91 @@
       "title": "SharedProperty",
       "type": "object"
     },
+    "SourceProvenance": {
+      "$defs": {
+        "SourceSystemRef": {
+          "description": "Identity of a record in a source system (connector), e.g. `salesforce` / `Account` / `001...`.",
+          "properties": {
+            "api_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "external_id": {
+              "description": "The source system's own record id.",
+              "type": "string"
+            },
+            "object_type": {
+              "description": "Source object api name.",
+              "type": "string"
+            },
+            "system": {
+              "description": "Connector id as in the connector manifest (`^[a-z][a-z0-9_]*$`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "system",
+            "object_type",
+            "external_id"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Where an ontology value came from. Attached to every materialised object and property.",
+      "properties": {
+        "extracted_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "mapping_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mapping_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "record_hash": {
+          "description": "`sha256:<hex>` of the source record as read.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSystemRef"
+        },
+        "source_modified_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sync_run_id": {
+          "description": "Connector sync run that read the record.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "record_hash",
+        "extracted_at"
+      ],
+      "title": "SourceProvenance",
+      "type": "object"
+    },
     "SourceSystemRef": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "description": "Identity of a record in a source system (connector), e.g. `salesforce` / `Account` / `001...`.",
@@ -4788,6 +6666,28 @@
       ],
       "title": "Verb",
       "type": "string"
+    },
+    "VerificationMethod": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "How an attributed effect is verified before it counts.",
+      "oneOf": [
+        {
+          "const": "evidence_record",
+          "description": "A passing evidence record produced by the execution.",
+          "type": "string"
+        },
+        {
+          "const": "metric_observation",
+          "description": "A metric observation inside the attribution window.",
+          "type": "string"
+        },
+        {
+          "const": "human_attestation",
+          "description": "A named human attests the result (recorded, audited).",
+          "type": "string"
+        }
+      ],
+      "title": "VerificationMethod"
     },
     "WorkflowExecution": {
       "$defs": {
@@ -5054,6 +6954,121 @@
       "format": "uuid",
       "title": "Uuid",
       "type": "string"
+    },
+    "WorkflowOutcomeBinding": {
+      "$defs": {
+        "Decimal": {
+          "description": "Exact decimal, numeric(38, 6). Wire form is a string with six fractional digits; floats are rejected.",
+          "pattern": "^-?[0-9]{1,32}(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "MetricDirection": {
+          "description": "Which direction of change is an improvement.",
+          "enum": [
+            "increase",
+            "decrease",
+            "maintain"
+          ],
+          "type": "string"
+        },
+        "PrincipalId": {
+          "description": "Stable identifier of a principal within its tenant (Keycloak `sub`, service account id,\nagent registry id). Wire format: a string.",
+          "type": "string"
+        },
+        "TenantId": {
+          "description": "Tenant identifier. Wire format: a UUID string.\n\nWire-compatible with `axiom_tenancy::TenantId` (a serde newtype over `Uuid`). A tenant id\nused for data access must come from a verified credential (`axiom-identity`), never from a\nrequest body or header alone.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "VerificationMethod": {
+          "description": "How an attributed effect is verified before it counts.",
+          "oneOf": [
+            {
+              "const": "evidence_record",
+              "description": "A passing evidence record produced by the execution.",
+              "type": "string"
+            },
+            {
+              "const": "metric_observation",
+              "description": "A metric observation inside the attribution window.",
+              "type": "string"
+            },
+            {
+              "const": "human_attestation",
+              "description": "A named human attests the result (recorded, audited).",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "attribution_window_days": {
+          "description": "Days after execution an observation may be attributed (1..=365).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "declared_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "declared_by": {
+          "$ref": "#/$defs/PrincipalId"
+        },
+        "expected_direction": {
+          "$ref": "#/$defs/MetricDirection"
+        },
+        "expected_effect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Expected effect per execution in the metric's unit, if estimated."
+        },
+        "metric_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "outcome_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "verification": {
+          "$ref": "#/$defs/VerificationMethod"
+        },
+        "workflow": {
+          "description": "Workflow definition key (as in `WorkflowExecution::workflow`) or agent id.",
+          "type": "string"
+        },
+        "workflow_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "tenant_id",
+        "workflow",
+        "outcome_id",
+        "metric_id",
+        "expected_direction",
+        "attribution_window_days",
+        "verification",
+        "declared_by",
+        "declared_at"
+      ],
+      "title": "WorkflowOutcomeBinding",
+      "type": "object"
     },
     "WorkflowStatus": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

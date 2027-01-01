@@ -53,7 +53,12 @@ impl MappingApprovalState {
         use MappingApprovalState::*;
         matches!(
             (self, next),
-            (Draft, Proposed) | (Proposed, Approved) | (Proposed, Rejected) | (Proposed, Draft) | (Approved, Superseded) | (Rejected, Draft)
+            (Draft, Proposed)
+                | (Proposed, Approved)
+                | (Proposed, Rejected)
+                | (Proposed, Draft)
+                | (Approved, Superseded)
+                | (Rejected, Draft)
         )
     }
 

@@ -84,7 +84,12 @@ fn mapping(state: MappingApprovalState) -> OntologyMapping {
         identity_keys: vec!["Id".into()],
         fields: vec![
             FieldMapping { source_field: "Name".into(), target_property: "name".into(), transform: Some("trim".into()), required: true },
-            FieldMapping { source_field: "AnnualRevenue".into(), target_property: "arr".into(), transform: Some("to_decimal".into()), required: false },
+            FieldMapping {
+                source_field: "AnnualRevenue".into(),
+                target_property: "arr".into(),
+                transform: Some("to_decimal".into()),
+                required: false,
+            },
         ],
         relationships: vec![RelationshipMapping {
             source_field: "ParentId".into(),
