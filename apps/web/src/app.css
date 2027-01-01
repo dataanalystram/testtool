@@ -253,7 +253,7 @@ select.ax-input { padding-right: 24px; }
 .ax-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .ax-details summary { cursor: pointer; padding: 4px 0; }
 a.ax-btn { text-decoration: none; }
-.ax-linkbtn { background: none; border: 0; padding: 2px 0; font: inherit; color: var(--ax-text); text-decoration: underline; text-decoration-color: var(--ax-border-strong); text-underline-offset: 3px; cursor: pointer; text-align: left; min-height: 24px; }
+.ax-linkbtn { background: none; border: 0; padding: 2px 0; font: inherit; color: var(--ax-text); text-decoration: underline; text-decoration-color: var(--ax-border-strong); text-underline-offset: 3px; cursor: pointer; text-align: left; min-height: 24px; min-width: 24px; }
 .ax-linkbtn:hover { color: var(--ax-accent); text-decoration-color: currentcolor; }
 .ax-linkbtn[aria-pressed="true"] { font-weight: 600; color: var(--ax-accent); }
 .ax-countlist { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 20px; font-size: var(--ax-fs-2); }
