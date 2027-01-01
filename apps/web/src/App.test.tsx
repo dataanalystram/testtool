@@ -197,7 +197,7 @@ test("shell renders Home + all 25 modules, breadcrumbs, tenant from claims and h
 
 test("without mocks a module with a mock view still shows BackendPending and makes no API call", async () => {
   const api = renderAt("/data/connectors", auth());
-  expect(await screen.findByTestId("backend-pending")).toHaveTextContent("workstream D");
+  expect(await screen.findByTestId("backend-pending")).toHaveTextContent("D: M2 Enterprise Connectors");
   expect(api.calls).toEqual([]);
 });
 

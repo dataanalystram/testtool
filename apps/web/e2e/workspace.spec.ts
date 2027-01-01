@@ -131,10 +131,14 @@ async function seedOutcome(page: Page, token: string) {
 }
 
 async function themes(page: Page, name: string, info: Parameters<typeof shot>[1], target?: Parameters<typeof shot>[3]) {
+  // Axe runs from the top of the page each time: shot() scrolls the target under the sticky top bar's
+  // offset, and axe target-size counts only the unobscured part of a control (Firefox kept that scroll).
   await setTheme(page, "light");
+  await page.evaluate(() => window.scrollTo(0, 0));
   await expectAccessible(page, `${name} light`);
   await shot(page, info, `${name}-light`, target);
   await setTheme(page, "dark");
+  await page.evaluate(() => window.scrollTo(0, 0));
   await expectAccessible(page, `${name} dark`);
   await shot(page, info, `${name}-dark`, target);
   await setTheme(page, "light");

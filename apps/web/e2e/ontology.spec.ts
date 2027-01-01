@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Response } from "@playwright/test";
-import { captureBearer, clientNav, expectAccessible, setTheme, signIn, snap, watchPage } from "./helpers";
+import { captureBearer, clientNav, expectAccessible, expectNoSideScroll, setTheme, signIn, snap, watchPage } from "./helpers";
 
 /**
  * M1 ontology UI against the REAL axiom-api (local profile, synthetic dataset) and REAL Keycloak.
@@ -171,7 +171,7 @@ test("analyst: knowledge graph opens one hop, expands, caps expand-all, shows li
   await expect(page.getByTestId("edge-label-mode")).toHaveAttribute("data-mode", "selected");
   await expect(page.getByTestId("cytoscape-graph")).toHaveAttribute("data-labelled-edges", "1");
   // No sideways scroll on any width, phones included.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await expectNoSideScroll(page, "knowledge graph");
   await expectReadableLabels(page);
   // Run axe from a fixed scroll position: after the edge row takes focus the page can stop with a node
   // row half under the sticky 44px top bar, and axe target-size counts only the unobscured area.

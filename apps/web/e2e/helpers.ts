@@ -54,6 +54,37 @@ export async function expectAccessible(page: Page, context: string): Promise<voi
   expect(summary, `axe violations on ${context}`).toEqual([]);
 }
 
+/**
+ * No sideways scroll on the page. On failure the message names the elements that stick out past the
+ * viewport (and are not clipped by a scrolling ancestor), so a phone overflow is fixable from the CI log.
+ */
+export async function expectNoSideScroll(page: Page, context: string): Promise<void> {
+  const r = await page.evaluate(() => {
+    const de = document.documentElement;
+    const cw = de.clientWidth;
+    const clipped = (el: Element): boolean => {
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const ox = getComputedStyle(a).overflowX;
+        if (ox !== "visible") return true;
+      }
+      return false;
+    };
+    const out: string[] = [];
+    for (const el of Array.from(document.body.querySelectorAll("*"))) {
+      const b = el.getBoundingClientRect();
+      if (b.width === 0 || b.right <= cw + 0.5 || clipped(el)) continue;
+      const kidOut = Array.from(el.children).some((k) => k.getBoundingClientRect().right > cw + 0.5);
+      if (kidOut) continue;
+      const cls = typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).join(".") : "";
+      const tid = el.getAttribute("data-testid");
+      out.push(`${el.tagName.toLowerCase()}${cls}${tid ? `[data-testid=${tid}]` : ""} right=${Math.round(b.right)} width=${Math.round(b.width)}`);
+      if (out.length >= 8) break;
+    }
+    return { overflow: de.scrollWidth - cw, cw, out };
+  });
+  expect(r.overflow, `sideways scroll on ${context} (viewport ${r.cw}px): ${r.out.join(" | ") || "no single offender found"}`).toBeLessThanOrEqual(0);
+}
+
 export async function snap(page: Page, info: TestInfo, name: string): Promise<void> {
   const dir = `test-results/screens/${info.project.name}`;
   mkdirSync(dir, { recursive: true });

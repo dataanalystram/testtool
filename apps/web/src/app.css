@@ -42,7 +42,7 @@
 .ax-stack > .ax-page-header { margin-bottom: 0; }
 .ax-stack > p { margin: 0; }
 .ax-error { color: var(--ax-danger-fg); background: var(--ax-danger-bg); padding: 8px 12px; border-left: 2px solid var(--ax-vermilion); }
-.ax-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; }
+.ax-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; margin: 0; }
 .ax-dl dt { color: var(--ax-text-muted); font-size: var(--ax-fs-2); }
 .ax-dl dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
 
@@ -314,6 +314,10 @@ html[data-capture="true"] .ax-sidebar { height: auto; overflow: visible; }
   .ax-graph-toolbar, .ax-graph-layout { grid-template-columns: minmax(0, 1fr); }
   .ax-graph-toolbar > *, .ax-graph-layout > * { min-width: 0; }
   .ax-graph-controls select { width: 100%; max-width: 100%; }
+  .ax-graph-side, .ax-legend, .ax-picker { overflow-wrap: anywhere; }
+  .ax-graph-controls .ax-inline { display: flex; }
+  .ax-graph-controls .ax-btn { white-space: normal; text-align: left; max-width: 100%; }
+  .ax-graph-wrap, .ax-graph { max-width: 100%; }
   .ax-graph-side { border-left: 0; border-top: 1px solid var(--ax-border); }
   .ax-graph--lg { height: 420px; }
   .ax-pad { padding-right: 0; }
