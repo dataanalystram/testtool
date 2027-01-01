@@ -383,7 +383,11 @@ CREATE TABLE axiom.di_identity_links (
     method        text NOT NULL CHECK (method IN ('deterministic', 'fuzzy')),
     score         double precision NOT NULL CHECK (score >= 0 AND score <= 1),
     status        text NOT NULL CHECK (status IN ('accepted', 'review', 'rejected')),
-    evidence      jsonb NOT NULL CHECK (jsonb_typeof(evidence) = 'array'),
+    -- Evidence is attribute + score only: compared (possibly personal) values are never stored.
+    evidence      jsonb NOT NULL CHECK (
+        jsonb_typeof(evidence) = 'array'
+        AND NOT jsonb_path_exists(evidence, '$[*].keyvalue() ? (@.key != "attribute" && @.key != "score")')
+    ),
     note          text,
     config_sha256 text NOT NULL CHECK (config_sha256 ~ '^[0-9a-f]{64}$'),
     created_by    text NOT NULL,

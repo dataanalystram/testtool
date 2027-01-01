@@ -188,8 +188,10 @@ impl MatchConfig {
     }
 }
 
-fn ev(attribute: &str, l: String, r: String, score: f64) -> MatchEvidence {
-    MatchEvidence { attribute: attribute.to_string(), left_value: l, right_value: r, score }
+/// Evidence names the attribute and its score only: the compared values (often personal data
+/// such as names or e-mail addresses) are never copied into evidence, links or the database.
+fn ev(attribute: &str, score: f64) -> MatchEvidence {
+    MatchEvidence { attribute: attribute.to_string(), score }
 }
 
 /// Match `left` against `right`. Each left record yields at most one link (or one review item).
@@ -228,7 +230,7 @@ pub fn match_candidates(left: &[Candidate], right: &[Candidate], cfg: &MatchConf
                     method: MatchMethod::Deterministic,
                     score: 1.0,
                     status: if ambiguous { LinkStatus::Review } else { LinkStatus::Accepted },
-                    evidence: vec![ev(&k.attribute, value.clone(), value.clone(), 1.0)],
+                    evidence: vec![ev(&k.attribute, 1.0)],
                     note: ambiguous.then(|| format!("key value shared by {} left and {} right records", ls.len(), rs.len())),
                 });
             }
@@ -254,14 +256,13 @@ pub fn match_candidates(left: &[Candidate], right: &[Candidate], cfg: &MatchConf
             let runner_up = scored.get(1).map(|s| s.0).unwrap_or(0.0);
             let ambiguous = best - runner_up < AMBIGUITY_MARGIN;
             let status = if best >= f.auto_accept && !ambiguous { LinkStatus::Accepted } else { LinkStatus::Review };
-            let rv = rn[r].clone().unwrap_or_default();
             out.push(IdentityLink {
                 left: left[l].record.clone(),
                 right: right[r].record.clone(),
                 method: MatchMethod::Fuzzy,
                 score: (best * 10_000.0).round() / 10_000.0,
                 status,
-                evidence: vec![ev(&f.attribute, ln.clone(), rv, best)],
+                evidence: vec![ev(&f.attribute, (best * 10_000.0).round() / 10_000.0)],
                 note: ambiguous.then(|| format!("runner-up scored {runner_up:.4}")),
             });
         }
@@ -328,6 +329,9 @@ mod tests {
         assert!(by["001C"].score >= 0.85 && by["001C"].score < 0.99);
         assert!(!by.contains_key("001D"), "below review threshold: no link");
         assert!(links.iter().all(|l| !l.evidence.is_empty()));
+        // Evidence carries attribute + score only, never the compared values.
+        let ev_json = serde_json::to_string(&links.iter().map(|l| &l.evidence).collect::<Vec<_>>()).unwrap();
+        assert!(!ev_json.contains("_value") && ev_json.contains("attribute") && ev_json.contains("score"), "{ev_json}");
     }
 
     #[test]

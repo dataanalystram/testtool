@@ -152,12 +152,12 @@ impl LinkStatus {
     }
 }
 
-/// Why two records were matched on one attribute.
+/// Why two records were matched on one attribute: the attribute and its score only (contracts
+/// 0.3.0 `MatchEvidence`); the compared values are never carried.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MatchEvidence {
     pub attribute: String,
-    pub left_value: String,
-    pub right_value: String,
     pub score: f64,
 }
 
